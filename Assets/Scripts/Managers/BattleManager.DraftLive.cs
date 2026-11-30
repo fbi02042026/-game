@@ -402,7 +402,11 @@ public partial class BattleManager
         // 【2026-10-06 主人二次拍板：物品变动都要弹，不管对话/遮罩在不在】→ Toast 走 force=true，
         // 不再被 AnyBubbleShowing 吞掉；引导文案那份保留，等于屏幕浮字 + 引导框双保险。
         // ⚠ 这行赋值不动：RewardTip()（「等玩家点继续」硬引导文案）还读它。
-        _lastDrawRewardMsg = $"【{SlotMachineSystem.CategoryName(cat)}】{got}";
+        // 【2026-11-30 主人「抽中的装备要一行写装备名、第二行写已自动装备」】装备卡不再加【装备】前缀，
+        // 否则第一行变成「【装备】名字」，两行文案挤在同一行语义里；其余类别维持原前缀。
+        _lastDrawRewardMsg = card.Kind == DraftCardKind.Equip
+            ? got
+            : $"【{SlotMachineSystem.CategoryName(cat)}】{got}";
         // 【2026-10-13 抽奖优化 #1】Toast 与开奖卡顺序对调（修「文字先剧透」）：
         // 真东西（装备/技能/佣兵）先弹卡，Toast 延后到开奖卡演出结束的**唯一通知**再弹
         // （DraftPrizePopupUI 的 onFinished，与停留时长常量同源，不写死等待秒数）；

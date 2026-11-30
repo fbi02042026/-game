@@ -364,7 +364,7 @@ public partial class BattleUI : MonoBehaviour
         return MercRosterDefs.MercRarity.Common;
     }
 
-    // 星级真源 = MercStarSystem.OutStarOf（局外星 0~3），不用局内 star；空槽 / null 全灭防槽位复用残留
+    // 星级真源 = MercStarSystem.OutStarOf（局外星 1~4），不用局内 star；空槽 / null 全灭防槽位复用残留
     static bool _mercStarNodeMissingLogged;
     static void RefreshMercSlotStars(CharacterSlotUI slot, string hireId)
     {
@@ -375,8 +375,8 @@ public partial class BattleUI : MonoBehaviour
             if (!_mercStarNodeMissingLogged) { _mercStarNodeMissingLogged = true; Debug.LogError("[BattleUI] 佣兵槽找不到 star 容器节点，星级不刷新"); }
             return;
         }
-        int lit = hireId == null ? 0 : Mathf.Clamp(MercStarSystem.OutStarOf(hireId), 0, 3);
-        for (int i = 0; i < 3; i++)
+        int lit = hireId == null ? 0 : Mathf.Clamp(MercStarSystem.OutStarOf(hireId), 0, MercStarDefs.MaxOutStar);
+        for (int i = 0; i < MercStarDefs.MaxOutStar; i++)
         {
             Transform n = stars.Find((i + 1).ToString());
             if (n == null)

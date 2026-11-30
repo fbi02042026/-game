@@ -520,7 +520,9 @@ public class RunDraftDirector : MonoBehaviour
             done?.Invoke(true, riftSameSlotReplace
                 ? "替换成功"
                 : old == null
-                    ? $"恭喜获得 {ColoredName(card, eq)}（已自动穿上）"
+                    // 【2026-11-30 主人「抽中的装备要一行写装备名，第二行写已自动装备」】改成两行，
+                    // 名字单独一行（稀有度色照旧），第二行说明为什么没弹窗就直接穿上了。
+                    ? $"{ColoredName(card, eq)}\n已自动装备"
                     : $"恭喜获得 {ColoredName(card, eq)}");
             yield break;
         }
@@ -832,8 +834,8 @@ public class RunDraftDirector : MonoBehaviour
             // 【2026-11-03 修正】养成等级不再塞进局内 level：局内基底恒 Lv1，养成等级只由 trainLevel 承载；
             // 养成收益唯一生效口 = Mercenary.ApplyGrowBonus（按 hireId 读存档累计资质），避免等级基底与资质乘区双吃。
             int trainLevel = Mathf.Max(1, MercGrowSystem.LevelOf(hid));
-            // 星级与战斗抽卡同一出口（MercStarSystem.InRunStarOf）：0 星/未拥有按 ★1 档，项目统一口径；
-            // 局外星级带来的攻防加成另由 Mercenary.ApplyOutStarBonus 按存档 outStar 乘（0 星 = 不加成）。
+            // 星级与战斗抽卡同一出口（MercStarSystem.InRunStarOf）：未拥有按 ★1 档，已拥有按 1~4 星入场；
+            // 局外星级带来的攻防加成另由 Mercenary.ApplyOutStarBonus 按存档 outStar 乘。
             int star = MercStarSystem.InRunStarOf(hid);
             var md = BuildMercData(def.AssetId, hid, 1, star);
             if (md == null) return;
