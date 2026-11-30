@@ -178,8 +178,9 @@ public partial class BattleManager
         }
 
         BattleUI.Instance?.UpdateSkillEnergy(0, PlayerSkillEnergyPeak);
-        BattleUI.Instance?.UpdateSkillEnergy(1, GetMercMp(0));
-        BattleUI.Instance?.UpdateSkillEnergy(2, GetMercMp(1));
+        // 佣兵蓝条按槽循环（长度 = RunLoadout.MaxRunMercs，别再写死第 1/第 2 位）
+        for (int i = 0; i < mercMp.Length; i++)
+            BattleUI.Instance?.UpdateSkillEnergy(i + 1, GetMercMp(i));
 
         // 本波清完 → 播「下一波来袭」
         if (CountAliveMonsters() <= 1) // 含即将移除的自己，下一帧会清；用 <=1 更稳

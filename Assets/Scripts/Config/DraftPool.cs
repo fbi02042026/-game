@@ -1078,7 +1078,7 @@ public static class DraftPool
     /// 「抽到同样的佣兵 → 给一份经验」的卡。
     /// <para>【2026-11-28 主人拍板】不再抽一次直接 +1 级：卡面给当前级所需经验的一半，
     /// 经验攒满才升级；日常涨级主要靠打怪（见 BattleManager.GrantMercKillExp）。</para>
-    /// <para>只在队伍满员（2/2）后产出：没满员时佣兵卡应该用来凑人，不该被经验卡挤占。</para>
+    /// <para>只在队伍满员（现 3/3，见 <see cref="RunLoadout.MaxRunMercs"/>）后产出：没满员时佣兵卡应该用来凑人，不该被经验卡挤占。</para>
     /// <para>与换人卡（CollectRecruitMercs）同池，权重略高（MercInSquadWeight : MercOutSquadWeight = 3:2）：抽到队内的 = 给经验，抽到队外的 = 换人。</para>
     /// <para>等级/经验真源唯一 = <see cref="MercLevelSystem"/>（存档）；这里只读它算卡面战力差。</para>
     /// <para>满级的佣兵不产卡（否则会抽到一张没反应的卡）。</para>

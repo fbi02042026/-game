@@ -603,12 +603,13 @@ public class RunDraftDirector : MonoBehaviour
         // 【2026-11-26 主人拍板】「本局级数记忆」整段下线：等级真源唯一 = 存档 MercLevelSystem
         //（抽到同一个佣兵才 +1），不存在「本局练到几级」这回事。11-25 的继承代码已删，别再恢复。
         //
-        // 【2026-11-24 主人拍板】满员抽到**不同**佣兵：不直接拒绝，弹「换下谁」（新佣兵 + 现有两位）。
+        // 【2026-11-24 主人拍板】满员抽到**不同**佣兵：不直接拒绝，弹「换下谁」（新佣兵 + 现有几位）。
         // 满员时两类卡分工（2026-11-26 定稿，主人原话「抽奖池还是战斗队列中任意的佣兵」）：
         //   · 换人卡 = 队列里还没入队的人 → 抽到就弹「换下谁」；
-        //   · 升级卡 = 队里那两位 → 抽到就 +1 级。
-        // 两类同池同权重（各 1），老虎机付费抽 / 波间三选一 / 免费三选一 / 通关奖励全部一致，
+        //   · 升级卡 = 队里那几位 → 抽到就加一份经验。
+        // 两类同池，权重 3:2（队内略高），老虎机付费抽 / 波间三选一 / 免费三选一 / 通关奖励全部一致，
         // 不再有「满员只能抽到相同卡」这回事。
+        // ⚠ 2026-11-30：队上限 2 → 3（RunLoadout.MaxRunMercs），换人窗也随队伍人数长到「新 + 3」四栏。
         if (RunLoadout.IsMercFull)
         {
             MercReplaceConfirmUI.Show(entry, idx =>
@@ -889,6 +890,8 @@ public class RunDraftDirector : MonoBehaviour
         if (unit != null) StartCoroutine(CoWalkOutAndDespawn(unit));
         BattleUI.Instance?.UpdateCharacterSlots();
         Debug.Log($"[RunDraft] 佣兵离开：{removed.displayName}({key})，队伍剩 {RunLoadout.Mercs().Count}/{RunLoadout.MaxRunMercs}");
+        // 少一个人 → 名额可能变（2 人 1 位 → 1 人 0 位），重算技位；走人的那个已不在名单，不会被接管。
+        MercTeamSkillSlots.Apply();
     }
 
     /// <summary>离开/替换后按新名单重排编队位（阵型下标唯一真源 = RunLoadout 的下标）。</summary>
@@ -1004,6 +1007,8 @@ public class RunDraftDirector : MonoBehaviour
         // 否则满血升级时 currentHp 数值没变 → RefreshLiveBars 的差异闸拦掉 → 卡面等级停在旧值。
         BattleUI.Instance?.UpdateCharacterSlots();
         Debug.Log($"[RunDraft] 佣兵刷新：{entry.displayName} Lv{entry.level} ★{entry.star}");
+        // 升级/升星会把技能按条目原样重绑，这里必须再走一次技位分配，否则被挤掉的佣兵会"复活"技能。
+        MercTeamSkillSlots.Apply();
     }
 
     /// <summary>
@@ -1108,6 +1113,8 @@ public class RunDraftDirector : MonoBehaviour
 
         Debug.Log($"[RunDraft] 局内佣兵出场：{e.displayName}({e.mercId}) Lv{e.level} ★{e.star}"
             + (e.trainLevel > 1 ? $"（局外养成 Lv{e.trainLevel}，仅记录，不参与 level 基底）" : ""));
+        // 队伍构成变了 → 重算主动技位（名额按人数给，见 MercTeamSkillSlots）。只改分配变化者，不刷冷却。
+        MercTeamSkillSlots.Apply();
     }
 
     /// <summary>
@@ -1154,6 +1161,8 @@ public class RunDraftDirector : MonoBehaviour
             merc.OnDead += bm.OnMercenaryDead;
         }
         merc.Face(1);
+        // 引导替身转正后也要过一遍技位规则（引导局内部破例：保留各自技能）。
+        MercTeamSkillSlots.Apply();
     }
 
     // ============================================================
