@@ -25,6 +25,9 @@ using UnityEngine.UI;
 ///                  两格并排上排（钻石左 / 体力右，见 ApplyRightAlign 的 N=2 分支）；
 ///   GoldDiaTalent 宿主界面三列一排：金币/钻石/天赋石（角色页），体力隐藏；天赋石可视框对齐金币左侧等距槽位；
 ///   GoldDia       宿主界面两列：金币/钻石（招募/升阶/抽卡弹窗、酒馆页），天赋石/体力隐藏。
+///   GoldDiaStamina 宿主界面三列一排：金币/钻石/体力（2026-12-03 格子地图专用）——体力列**临时迁进条根**
+///                  （它平时留在 TopBar，会被格子地图的全屏遮罩盖住），Release 回家时迁回 TopBar，
+///                  位置由回家后的 ApplyRightAlign 按主人 prefab 原位重排；体力加号（买体力）随列一起可用。
 ///
 /// 加号分工（2026-10-25 主人拍板）：
 ///   金币/体力加号 = 每日补给位（前2次免费 → 第3次50钻 → 第4次100钻、每日4次封顶，逻辑在 ResourceAdRewards），
@@ -43,7 +46,7 @@ using UnityEngine.UI;
 /// </summary>
 public static class ResourceStrip
 {
-    public enum Mode { Main, GoldDiaTalent, GoldDia, DiamondStamina }
+    public enum Mode { Main, GoldDiaTalent, GoldDia, DiamondStamina, GoldDiaStamina }
 
     const string StripName = "ResourceStrip";
 
@@ -85,6 +88,8 @@ public static class ResourceStrip
     static bool _borrowed;       // 是否被某界面借走（Show=true / Home=false）；Host.Update 借用期间实时同 y 用
     static Transform _gold, _dia, _talent;
     static Transform _stamina;   // 体力列（不迁，仍归 TopBar；主界面/冒险页显示，消耗界面隐藏）
+    /// <summary>体力列当前是否被临时迁进条根（仅 GoldDiaStamina 模式，2026-12-03 格子地图专用）。</summary>
+    static bool _staminaMigrated;
     static Vector2 _goldHomePos, _diaHomePos, _talentHomePos, _staminaHomePos;
     //                         ^ 各列「主人在 TopBar.prefab 里摆的原位」= 右上角对齐基线（迁出/对齐前捕获，绝不二次覆盖）
     // 各列可视底框（Bg）相对面板中心的 x 偏移（prefab 真值：金币 -10.9 / 钻石 -15.4 / 天赋石 -2 / 体力 -2）。
@@ -127,6 +132,7 @@ public static class ResourceStrip
                 _staminaHomePos = ((RectTransform)_stamina).anchoredPosition;   // 对齐基线（迁出前捕获，体力列不迁）
                 _staminaBgOffsetX = BgOffsetX(_stamina, "体力Bg");              // 跨槽位重排要用可视框中心（2026-10-28）
             }
+            _staminaMigrated = false;   // 顶条重建 = 旧实例已随场景销毁，迁移状态归零
             // 体力列被主人从 prefab 删掉时不报错：显隐与对齐都静默跳过（摆件归主人管）
         }
 
@@ -328,9 +334,13 @@ public static class ResourceStrip
         if (_gold != null) _gold.gameObject.SetActive(goldOn);
         if (_talent != null) _talent.gameObject.SetActive(talentOn);
 
-        // 体力列：Main（主界面）/ DiamondStamina（冒险页）显示；借走资源条的界面与酒馆页隐藏
-        // （显隐唯一调用点 = SetMode，2026-10-27 主人拍板）
-        SetStaminaVisible(mode == Mode.Main || mode == Mode.DiamondStamina);
+        // 体力列：Main（主界面）/ DiamondStamina（冒险页）/ GoldDiaStamina（格子地图）显示；其余隐藏
+        // （显隐唯一调用点 = SetMode，2026-10-27 主人拍板）。
+        // 【2026-12-03】GoldDiaStamina：体力列临时迁进条根 —— 格子地图是全屏不透明遮罩，
+        // 体力列留在 TopBar 会被盖住；迁进来随条根世界对齐，观感与主界面顶条一致。
+        if (mode == Mode.GoldDiaStamina) MigrateStaminaIntoStrip();
+        else ReturnStaminaHome();
+        SetStaminaVisible(mode == Mode.Main || mode == Mode.DiamondStamina || mode == Mode.GoldDiaStamina);
 
         // 金币加号（每日补给入口）：随金币列显隐（2026-10-25 主人拍板，弹窗内也可购买）
         var gp = _gold != null ? FindDeep(_gold, "PlusButton") : null;
@@ -348,6 +358,35 @@ public static class ResourceStrip
         if (_stamina == null) return;
         if (_stamina.gameObject.activeSelf != visible)
             _stamina.gameObject.SetActive(visible);
+    }
+
+    /// <summary>
+    /// 【2026-12-03 格子地图专用】把体力列临时迁进条根（幂等）：格子地图是全屏不透明遮罩，
+    /// 体力列留在 TopBar 会被盖住；迁进来随条根世界对齐（SyncToHomeWorld 每帧管辖），观感与主界面顶条一致。
+    /// Release 回家时由 <see cref="ReturnStaminaHome"/> 迁回 TopBar。
+    /// 缺体力列 = 主人从 prefab 删了摆件 → LogError 不兜底（格子地图体力将不显示）。
+    /// </summary>
+    static void MigrateStaminaIntoStrip()
+    {
+        if (_stamina == null)
+        {
+            Debug.LogError("[ResourceStrip] TopBar 下没有 体力Panel —— 格子地图体力列不显示（不兜底）");
+            return;
+        }
+        if (_staminaMigrated) return;
+        _stamina.SetParent(_root, false);
+        _staminaMigrated = true;
+    }
+
+    /// <summary>体力列迁回主界面 TopBar（与 <see cref="MigrateStaminaIntoStrip"/> 成对）；
+    /// 位置不用手动还原 —— 回家后的 SetMode(Main) → ApplyRightAlign 会按主人 prefab 原位重排，
+    /// 条根 Home 形态撑满 TopBar、局部空间一致，坐标值迁回即正确。</summary>
+    static void ReturnStaminaHome()
+    {
+        if (!_staminaMigrated) return;
+        _staminaMigrated = false;
+        if (_stamina == null || _home == null) return;
+        _stamina.SetParent(_home, false);
     }
 
     /// <summary>【2026-10-25 主人拍板「这个自适应到屏幕右上角」+ 2026-10-27 槽位新规（三个横排一排）】把各列整体贴到顶条右缘：
@@ -391,17 +430,20 @@ public static class ResourceStrip
                     (isLeft ? leftVisual : rightVisual) - visible[i].bgOffset,
                     isLeft ? _goldHomePos.y : _diaHomePos.y);
             }
-            else if (visible.Count == 3 && mode == Mode.GoldDiaTalent)   // Main 隐藏天赋石后同为 3 列，但不重排：各列保持 prefab 原位（不动主界面排版）
+            else if (visible.Count == 3 && (mode == Mode.GoldDiaTalent || mode == Mode.GoldDiaStamina))
+                // GoldDiaTalent（角色页金币/钻石/天赋石）与 GoldDiaStamina（格子地图金币/钻石/体力）
+                // 三列横排一排；Main 隐藏天赋石后同为 3 列，但不重排：各列保持 prefab 原位（不动主界面排版）
             {
                 if (i == 2)
                 {
                     // 【2026-10-27 主人拍板「角色界面把这三个变成一排」】三个可见列横排一排（覆盖同日早前
-                    // 「第一排 2 个+第二排 1 个」折行口径）：金币/钻石各回 home（上排），天赋石接排到金币左侧，
+                    // 「第一排 2 个+第二排 1 个」折行口径）：金币/钻石各回 home（上排），第 3 列接排到金币左侧，
                     // 列距 = 主人摆的金币→钻石「可视框中心」间距，y 与金币同排。按可视框中心算——各列 Bg
-                    // 偏移不同（金币 -10.9 / 钻石 -15.4 / 天赋石 -2），直接抄面板 x 会错开十几像素。
+                    // 偏移不同（金币 -10.9 / 钻石 -15.4 / 天赋石 -2 / 体力 -2），直接抄面板 x 会错开十几像素。
+                    // 第三列偏移取 visible[i].bgOffset：角色页=天赋石、格子地图=体力，公式同源。
                     float visualSpacing = (_diaHomePos.x + _diaBgOffsetX) - (_goldHomePos.x + _goldBgOffsetX);
-                    float talentX = (_goldHomePos.x + _goldBgOffsetX) - visualSpacing - _talentBgOffsetX;
-                    slot = new Vector2(talentX, _goldHomePos.y);
+                    float thirdX = (_goldHomePos.x + _goldBgOffsetX) - visualSpacing - visible[i].bgOffset;
+                    slot = new Vector2(thirdX, _goldHomePos.y);
                 }
                 // i=0/1 即金币/钻石 home（上排左/右），home 本身就是槽位
             }

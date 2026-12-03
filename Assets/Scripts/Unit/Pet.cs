@@ -64,7 +64,7 @@ public partial class Pet : Mercenary
     /// <summary>演出跑入期间写水平速度（交还 AI 前唯一速度出口）。</summary>
     public void SetCutsceneVelocityX(float vx)
     {
-        if (rb != null) rb.velocity = new Vector2(vx, rb.velocity.y);
+        if (rb != null) rb.velocity = GridArena.Vel(vx, rb.velocity);
     }
 
     /// <summary>本局是否已血空跑掉（演出等「狗被打跑」的只读出口，2026-11-23 狗营救分镜）。</summary>
@@ -549,7 +549,7 @@ public partial class Pet : Mercenary
         while (elapsed < 6f)
         {
             if (rb != null)
-                rb.velocity = new Vector2(-speed, rb.velocity.y);
+                rb.velocity = GridArena.Vel(-speed, rb.velocity);
             elapsed += Time.deltaTime;
             BattleManager.GetBattleVisibleX(out float visMin, out _);
             // GetBattleVisibleX 的 minX 已含 0.7 pad → 再减 1.5 才是「整只狗都出了视口左缘」。

@@ -47,7 +47,7 @@ public partial class Monster
         {
             if (rb != null) rb.velocity = Vector2.zero;
             UIManager.Instance?.ShowToast("Boss 进入狂暴阶段！");
-            Vector3 center = new Vector3(transform.position.x, GROUND_Y + 0.02f, transform.position.z);
+            Vector3 center = new Vector3(transform.position.x, GridArena.Active ? transform.position.y + 0.02f : GROUND_Y + 0.02f, transform.position.z);
             // 【2026-11-18 主人拍板】半径口径与正式释放一致；二阶段切换圈用深血红
             baseScale = CreateTelegraphPair(center, ResolveSkillRadius(SkillRegistry.Instance?.GetActiveSkill(_skillId)),
                 out disc, out progressDisc, GameConfig.TELEGRAPH_ENRAGED_COLOR);

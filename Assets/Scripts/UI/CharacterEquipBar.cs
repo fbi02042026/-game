@@ -408,56 +408,17 @@ public class CharacterEquipBar : MonoBehaviour
     }
 
     /// <summary>三职业起步套缓存（主手/副手，副手仅剑盾有盾）。
-    /// 【2026-11-14】已购买/已领取的专属武器优先（与开战发装同源，见 PlayerJobDefs.CreateStartupOverrideWeapon），
-    /// 没有才用起步白装。</summary>
+    /// 专属武器优先、没有才起步白装；唯一出口 = PlayerJobDefs.CreateStarterEquipForDisplay，
+    /// 地图棋子 / 角色页 / 开战三处共用，避免各写一套。</summary>
     EquipInstance[] GetKit(PlayerJobId job)
     {
         if (_kitCache.TryGetValue(job, out var cached)) return cached;
         var arr = new EquipInstance[SlotDefs.Length];
-        PlayerJobDefs.GetJobStarterTemplateIds(job, out string mainId, out string offId);
-        arr[0] = PlayerJobDefs.CreateStartupOverrideWeapon(job, offHand: false) ?? MakeStarterInstance(mainId, job);
-        arr[1] = PlayerJobDefs.CreateStartupOverrideWeapon(job, offHand: true) ?? MakeStarterInstance(offId, job);
+        // 唯一出口：专属覆盖优先、没有才起步白装；地图棋子也用同一方法，保证"角色页/地图/开战"三处一致。
+        arr[0] = PlayerJobDefs.CreateStarterEquipForDisplay(job, offHand: false);
+        arr[1] = PlayerJobDefs.CreateStarterEquipForDisplay(job, offHand: true);
         _kitCache[job] = arr;
         return arr;
-    }
-
-    /// <summary>
-    /// 由模板 id 生成起步装备实例（白装 0 星，复用全项目唯一口径 GenerateFromTemplate）；
-    /// 仅校准主攻击属性键到该职业（生成器用全局当前职业攻击键，切职业预览会错位）。
-    /// </summary>
-    static EquipInstance MakeStarterInstance(string templateId, PlayerJobId job)
-    {
-        if (string.IsNullOrEmpty(templateId)) return null;
-        try
-        {
-            var cfg = ConfigManager.Instance;
-            var tpl = cfg != null ? cfg.GetEquipTemplate(templateId) : null;
-            if (tpl == null)
-            {
-                Debug.LogError($"[CharacterEquipBar] 找不到起步装备模板 {templateId}");
-                return null;
-            }
-            int lv = Hero.Instance != null ? Hero.Instance.level : 1;
-            var inst = EquipInstance.GenerateFromTemplate(tpl, 0, lv, true, Rarity.Common);
-            if (inst == null) return null;
-            var want = PlayerJobBaseStats.AttackAttrOf(job);
-            for (int i = 0; i < inst.attrBonus.Count; i++)
-            {
-                var b = inst.attrBonus[i];
-                if (b == null) continue;
-                if (b.attrType == AttrType.Attack && want == AttrType.MagicAttack)
-                    b.attrType = AttrType.MagicAttack;
-                else if (b.attrType == AttrType.MagicAttack && want == AttrType.Attack)
-                    b.attrType = AttrType.Attack;
-            }
-            return inst;
-        }
-        catch (System.Exception e)
-        {
-            // 不兜底：出错要让主人看得见；但别让整条栏崩
-            Debug.LogError($"[CharacterEquipBar] 生成起步装备实例失败 {templateId}: {e.Message}");
-            return null;
-        }
     }
 
     // ============================================================

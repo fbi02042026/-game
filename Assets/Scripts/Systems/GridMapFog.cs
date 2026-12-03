@@ -126,6 +126,15 @@ public class GridMapFog
         return _map.InBounds(col, row) && _visible[_map.Index(col, row)];
     }
 
+    /// <summary>【2026-12-03 探索层】已揭格数：探索度分子（分母=全图格数）。</summary>
+    public int CountExplored()
+    {
+        int n = 0;
+        for (int i = 0; i < _explored.Length; i++)
+            if (_explored[i]) n++;
+        return n;
+    }
+
     // ─────────────────────────────────────────────────────────────
     // 序列化（供后续存档 double-write，本批不接 SaveData）
     // ─────────────────────────────────────────────────────────────

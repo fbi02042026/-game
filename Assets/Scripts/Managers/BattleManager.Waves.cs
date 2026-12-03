@@ -145,13 +145,13 @@ public partial class BattleManager
         float startX = GetStageStartX();
         float z = unitRoot != null ? unitRoot.position.z : 0f;
         // 只摆玩家/佣兵，不要改写用户的 SpawnPoint 坐标
-        GameConfig.SetWorldPosition(hero.gameObject, new Vector3(startX, UnitBase.GROUND_Y, z));
+        GameConfig.SetWorldPosition(hero.gameObject, GridArena.Place(startX, 0f, z));
         // 【2026-10-20 主人拍板·方案C】进关不再满血：血量跨关延续 + 基础回复 30%（STAGE_ENTRY_HEAL_PCT），
         // 恢复关回血 / 抽奖「回血N」卡 / 老虎机回血才有意义。开局满血由 Hero.InitNewRun 保证，此处对满血无副作用。
         float heroMaxHp = hero.attr.GetAttr(AttrType.MaxHp);
         hero.currentHp = Mathf.Min(heroMaxHp, hero.currentHp + heroMaxHp * GameConfig.STAGE_ENTRY_HEAL_PCT);
         GameConfig.AttachToUnitRoot(hero.transform);
-        Vector3 mercBasePos = new Vector3(startX, UnitBase.GROUND_Y, z);
+        Vector3 mercBasePos = GridArena.Place(startX, 0f, z);
         MercenaryManager.Instance?.ResetMercenaries(mercBasePos);
         // 【2026-10-17】阵亡佣兵下一关复活（兑现 2026-10-06 拍板；只在新一关生效，反复重打同一关不白刷
         // —— fallenStages 由「通关」TickFallenMercsStagePassed 推进）
@@ -188,6 +188,12 @@ public partial class BattleManager
             {
                 phase = ChapterThemeMapTable.GetAmbience(CurrentChapter);
                 weather = ChapterThemeMapTable.GetWeather(CurrentChapter);
+                if (AdventureUI.PendingGridWeather >= 0)
+                {
+                    // 【2026-12-03】格子地图战斗：天气用踩格时的格子天气（雪/雨 debuff 由 WeatherBuff 自动挂），读后即清
+                    weather = (WeatherType)AdventureUI.PendingGridWeather;
+                    AdventureUI.PendingGridWeather = -1;
+                }
             }
             if (BattleAtmosphere.Instance != null)
                 BattleAtmosphere.Instance.ApplyForStage(phase, weather);
@@ -1495,6 +1501,12 @@ public partial class BattleManager
 
     float GetPartyEnterX(float battleStartX)
     {
+        // 【2026-12-03 俯视竞技场】屏外=屏幕下方外（前进轴负向），半跨直接取 ArenaOrthoSize（Apply 已设，躲开 ortho 时序坑）
+        if (GridArena.Active)
+        {
+            float halfW2 = float.IsNaN(TopDownArenaPresenter.ArenaOrthoSize) ? 4f : TopDownArenaPresenter.ArenaOrthoSize;
+            return battleStartX + GameConfig.CAMERA_FOLLOW_OFFSET_X - halfW2 - PARTY_ENTER_FROM;
+        }
         Camera cam = Camera.main;
         float halfW = 4f;
         if (cam != null && cam.orthographic)
@@ -1516,7 +1528,10 @@ public partial class BattleManager
     {
         if (Camera.main == null) return;
         Vector3 cp = Camera.main.transform.position;
-        cp.x = battleStartX + GameConfig.CAMERA_FOLLOW_OFFSET_X;
+        if (GridArena.Active)
+            cp.y = battleStartX + GameConfig.CAMERA_FOLLOW_OFFSET_X;   // 俯视：镜头对准逻辑前进位（世界 Y），横向不动
+        else
+            cp.x = battleStartX + GameConfig.CAMERA_FOLLOW_OFFSET_X;
         Camera.main.transform.position = cp;
     }
 
@@ -1556,7 +1571,7 @@ public partial class BattleManager
     /// <summary>按间距摆玩家+佣兵（佣兵在身后，不再挤压到重叠）</summary>
     void PlacePartyAt(float heroX, float z)
     {
-        Vector3 heroPos = new Vector3(heroX, UnitBase.GROUND_Y, z);
+        Vector3 heroPos = GridArena.Place(heroX, 0f, z);
         if (hero != null)
         {
             if (hero.rb != null) hero.rb.velocity = Vector2.zero;
@@ -1573,7 +1588,7 @@ public partial class BattleManager
         {
             if (pet.rb != null) pet.rb.velocity = Vector2.zero;
             GameConfig.AttachToUnitRoot(pet.transform);
-            GameConfig.SetWorldPosition(pet.gameObject, new Vector3(heroX - PET_FOLLOW_OFFSET, UnitBase.GROUND_Y, z));
+            GameConfig.SetWorldPosition(pet.gameObject, GridArena.Place(heroX - PET_FOLLOW_OFFSET, 0f, z));
             if (pet.facingDir != 1) pet.Face(1);
             EnsureSpritesEnabled(pet.transform);
         }
@@ -1589,7 +1604,7 @@ public partial class BattleManager
             float mx = hero != null
                 ? UnitCrowd.GetMercDesiredCombatX(hero, m, i)
                 : heroX + MERC_FRONT_SPACING * (i + 1);
-            GameConfig.SetWorldPosition(m.gameObject, new Vector3(mx, UnitBase.GROUND_Y, z));
+            GameConfig.SetWorldPosition(m.gameObject, GridArena.Place(mx, 0f, z));
             m.SetPartyIndex(i);
             // 入场每帧 Face/ApplyFacing 会反复写 Visual scale，加重顿挫；朝向只在未正对时设一次
             if (m.facingDir != 1)
@@ -1616,7 +1631,12 @@ public partial class BattleManager
     internal float GetStageStartX()
     {
         if (spawnPoint != null)
-            return spawnPoint.position.x + GameConfig.SPAWN_X_LEFT_BIAS;
+        {
+            // 【2026-12-03 俯视竞技场】前进轴=世界 Y：出生线取 spawnPoint 的世界 Y；偏移语义（离出生缘余量）不变
+            return GridArena.Active
+                ? spawnPoint.position.y + GameConfig.SPAWN_X_LEFT_BIAS
+                : spawnPoint.position.x + GameConfig.SPAWN_X_LEFT_BIAS;
+        }
 
         Camera cam = Camera.main;
         if (cam != null && cam.orthographic)
@@ -2200,8 +2220,13 @@ public partial class BattleManager
             return;
         }
         // 【2026-11-24】判定锁现状：读不随动态视野缩放变化的基准，点击落点 / 刷怪点不漂移。
-        float halfW = GameConfig.CombatJudgeOrthoSize() * cam.aspect;
-        float cx = cam.transform.position.x;
+        // 【2026-12-03 俯视竞技场】可视"逻辑 X"范围 = 世界 Y 向（半跨 = ArenaOrthoSize）
+        float halfW = GridArena.Active
+            ? (float.IsNaN(TopDownArenaPresenter.ArenaOrthoSize)
+                ? GameConfig.CombatJudgeOrthoSize()
+                : TopDownArenaPresenter.ArenaOrthoSize)
+            : GameConfig.CombatJudgeOrthoSize() * cam.aspect;
+        float cx = GridArena.Active ? cam.transform.position.y : cam.transform.position.x;
         minX = cx - halfW + pad;
         maxX = cx + halfW - pad;
         if (maxX - minX < 1.5f)

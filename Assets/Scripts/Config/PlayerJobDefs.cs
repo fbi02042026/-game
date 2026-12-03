@@ -508,6 +508,65 @@ public static class PlayerJobDefs
         offId = kit.OffTemplateId;
     }
 
+    /// <summary>
+    /// 【2026-12-03 地图棋子】按职业生成"开局实际会穿"的主/副手展示实例：
+    /// 先走 <see cref="CreateStartupOverrideWeapon"/>（冠军/暮火/里程等专属覆盖），
+    /// 没有才用 101 佣兵起步套模板生成白装。只生成实例，<b>不写存档、不碰 BattleBagSystem</b>。
+    /// <para>与 <see cref="ApplyForBattle"/> 的优先级保持一致：地图首次进图看到的就是下一场战斗的开局装备。</para>
+    /// </summary>
+    public static EquipInstance CreateStarterEquipForDisplay(PlayerJobId job, bool offHand)
+    {
+        var special = CreateStartupOverrideWeapon(job, offHand);
+        if (special != null) return special;
+
+        var kit = GetJobWeaponKit(job);
+        string templateId = offHand ? kit.OffTemplateId : kit.MainTemplateId;
+        if (string.IsNullOrEmpty(templateId)) return null;
+
+        var tpl = LoadEquipTemplate(templateId);
+        if (tpl == null)
+        {
+            Debug.LogError($"[PlayerJobDefs] 起步装备模板缺失: {templateId} (job={job}, offHand={offHand})");
+            return null;
+        }
+
+        int lv = Hero.Instance != null ? Hero.Instance.level : LevelSystem.CurrentLevel;
+        var inst = EquipInstance.GenerateFromTemplate(tpl, 0, lv, true, Rarity.Common);
+        if (inst == null) return null;
+
+        // 与 GrantAndEquipWeapon 同口径：起步套的强制单/双手、副手槽、等级门槛必须一致，
+        // 否则地图上会出现"战斗里双手弓、地图上却按单手/空手渲染"的错位。
+        if (!offHand)
+        {
+            if (kit.ForceMainTwoHand)
+                inst.weaponType = WeaponType.TwoHand;
+            else if (kit.ForceMainOneHand && inst.weaponType == WeaponType.TwoHand)
+                inst.weaponType = WeaponType.OneHand;
+            if (!kit.ForceMainTwoHand && inst.weaponType == WeaponType.None
+                && !IsShieldTemplate(tpl) && !WeaponLoadoutRules.IsShield(inst))
+                inst.weaponType = WeaponType.OneHand;
+        }
+        else if (kit.ForceOffHand || IsShieldTemplate(tpl) || WeaponLoadoutRules.IsShield(inst))
+        {
+            inst.weaponHand = WeaponHandSlot.OffHand;
+            inst.slotType = EquipSlotType.OffHand;
+        }
+        inst.requireLevel = Mathf.Min(inst.requireLevel, Mathf.Max(1, lv));
+
+        // 与 CharacterEquipBar 原口径一致：生成器按全局当前职业攻击键，切职业展示时要校准。
+        var want = PlayerJobBaseStats.AttackAttrOf(job);
+        for (int i = 0; i < inst.attrBonus.Count; i++)
+        {
+            var b = inst.attrBonus[i];
+            if (b == null) continue;
+            if (b.attrType == AttrType.Attack && want == AttrType.MagicAttack)
+                b.attrType = AttrType.MagicAttack;
+            else if (b.attrType == AttrType.MagicAttack && want == AttrType.Attack)
+                b.attrType = AttrType.Attack;
+        }
+        return inst;
+    }
+
     /// <summary>表里的起步武器模板 id 优先；表没配（缺列/空）才用写死值。</summary>
     static string KitTemplate(string tableId, string fallback)
     {

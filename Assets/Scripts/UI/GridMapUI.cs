@@ -8,54 +8,24 @@ using UnityEngine.UI;
 /// 格子地图界面（运行时建树，挂主 Canvas，无独立 Canvas）。
 /// <para>· 只读 GridMapRun / GridMapFog，绝不回写领域数据；所有写操作都走状态机的 public 方法；</para>
 /// <para>· 只实例化视口内（含 1 格外扩，实际留 220px 余量）的格子，滚动时池化复用；</para>
-/// <para>· 🔴 四层渲染（2026-12-02 主人示例图拍板）：地面 / 装饰 / 事件图标 / 迷雾各挂独立层容器，</para>
+/// <para>· 🔴 分层渲染（2026-12-02 主人示例图拍板）：地面 / 装饰 / 事件图标 / 圆点 / 角色 / 迷雾各挂独立层容器，</para>
 /// <para>  层间固定顺序、层内按 col+row 排序——装饰整层压在地面之上，前排地面不再截断后排装饰根部；</para>
 /// <para>  Blocked 格只叠遮挡图且绝不带事件图标；迷雾顶层按状态整块切色不闪烁。</para>
-/// <para>· 任务箭头走 A*（4 方向绕 Blocked）：进图自动指向当前主线节点，走一步按新位置重算（罗盘）；</para>
-/// <para>  手动点其它任务节点会接管指引，走一步即清（回到手动语义）；</para>
-/// <para>· 🔴 箭头素材 UI/Art/格子地图/grid_mark_arrow 已入库（40 张之一），加载失败会 LogError，
-///   箭头不渲染（不兜底、不新画）；进图默认就有罗盘，缺图会立刻暴露。</para>
+/// <para>· 点击反馈 = GridMapTargetMarker：从上方落下 + 缩小 + 淡出后消失，只标出"点的是哪一格"，不指向；</para>
+/// <para>· 路线指引 = 沿 A* 路径的均匀圆点（贴地 LayerDots）：玩家走一步消一个点，不是箭头；</para>
+/// <para>· 进图默认不画圆点、不播点击标记，只在玩家主动点格子时出现。</para>
 /// </summary>
 public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler
 {
-    // 🔴 拼接步进 2026-12-02 拍板，勿回退：
-    //   素材实测顶面菱形 242×200、菱心 (127.5,127.5)；
-    //   StepX = 半宽 121.5 收 2.5 = 119；StepY = 半高 100 − 每层下压 35 = 65。
-    //   见 Docs/《格子地图生成规则》_唯一口径_§3.4。
-    const float StepX = 119f;
-    const float StepY = 65f;
-    const float ViewPad = 220f;
-    /// <summary>地块菱形在屏幕上的半宽 / 半高（素材实测 242×200 → 121.5 / 100）。</summary>
-    const float TileHalfW = 121.5f;
-    const float TileHalfH = 100f;
-    /// <summary>拖到边时允许露出的空白（px）：只留一口气，不给大片空地。</summary>
-    const float EdgeMargin = 32f;
-    const string TileDir = "UI/Art/格子地图/";
-    const string ArrowPath = TileDir + "grid_mark_arrow";
-    /// <summary>指引箭头显示尺寸：素材 128 画布、内容约 69×93，88 时内容约 47×64（≈地块半宽）。</summary>
-    const float ArrowSize = 88f;
+    // 🔴 2026-12-03 主人拍板「地图最好单独一个脚本」：几何常量（StepX/StepY/TileHalfW/…）、
+    //    贴图表（TileNames/BlockNames）、地面/遮挡选图、格子池、视口刷新全部搬到 GridMapUI.Map.cs；
+    //    本文件只留交互、任务指引、走路、HUD、战斗桥接。改地图表现去 Map.cs，别往这里堆。
+
+    /// <summary>路径圆点边长（贴地显示，沿 A* 每格一个，间距随格心天然均匀）。</summary>
+    const float PathDotSize = 22f;
     const float HpWidth = 360f;
     const float HpHeight = 24f;
     const int GambleStake = 10; // TODO：押注额走经济侧配表
-
-    static readonly string[] TileNames =
-    {
-        "grid_tile_forest_grass_01", "grid_tile_forest_grass_02", "grid_tile_forest_grass_03",
-        "grid_tile_forest_grass_04", "grid_tile_forest_grass_05", "grid_tile_forest_grass_06",
-        "grid_tile_forest_bare_01", "grid_tile_forest_bare_02", "grid_tile_forest_bare_03",
-        "grid_tile_forest_bare_04", "grid_tile_forest_bare_05", "grid_tile_forest_stone_01",
-        "grid_tile_forest_stone_02", "grid_tile_forest_stone_03", "grid_tile_forest_entry_01",
-        "grid_tile_forest_bossgate_01",
-    };
-
-    // 0 悬崖 / 1-2 石 / 3-5 树 / 6-7 水（按 blockKind 选图：树 0.80、石 0.86、水/崖 1.0）
-    static readonly string[] BlockNames =
-    {
-        "grid_block_forest_cliff_01",
-        "grid_block_forest_rock_01", "grid_block_forest_rock_02",
-        "grid_block_forest_tree_01", "grid_block_forest_tree_02", "grid_block_forest_tree_03",
-        "grid_block_forest_water_01", "grid_block_forest_water_02",
-    };
 
     public static GridMapUI Instance { get; private set; }
 
@@ -73,7 +43,6 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
     Canvas _canvas;
     RectTransform _viewport;
     RectTransform _content;
-    RectTransform _arrows;
     GridMapHud _hud;
     /// <summary>章节虚化背景（铺满视口、垫在地图下面、不随拖拽动）。</summary>
     Image _chapterBg;
@@ -83,15 +52,18 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
     readonly List<GridMapTile> _active = new List<GridMapTile>();
     readonly List<GridMapTile> _pool = new List<GridMapTile>();
     readonly HashSet<int> _activeIndices = new HashSet<int>();
-    readonly List<Image> _arrowPool = new List<Image>();
+    readonly List<Image> _dotPool = new List<Image>();
     readonly List<int> _path = new List<int>();
+    readonly List<Vector2> _dotPositions = new List<Vector2>();
+    int _dotCursor;
 
     Sprite[] _tiles;
     Sprite[] _blocks;
     readonly Dictionary<GridCellKind, Sprite> _icons = new Dictionary<GridCellKind, Sprite>();
     readonly Dictionary<GridCellKind, Vector2> _iconSizes = new Dictionary<GridCellKind, Vector2>();
-    Sprite _arrowSprite;
-    bool _arrowErrorLogged;
+    /// <summary>按文件名缓存的图标（事件表 icon 列用）；null 也缓存，避免每格刷错误日志。</summary>
+    readonly Dictionary<string, Sprite> _iconByName = new Dictionary<string, Sprite>();
+    Sprite _dotSprite;
     Sprite _battleIcon;
     /// <summary>本局已经弹过告知窗的格子（同一格只弹一次，回头路不骚扰）。</summary>
     readonly HashSet<int> _noticeShown = new HashSet<int>();
@@ -102,7 +74,7 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
     float _pulseAlpha;
     bool _dragging;
 
-    /// <summary>主线罗盘：进图自动点亮，每走一步按新位置重算。手动点别人的任务节点即退出。</summary>
+    /// <summary>主线圆点罗盘：手动点当前主线节点后点亮，每走一步按新位置重算；进图默认关。</summary>
     bool _autoGuide;
     /// <summary>当前指引格不可达只报一次（换目标时复位），避免每步刷屏。</summary>
     bool _guideUnreachableLogged;
@@ -140,7 +112,12 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         return Instance;
     }
 
-    public static void Show(GridMapRun run, GridMapFog fog)
+    /// <summary>
+    /// 显示地图。playIntro=true 只在首次进图传（GridMapBattleSession.EnterChapter），
+    /// 战斗返回 / 体力不足恢复均默认 false，避免每次都重播过场。
+    /// </summary>
+    public static void Show(GridMapRun run, GridMapFog fog, bool playIntro = false,
+        GridMapCostumeSnapshot costume = null)
     {
         var ui = Ensure(null);
         if (ui == null || run == null || fog == null)
@@ -157,19 +134,48 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         ui.gameObject.SetActive(true);
         ui.transform.SetAsLastSibling();
         if (ui._hud != null) ui._hud.Show();
+        // 顶条资源（金币/钻石/体力）走项目唯一资源条，借到本页；Hide 时归还（成对）。
+        // 【2026-12-03 主人拍板「要有金币 钻石和体力 方便玩家直接获取体力」】
+        // 用 GoldDiaStamina 三列一排（体力列临时迁进条根，否则被本页全屏遮罩盖住）；
+        // 体力加号随列一起搬进来，点它 = 顶条同一条购买链 ResourceAdRewards.TryClaimStamina。
+        ResourceStrip.Show(ui.transform, ResourceStrip.Mode.GoldDiaStamina);
         ui.ApplyChapterBg();   // 换章 / 首次进图都按当前章节重取一张
-        ui.ResetWalkActors();  // 换章 / 重进：停走路、棋子直接落位
+        // 云层按章开关：chapter_theme_map 表 clouds 列驱动（off=无云，其余=有云），换章即生效（2026-12-03 主人要求）
+        int cloudChapter = ChapterManager.Instance != null ? ChapterManager.Instance.currentChapter : 1;
+        GridMapCloudLayer.SetEnabled(ChapterThemeMapTable.CloudsEnabled(cloudChapter));
+        // 换章 / 重进：停走路、棋子直接落位；回城时带上战斗穿戴快照，避免"只有人没有装备"
+        ui.ResetWalkActors(costume);
+        // 🔴 2026-12-03：默认拉近到 1.5 倍，必须在 CenterOnPlayer / ClampContent 之前设好，
+        // 否则按 scale=1 算出来的落点会把玩家顶出屏幕（CenterOnPlayer/ClampContent 现已按 scale 反算）。
+        ui._content.localScale = Vector3.one * DefaultContentScale;
         ui.CenterOnPlayer();
-        // 起点周围先揭开（雾天缩半径）
-        ui._fog.RevealAt(ui._run.CurCol, ui._run.CurRow, ui._run.CurCell.weather, ui._run.Phase == DayPhase.Night);
+        // 【2026-12-03 主人拍板】出生点周边固定揭开 2 格（不走天气/夜晚减半径），
+        // 配合 GridMapDefs.OpenSpawnArea 挖开的 2 格可走区，出生即看得见、走得开。
+        ui._fog.RefreshVisible(ui._run.CurCol, ui._run.CurRow, 2);
         ui.RefreshAll();
         ui.RefreshPhaseText();
-        ui.AutoGuideToCurrentQuest();   // 进图即指向当前主线节点
+        // 【2026-12-03 主人拍板】🔴 进图不要一上来就画圆点路径/高亮任务格。
+        // 圆点只在玩家主动点格子或任务节点时出现；玩家走一步消一个。
+        ui._autoGuide = false;
+        ui.ClearPath();
+        ui.RebuildCritterViews();   // 【2026-12-03 小生物】按 run 状态重建装饰实体（回战斗/换章重进都恢复）
+        // 【2026-12-03】过场放最后：前面 CenterOnPlayer 先定好玩家落点，
+        // PlayIntro 自己重设成「拉远」起点再推回同一落点；播不播由 playIntro 决定。
+        // 入图涟漪（地块一圈圈下沉）只在「第一次进这一章」播：
+        //   有过场 → 等过场推近结束（FinishIntro）再起波，别在镜头飞的时候震；
+        //   没过场 → 这里直接试一次，旗已置过就空转。
+        if (playIntro) ui.PlayIntro();
+        else ui.TryPlayRipple();
     }
 
     public void Hide()
     {
+        SkipIntro();   // 收起地图时先把过场收尾，别把 content 缩放留在半路
+        StopRipple();  // 涟漪中途收起：格子必须归位，否则下次进图地块是沉的
+        if (_player != null) _player.Hide();   // 停玩家棋子的离屏相机渲染，省开销
+        if (_marker != null) _marker.Hide();   // 收起点击落标，避免下次进图残留
         Unsubscribe();
+        ResourceStrip.Release();   // 与 Show 里的 Show 成对：资源条归还主界面顶条
         if (_hud != null) _hud.Hide();
         gameObject.SetActive(false);
     }
@@ -183,7 +189,8 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         var dimGo = new GameObject("Dim", typeof(RectTransform), typeof(Image));
         dimGo.transform.SetParent(transform, false);
         var dim = dimGo.GetComponent<Image>();
-        dim.color = new Color(0.04f, 0.05f, 0.08f, 0.92f);
+        // 【2026-12-03 主人拍板】全不透明：0.92 会透出 Town 主界面底部 5 个入口导航条。
+        dim.color = new Color(0.04f, 0.05f, 0.08f, 1f);
         dim.raycastTarget = true;
         Stretch(dim.rectTransform);
 
@@ -234,13 +241,9 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         BuildLayerContainers();
         BuildWalkActors();
 
-        var arrowsGo = new GameObject("Arrows", typeof(RectTransform));
-        arrowsGo.transform.SetParent(_content, false);
-        _arrows = arrowsGo.GetComponent<RectTransform>();
-        _arrows.anchorMin = _arrows.anchorMax = new Vector2(0.5f, 0.5f);
-        _arrows.pivot = new Vector2(0.5f, 0.5f);
-        _arrows.sizeDelta = Vector2.zero;
-        _arrows.anchoredPosition = Vector2.zero;
+        // 飘动的云 + 云形半透阴影（2026-12-03 主人要求）：屏幕空间层，挂 Viewport 下、Content 之后，
+        // 压在地图上、被 RectMask2D 裁在地图区内、HUD 之下；漂移/回绕/云影自管，见 GridMapCloudLayer。
+        GridMapCloudLayer.Create(_viewport);
 
         // 地图页 HUD：顶条头像 + 左侧任务条 + 体力（挂 root，不随 content 拖拽）
         _hud = GridMapHud.Create(transform);
@@ -287,20 +290,10 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
             _run.OnCampOffered += OnCampOffered;
             _run.OnQuestNodeCompleted += OnQuestNodeCompleted;
             _run.OnChapterCompleted += OnChapterCompleted;
+            _run.OnWanderRelocated += OnWanderRelocatedUi;   // 【2026-12-03 探索层】
+            _run.OnExploreMilestone += OnExploreMilestoneUi;
         }
         if (_fog != null) _fog.OnChanged += OnFogChanged;
-    }
-
-    void ResetTiles()
-    {
-        ClearPath();
-        for (int i = _active.Count - 1; i >= 0; i--)
-        {
-            _active[i].Recycle();
-            _pool.Add(_active[i]);
-        }
-        _active.Clear();
-        _activeIndices.Clear();
     }
 
     void Unsubscribe()
@@ -314,6 +307,8 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
             _run.OnCampOffered -= OnCampOffered;
             _run.OnQuestNodeCompleted -= OnQuestNodeCompleted;
             _run.OnChapterCompleted -= OnChapterCompleted;
+            _run.OnWanderRelocated -= OnWanderRelocatedUi;   // 【2026-12-03 探索层】
+            _run.OnExploreMilestone -= OnExploreMilestoneUi;
         }
         if (_fog != null) _fog.OnChanged -= OnFogChanged;
     }
@@ -325,123 +320,14 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
     }
 
     // ─────────────────────────────────────────────────────────────
-    // 资源加载（全 Resources.Load 路径；缺图 LogError，不兜底）
-    // ─────────────────────────────────────────────────────────────
-
-    static Sprite Load(string path)
-    {
-        Sprite s = Resources.Load<Sprite>(path);
-        if (s == null) Debug.LogError("[GridMapUI] 缺图: " + path);
-        return s;
-    }
-
-    void LoadResources()
-    {
-        _tiles = new Sprite[TileNames.Length];
-        for (int i = 0; i < TileNames.Length; i++) _tiles[i] = Load(TileDir + TileNames[i]);
-        _blocks = new Sprite[BlockNames.Length];
-        for (int i = 0; i < BlockNames.Length; i++) _blocks[i] = Load(TileDir + BlockNames[i]);
-
-        // 🔴 普通遭遇战不在地图上预告（规则册 §4）：这两种格不绑图标，踩上去才掷点。
-        //    剑图标只在「战斗确认弹窗」里用，单独加载，不进 _icons 字典。
-        _battleIcon = Load(TileDir + "grid_icon_battle");
-        BindIcon(GridCellKind.Elite, "grid_icon_elite");
-        BindIcon(GridCellKind.Boss, "grid_icon_boss");
-        BindIcon(GridCellKind.Shop, "grid_icon_shop");
-        BindIcon(GridCellKind.Rest, "grid_icon_rest");
-        BindIcon(GridCellKind.Camp, "grid_icon_camp");
-        BindIcon(GridCellKind.Portal, "grid_icon_portal");
-        BindIcon(GridCellKind.Story, "grid_icon_altar");
-        BindIcon(GridCellKind.Event, "grid_icon_event");
-        BindIcon(GridCellKind.Chest, "grid_icon_chest");
-        BindIcon(GridCellKind.Gamble, "grid_icon_gamble");
-        BindIcon(GridCellKind.Corrupt, "grid_icon_corrupt");
-
-        _arrowSprite = Resources.Load<Sprite>(ArrowPath);
-        if (_arrowSprite == null && !_arrowErrorLogged)
-        {
-            // 🔴 素材清单只有 16 地面 / 8 遮挡 / 15 图标，没有 grid_mark_arrow。
-            // 按「缺图 LogError 不兜底」处理：只报错，不画替代箭头、不新画美术。
-            Debug.LogError("[GridMapUI] 缺图: " + ArrowPath + "（任务箭头将不渲染，请美术补图）");
-            _arrowErrorLogged = true;
-        }
-    }
-
-    void BindIcon(GridCellKind kind, string file)
-    {
-        Sprite s = Load(TileDir + file);
-        _icons[kind] = s;
-        _iconSizes[kind] = IconSizeOf(s);
-    }
-
-    static Vector2 IconSizeOf(Sprite s)
-    {
-        if (s == null) return new Vector2(GridMapTile.IconHeight, GridMapTile.IconHeight);
-        float h = GridMapTile.IconHeight;
-        float w = s.rect.width * h / Mathf.Max(1f, s.rect.height);
-        if (w > GridMapTile.IconMaxWidth)
-        {
-            w = GridMapTile.IconMaxWidth;
-            h = s.rect.height * w / Mathf.Max(1f, s.rect.width);
-        }
-        return new Vector2(w, h);
-    }
-
-    /// <summary>地面按 groundKind 选图，变体走 variant；缺图已在 LoadResources 阶段 LogError。</summary>
-    Sprite GroundSpriteOf(GridCell cell)
-    {
-        if (_tiles == null || _tiles.Length == 0) return null;
-        switch (cell.groundKind)
-        {
-            case GridGroundKind.Bare:      return _tiles[6 + cell.variant % 2];              // bare_01/02
-            case GridGroundKind.Stone:     return _tiles[11 + cell.variant % 2];             // stone_01/02
-            case GridGroundKind.BareEdge:  return _tiles[cell.variant % 2 == 0 ? 8 : 10];    // bare_03/05
-            case GridGroundKind.StoneEdge: return _tiles[13];                                // stone_03
-            case GridGroundKind.Entry:     return _tiles[14];                                // entry_01
-            case GridGroundKind.BossGate:  return _tiles[15];                                // bossgate_01
-            default:                       return _tiles[cell.variant % 6];                  // grass_01~06
-        }
-    }
-
-    /// <summary>遮挡按 blockKind 选图；None 不叠层。</summary>
-    Sprite BlockSpriteOf(GridCell cell)
-    {
-        if (_blocks == null || _blocks.Length == 0) return null;
-        switch (cell.blockKind)
-        {
-            case GridBlockKind.Tree:  return _blocks[3 + cell.variant % 3]; // tree_01~03
-            case GridBlockKind.Rock:  return _blocks[1 + cell.variant % 2]; // rock_01/02
-            case GridBlockKind.Water: return _blocks[6 + cell.variant % 2]; // water_01/02
-            case GridBlockKind.Cliff: return _blocks[0];                    // cliff_01
-            default:                  return null;                          // None：不叠
-        }
-    }
-
-    /// <summary>
-    /// 遮挡缩放。🔴 2026-12-02 定稿：一律 1（不缩放），与预览图口径一致。
-    /// <para>旧的树 0.80 / 石 0.86 是配「按下角对齐」写的补偿，换成同图幅零位移后
-    /// 再缩会让人树石底部离地悬空；要统一调大小只改这个返回值（1 = 原尺寸）。</para>
-    /// <para>cell 参数保留：将来若要按 blockKind 差异化（例如水面压平）从这里分叉，不要另开出口。</para>
-    /// </summary>
-    static float BlockScaleOf(GridCell cell)
-    {
-        return 1f;
-    }
-
-    // ─────────────────────────────────────────────────────────────
     // 视口 / 池化 / 绘制
     // ─────────────────────────────────────────────────────────────
-
-    static Vector2 TileCenter(int col, int row)
-    {
-        // 文档公式用屏幕向下为正的 y；Unity UI 向上为正，故取负
-        return new Vector2((col - row) * StepX, -(col + row) * StepY);
-    }
 
     void CenterOnPlayer()
     {
         if (_run == null || _content == null) return;
-        _content.anchoredPosition = -TileCenter(_run.CurCol, _run.CurRow);
+        // 屏幕位置 = ap + 格心×s；让玩家格落在视口中心 → ap = -格心×s
+        _content.anchoredPosition = -TileCenter(_run.CurCol, _run.CurRow) * ContentScale();
         ClampContent();
     }
 
@@ -485,6 +371,10 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
     void ClampContent()
     {
         if (_run == null || _content == null) return;
+        // 【2026-12-03 过场】推镜轨迹由 IntroRoutine 自己算（全图中心→玩家格），
+        // 此时钳制会把「拉远看全图」的位置拽回玩家附近，动画就废了。动画中跳过，
+        // 结束由 CenterOnPlayer（scale 已归 1）正常钳制一次。
+        if (_introPlaying) return;
         GridMapData data = _run.Data;
         float vw = _viewport.rect.width > 1f ? _viewport.rect.width : 720f;
         float vh = _viewport.rect.height > 1f ? _viewport.rect.height : 1100f;
@@ -496,130 +386,23 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         float minY = -(data.cols + data.rows - 2) * StepY - TileHalfH;
         float maxY = TileHalfH;
 
-        // 🔴 位移方向别搞反：屏幕位置 = p + 格心，CenterOnPlayer 里 p = -格心。
-        //   视口在「格心坐标」下覆盖 [-v/2 - p, +v/2 - p]，要求它别越过地块范围：
-        //     -v/2 - p >= minTile - m  →  p <= -minTile + m - v/2
-        //     +v/2 - p <= maxTile + m  →  p >= -maxTile - m + v/2
-        float axMin = -maxX - EdgeMargin + vw * 0.5f;
-        float axMax = -minX + EdgeMargin - vw * 0.5f;
-        float ayMin = -maxY - EdgeMargin + vh * 0.5f;
-        float ayMax = -minY + EdgeMargin - vh * 0.5f;
+        // 🔴 2026-12-03：content 默认缩到 1.5 倍，格心/余量都要同乘 s 才是屏幕坐标。
+        // 旧版按 s=1 算，放大后拖不到地图边缘、玩家也会被顶出屏幕。
+        // 屏幕位置 = p + 格心×s；视口在「格心坐标」下覆盖 [(-v/2-p)/s, (v/2-p)/s]，要求别越过地块范围：
+        //   (-v/2-p)/s >= minTile - m  →  p <= -minTile×s + m×s - v/2
+        //   ( v/2-p)/s <= maxTile + m  →  p >= -maxTile×s - m×s + v/2
+        float s = ContentScale();
+        float m = EdgeMargin * s;
+        float axMin = -maxX * s - m + vw * 0.5f;
+        float axMax = -minX * s + m - vw * 0.5f;
+        float ayMin = -maxY * s - m + vh * 0.5f;
+        float ayMax = -minY * s + m - vh * 0.5f;
 
         Vector2 p = _content.anchoredPosition;
         // 地图比视口还窄/矮时：让地块包围盒中心落在屏幕中心（p 与格心反向，取负号）
-        p.x = axMin > axMax ? -(minX + maxX) * 0.5f : Mathf.Clamp(p.x, axMin, axMax);
-        p.y = ayMin > ayMax ? -(minY + maxY) * 0.5f : Mathf.Clamp(p.y, ayMin, ayMax);
+        p.x = axMin > axMax ? -(minX + maxX) * 0.5f * s : Mathf.Clamp(p.x, axMin, axMax);
+        p.y = ayMin > ayMax ? -(minY + maxY) * 0.5f * s : Mathf.Clamp(p.y, ayMin, ayMax);
         _content.anchoredPosition = p;
-    }
-
-    void RefreshAll()
-    {
-        if (_run == null || _fog == null) return;
-        RefreshVisibleTiles();
-        RefreshFog();
-        RefreshHp();
-    }
-
-    void RefreshVisibleTiles()
-    {
-        if (_run == null || _content == null) return;
-        GridMapData data = _run.Data;
-        float vw = _viewport.rect.width > 1f ? _viewport.rect.width : 720f;
-        float vh = _viewport.rect.height > 1f ? _viewport.rect.height : 1100f;
-        Vector2 ap = _content.anchoredPosition;
-        Rect bounds = new Rect(-vw * 0.5f - ap.x - ViewPad, -vh * 0.5f - ap.y - ViewPad,
-            vw + ViewPad * 2f, vh + ViewPad * 2f);
-
-        // 先回收视口外的节点（含 1 格外扩的余量）
-        for (int i = _active.Count - 1; i >= 0; i--)
-        {
-            GridMapTile t = _active[i];
-            Vector2 c = TileCenter(t.Col, t.Row);
-            if (c.x >= bounds.xMin && c.x <= bounds.xMax && c.y >= bounds.yMin && c.y <= bounds.yMax) continue;
-            int oldIdx = data.Index(t.Col, t.Row); // Recycle 会清坐标，先存索引
-            t.Recycle();
-            _pool.Add(t);
-            _active.RemoveAt(i);
-            _activeIndices.Remove(oldIdx);
-        }
-
-        // 再绑定视口内还没实例的格子
-        for (int i = 0; i < data.cells.Length; i++)
-        {
-            Vector2 c = TileCenter(i % data.cols, i / data.cols);
-            if (c.x < bounds.xMin || c.x > bounds.xMax || c.y < bounds.yMin || c.y > bounds.yMax) continue;
-            if (_activeIndices.Contains(i)) continue;
-
-            GridMapTile tile = AcquireTile();
-            tile.Bind(i % data.cols, i / data.cols, c, data.cells[i],
-                GroundSpriteOf(data.cells[i]), BlockSpriteOf(data.cells[i]), BlockScaleOf(data.cells[i]),
-                GetIcon(data.cells[i].kind), GetIconSize(data.cells[i].kind),
-                _fog.VisibilityOfIndex(i));
-            _activeIndices.Add(i);
-        }
-
-        // 🔴 2026-12-02 分层：层间顺序固定、层内前排压后排；排序与置顶统一在 SortTilesByLayer。
-        SortTilesByLayer();
-
-        _selectedTile = FindActiveTile(_selectedQuestCell);
-        if (_selectedTile != null) _selectedTile.ApplyQuestHighlight(true, _pulseAlpha);
-    }
-
-    static int SortByDepth(GridMapTile a, GridMapTile b)
-    {
-        int da = a.Col + a.Row;
-        int db = b.Col + b.Row;
-        return da != db ? da.CompareTo(db) : a.Col.CompareTo(b.Col);
-    }
-
-    GridMapTile AcquireTile()
-    {
-        GridMapTile tile;
-        if (_pool.Count > 0)
-        {
-            int last = _pool.Count - 1;
-            tile = _pool[last];
-            _pool.RemoveAt(last);
-        }
-        else
-        {
-            tile = GridMapTile.Create(_groundLayer, _blockLayer, _iconLayer, _fogLayer, this);
-        }
-        _active.Add(tile);
-        return tile;
-    }
-
-    GridMapTile FindActiveTile(int cellIndex)
-    {
-        if (cellIndex < 0 || _run == null) return null;
-        int col = cellIndex % _run.Data.cols;
-        int row = cellIndex / _run.Data.cols;
-        for (int i = 0; i < _active.Count; i++)
-            if (_active[i].Col == col && _active[i].Row == row) return _active[i];
-        return null;
-    }
-
-    Sprite GetIcon(GridCellKind kind)
-    {
-        Sprite s;
-        return _icons.TryGetValue(kind, out s) ? s : null;
-    }
-
-    Vector2 GetIconSize(GridCellKind kind)
-    {
-        Vector2 s;
-        return _iconSizes.TryGetValue(kind, out s) ? s : new Vector2(GridMapTile.IconHeight, GridMapTile.IconHeight);
-    }
-
-    void RefreshFog()
-    {
-        if (_fog == null || _run == null) return;
-        for (int i = 0; i < _active.Count; i++)
-        {
-            GridMapTile t = _active[i];
-            int idx = _run.Data.Index(t.Col, t.Row);
-            t.ApplyFog(_fog.VisibilityOfIndex(idx));
-        }
     }
 
     void RefreshHp()
@@ -639,7 +422,7 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
             case DayPhase.Night: label = "夜晚"; break;
             default: label = "白天"; break;
         }
-        _phaseText.text = label + " · " + _run.StepsToNextPhase + "步后变化";
+        _phaseText.text = label + " · " + _run.StepsToNextPhase + "步后变化 · 探索" + ExplorePercent() + "%";   // 【2026-12-03 探索层】零新节点挂百分比
     }
 
     // ─────────────────────────────────────────────────────────────
@@ -649,9 +432,11 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
     /// <summary>手动点地图上的任务节点：点其它节点即接管指引（走一步即清）；点当前主线节点仍保持罗盘。</summary>
     public void SelectQuest(int questIndex)
     {
-        // 点到当前主线节点本来就是罗盘目标，别把手动语义套上去（否则走一步就撒手）
+        // 【2026-12-03 补】点到当前主线节点 = 用户主动要罗盘：必须置 true，
+        // 否则 OnRunCellEntered 里 _autoGuide 仍为 false，走一步就 ClearPath，和注释语义相反。
+        // 进图默认仍是 false（Show 里关掉），所以"一上来就有指引"不受影响。
         bool isMainTarget = _run != null && questIndex == _run.QuestIndex;
-        if (!isMainTarget) _autoGuide = false;
+        _autoGuide = isMainTarget;
         ApplyQuestGuide(questIndex);
     }
 
@@ -678,7 +463,7 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         ApplyQuestGuide(qi);
     }
 
-    /// <summary>指引唯一落点：高亮目标格 + 从玩家当前位置画 A* 箭头。</summary>
+    /// <summary>指引唯一落点：高亮目标格 + 从玩家当前位置铺 A* 圆点。</summary>
     void ApplyQuestGuide(int questIndex)
     {
         if (_run == null || questIndex < 0 || questIndex >= _run.QuestCount) return;
@@ -700,18 +485,20 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
                     + "（col=" + (_selectedQuestCell % _run.Data.cols) + ", row=" + (_selectedQuestCell / _run.Data.cols) + "）");
             }
         }
-        DrawPath(path);
+        DrawPathDots(path);
     }
 
-    /// <summary>切走 / 到达即清：箭头与高亮都不常驻。</summary>
+    /// <summary>切走 / 到达即清：圆点路径与任务高亮都不常驻。</summary>
     public void ClearPath()
     {
         _selectedQuest = -1;
         _selectedQuestCell = -1;
         _selectedTile = null;
         _path.Clear();
+        _dotPositions.Clear();
+        _dotCursor = 0;
         for (int i = 0; i < _active.Count; i++) _active[i].ApplyQuestHighlight(false, 0f);
-        for (int i = 0; i < _arrowPool.Count; i++) _arrowPool[i].enabled = false;
+        for (int i = 0; i < _dotPool.Count; i++) _dotPool[i].enabled = false;
     }
 
     /// <summary>A*：4 方向、绕 Blocked（只认 data.CanEnter，不读迷雾）。</summary>
@@ -801,45 +588,79 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         return Mathf.Abs(a % cols - b % cols) + Mathf.Abs(a / cols - b / cols);
     }
 
-    Image GetArrow(int i)
+    Image GetDot(int i)
     {
-        while (_arrowPool.Count <= i)
+        while (_dotPool.Count <= i)
         {
-            var go = new GameObject("Arrow", typeof(RectTransform), typeof(Image));
-            go.transform.SetParent(_arrows, false);
+            var go = new GameObject("PathDot", typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(_dotLayer, false);
             var rt = go.GetComponent<RectTransform>();
             rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
             rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.sizeDelta = new Vector2(ArrowSize, ArrowSize);
+            rt.sizeDelta = new Vector2(PathDotSize, PathDotSize);
             var img = go.GetComponent<Image>();
             img.raycastTarget = false;
             img.enabled = false;
-            _arrowPool.Add(img);
+            _dotPool.Add(img);
         }
-        return _arrowPool[i];
+        return _dotPool[i];
     }
 
-    void DrawPath(List<int> path)
+    /// <summary>路径圆点：沿 A* 每个目标格一个点，格心间距恒定 → 一条均匀点线。</summary>
+    void DrawPathDots(List<int> path)
     {
-        for (int i = 0; i < _arrowPool.Count; i++) _arrowPool[i].enabled = false;
+        for (int i = 0; i < _dotPool.Count; i++) _dotPool[i].enabled = false;
         _path.Clear();
-        if (path == null || path.Count < 2 || _arrowSprite == null || _run == null) return;
+        _dotPositions.Clear();
+        _dotCursor = 0;
+        if (path == null || path.Count < 2 || _dotSprite == null || _run == null) return;
 
         int cols = _run.Data.cols;
         for (int i = 1; i < path.Count; i++)
         {
-            Image img = GetArrow(i - 1);
+            Vector2 c = TileCenter(path[i] % cols, path[i] / cols);
+            Image img = GetDot(i - 1);
             img.enabled = true;
-            img.sprite = _arrowSprite;
-            img.rectTransform.anchoredPosition = TileCenter(path[i] % cols, path[i] / cols);
-
-            Vector2 a = TileCenter(path[i - 1] % cols, path[i - 1] / cols);
-            Vector2 b = TileCenter(path[i] % cols, path[i] / cols);
-            // 素材箭头默认朝上，故 -90°
-            img.rectTransform.localEulerAngles = new Vector3(0f, 0f,
-                Mathf.Atan2(b.y - a.y, b.x - a.x) * Mathf.Rad2Deg - 90f);
+            img.sprite = _dotSprite;
+            img.color = new Color(1f, 0.96f, 0.72f, 0.92f);
+            img.rectTransform.anchoredPosition = c;
+            img.rectTransform.localEulerAngles = Vector3.zero;   // 圆点不指向
+            _dotPositions.Add(c);
             _path.Add(path[i]);
         }
+    }
+
+    /// <summary>玩家每走一步消一个点；点用完就收起整条路径。</summary>
+    void ConsumeOneDot()
+    {
+        if (_dotCursor >= _dotPositions.Count) { ClearPath(); return; }
+        _dotPool[_dotCursor].enabled = false;
+        _dotCursor++;
+        if (_dotCursor >= _dotPositions.Count) ClearPath();
+    }
+
+    /// <summary>代码生成柔和圆点贴图（不新增美术文件）。</summary>
+    static Sprite GenerateDotSprite()
+    {
+        const int size = 48;
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        tex.filterMode = FilterMode.Bilinear;
+        var px = new Color[size * size];
+        float c = (size - 1) * 0.5f;
+        float r = size * 0.5f;
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float dx = (x - c) / r;
+                float dy = (y - c) / r;
+                float d = Mathf.Sqrt(dx * dx + dy * dy);
+                px[y * size + x] = new Color(1f, 1f, 1f, 1f - Mathf.SmoothStep(0.62f, 1f, d));
+            }
+        }
+        tex.SetPixels(px);
+        tex.Apply();
+        return Sprite.Create(tex, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 100f);
     }
 
     // ─────────────────────────────────────────────────────────────
@@ -852,7 +673,24 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         GridMapData data = _run.Data;
         int idx = data.Index(col, row);
 
-        if (_run.IsQuestCell(idx))
+        // 【2026-12-03 主人拍板】点它所在格它也跑掉：先吓跑（照常走路，玩家扑空），再落点击标记
+        ScareCritterAt(col, row);
+
+        // 【2026-12-03 主人拍板】点哪格就在哪格播一次"上方落下 + 缩小 + 淡出"标记，
+        // 只确认落点、不指向；路线指引另走圆点，由 OnTileClickedWalk 画。
+        if (_marker != null) _marker.PlayAt(TileCenter(col, row));
+
+        // 【2026-12-03 主人拍板】岔路口暗示：点路口弹对话框，选"进去看看"沿 A* 走到死胡同尽头
+        int forkGoal;
+        if (data.TryForkHintGoal(idx, out forkGoal) && !data.cells[forkGoal].consumed)
+        {
+            ShowForkHint(forkGoal);
+            return;
+        }
+
+        // 【2026-12-03 主人拍板「除遭遇战外战斗类都要弹窗」】Boss 也是任务链一环，但点它走战斗确认窗
+        // （「过去打」→ 走到直接开打），不走任务选中；其余任务格（Story 节点）保持罗盘选中逻辑
+        if (_run.IsQuestCell(idx) && data.Get(col, row).kind != GridCellKind.Boss)
         {
             for (int i = 0; i < data.questIndices.Count; i++)
                 if (data.questIndices[i] == idx) { SelectQuest(i); return; }
@@ -869,17 +707,29 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
             return;
         }
 
+        // 【2026-12-03 主人拍板】普通格点击直接走；事件/战斗格先弹「看看是什么」确认窗——
+        // 只想看看是什么不该被强制走过去，想过去再点确认（分支实现在 GridMapUI.Confirm.cs）
+        if (NeedWalkConfirm(idx, data.Get(col, row)))
+        {
+            ShowWalkConfirm(col, row, idx);
+            return;
+        }
+
         // 🔴 2026-12-02 主人要求：点远处先落目标指示器，再沿 A* 一步步走过去（不是迈一步就到）。
         OnTileClickedWalk(col, row, idx);
     }
 
     void OnRunCellEntered(int col, int row, GridCell cell)
     {
-        // 自动罗盘：走一步就按新位置重算（箭头跟着人走）；手动选的指引：到达 / 走开即清
+        // 【2026-12-03 主人拍板】圆点路径：玩家往前走一步，身后那个点就消失一个。
+        // 主线罗盘（_autoGuide）例外：按新位置重算剩余圆点，直到主线走完。
         if (_autoGuide) AutoGuideToCurrentQuest();
+        else if (_path.Count > 0) ConsumeOneDot();
         else ClearPath();
         // 🔴 走一步揭一圈；迷雾只影响渲染，不进 TryWalk 的通行判定
         if (_fog != null) _fog.RevealAt(col, row, cell.weather, _run != null && _run.Phase == DayPhase.Night);
+        _run.CheckExploreMilestone(ExplorePercent());   // 【2026-12-03 探索层】30/60/90 一次性发奖
+        ScareNearbyCritters();   // 【2026-12-03 小生物】离玩家一格（八邻）就跑掉
         RefreshAll();         // 迷雾揭开、格子状态同步
         RefreshPhaseText();
         MaybeShowCellNotice(_run.Data.Index(col, row), cell);
@@ -887,6 +737,13 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
 
     void OnBattleRequested(GridMapRun.BattleAsk ask)
     {
+        // 【2026-12-03 主人拍板】遭遇战不确认：toast 提示一句直接进战斗（Boss 有战前剧情，不打扰）。
+        // 【自检】toast 只给普通格（RollEncounter 只在 Walkable 上掷）——必打格玩家刚点过「过去打」
+        // 确认，再喊一声「遭遇敌人」纯属复读。
+        var toastCell = _run != null ? _run.Data.Get(ask.col, ask.row) : default(GridCell);
+        if (!ask.boss && toastCell.kind == GridCellKind.Walkable)
+            UIManager.Instance?.ShowToast("遭遇敌人！战斗开始！");
+
         // 🔴 不实现战斗：只把请求转给桥接挂点；可选战斗走下面的「打 / 绕开」弹窗
         var bridge = BattleBridge;
         if (bridge != null) bridge(ask);
@@ -895,12 +752,20 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
 
     void OnOptionalBattleOffered(GridMapRun.BattleAsk ask)
     {
+        // 【2026-12-03 主人拍板】点击时确认过「过去打」的：到达不再弹第二次选择，直接迎战
+        if (ask.cellIndex == _autoAcceptOptionalIdx)
+        {
+            _autoAcceptOptionalIdx = -1;
+            _run.AcceptOptionalBattle(ask.cellIndex);
+            return;
+        }
+
         int idx = ask.cellIndex;
         StaminaConfirmPopup.ShowChoice("战斗格",
             ask.elite ? "精英守在这里：打（高奖励）还是绕开？" : "前方有敌人：打还是绕开？",
             "迎战", "绕开",
             () => _run.AcceptOptionalBattle(idx),
-            () => _run.DeclineOptionalBattle(idx),
+            () => { if (_run.DeclineOptionalBattle(idx)) RebindTileAt(idx); },   // 【2026-12-03】绕开后图标立刻撤
             icon: ask.elite ? GetIcon(GridCellKind.Elite) : _battleIcon);
     }
 
@@ -948,7 +813,12 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
     // 拖拽（只动 content，不动 Canvas）
     // ─────────────────────────────────────────────────────────────
 
-    public void OnBeginDrag(PointerEventData eventData) { _dragging = true; }
+    public void OnBeginDrag(PointerEventData eventData)
+    {
+        // 过场中拖地图 = 玩家等不及，直接把镜头收尾到玩家格，再正常开始拖（不吞输入）
+        SkipIntro();
+        _dragging = true;
+    }
 
     public void OnDrag(PointerEventData eventData)
     {
@@ -964,7 +834,12 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
     void Update()
     {
         if (!gameObject.activeSelf || _run == null) return;
+        // 【2026-12-03】入图涟漪：必须排在 TickWalkActors 之前 —— 棋子 Tick 会把
+        // 「落点 + 涟漪位移」一次性写进 RectTransform，先算位移才不会晚一帧。
+        // 也必须排在下面 _selectedQuest 早退之前，否则没选任务时涟漪不动。
+        UpdateRipple(Time.unscaledDeltaTime);
         TickWalkActors(Time.unscaledDeltaTime);
+        TickCritters(Time.unscaledDeltaTime);   // 【2026-12-03 小生物】待机帧动画 + 逃跑插值 + 宝箱 shake/open
         RefreshHp();
         RefreshPhaseText();
 

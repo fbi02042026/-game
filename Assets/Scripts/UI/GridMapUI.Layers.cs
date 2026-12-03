@@ -6,22 +6,25 @@ using UnityEngine;
 /// 使装饰整层压在地面之上——前排地面不再截断后排装饰的根部（2026-12-02 主人示例图口径）。
 /// <para>🔴 点击热区 Ground 仍留在 GridTile 节点下（父级是 LayerGround），
 /// 这样 PointerClick 仍能冒泡到 GridMapTile；装饰 / 图标 / 迷雾移到各自层后 raycastTarget=false，不拦点击。</para>
-/// <para>🔴 角色层（LayerActor）在 Icon 与 Fog 之间：玩家棋子 / 目标指示器挂这里；装饰格玩家到不了，故不必跨装饰排序。</para>
+/// <para>🔴 圆点层（LayerDots）在 Icon 与 Actor 之间：路径圆点贴地不压棋子；角色层（LayerActor）挂玩家棋子。</para>
 /// </summary>
 public partial class GridMapUI
 {
     RectTransform _groundLayer;
     RectTransform _blockLayer;
     RectTransform _iconLayer;
+    RectTransform _dotLayer;
     RectTransform _actorLayer;
     RectTransform _fogLayer;
 
-    /// <summary>在 _content 下按 地面→装饰→图标→角色→迷雾 的顺序建五层；Arrows 随后置最上。</summary>
+    /// <summary>在 _content 下按 地面→装饰→图标→圆点→角色→迷雾 的顺序建六层；点击标记层随后置最上。</summary>
     void BuildLayerContainers()
     {
         _groundLayer = MakeLayer("LayerGround");
         _blockLayer = MakeLayer("LayerBlock");
         _iconLayer = MakeLayer("LayerIcon");
+        _critterLayer = MakeLayer("LayerCritter");   // 【2026-12-03 小生物】图标之上、圆点之下：贴地跑动不压棋子
+        _dotLayer = MakeLayer("LayerDots");
         _actorLayer = MakeLayer("LayerActor");
         _fogLayer = MakeLayer("LayerFog");
     }
@@ -46,6 +49,5 @@ public partial class GridMapUI
         for (int i = 0; i < _active.Count; i++) _active[i].SiblingLastBlock();
         for (int i = 0; i < _active.Count; i++) _active[i].SiblingLastIcon();
         for (int i = 0; i < _active.Count; i++) _active[i].SiblingLastFog();
-        if (_arrows != null) _arrows.SetAsLastSibling();
     }
 }

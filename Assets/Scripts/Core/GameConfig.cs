@@ -121,6 +121,8 @@ public static partial class GameConfig
     /// </summary>
     public static float GetCombatScreenWidth()
     {
+        if (TopDownArenaPresenter.IsActive && !float.IsNaN(TopDownArenaPresenter.ArenaOrthoSize))
+            return TopDownArenaPresenter.ArenaOrthoSize * 2f;   // 俯视：世界 X = 屏幕纵向
         var cam = Camera.main;
         if (cam != null && cam.orthographic)
             return CombatJudgeOrthoSize() * cam.aspect * 2f;
@@ -136,7 +138,9 @@ public static partial class GameConfig
         var cam = Camera.main;
         if (cam != null && cam.orthographic)
         {
-            float screenW = CombatJudgeOrthoSize() * cam.aspect * 2f;
+            float screenW = TopDownArenaPresenter.IsActive && !float.IsNaN(TopDownArenaPresenter.ArenaOrthoSize)
+                ? TopDownArenaPresenter.ArenaOrthoSize * 2f
+                : CombatJudgeOrthoSize() * cam.aspect * 2f;
             range = screenW + COMBAT_DETECT_SCREEN_PAD;
         }
 
@@ -166,6 +170,7 @@ public static partial class GameConfig
         }
         float halfH = CombatJudgeOrthoSize();
         float halfW = halfH * cam.aspect;
+        // 【2026-12-03】俯视竞技场相机不旋转：视口几何与横版一致，无需横纵互换。
         Vector3 c = cam.transform.position;
         return worldPos.x >= c.x - halfW - marginWorld
             && worldPos.x <= c.x + halfW + marginWorld

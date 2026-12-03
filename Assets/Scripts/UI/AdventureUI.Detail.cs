@@ -30,21 +30,10 @@ public partial class AdventureUI
             else if (endless) stageNameLabel.text = "无限裂隙";
             else if (main)
             {
-                // 【2026-10-24 主人拍板「冒险界面信息应该写1-1 不应该是第一章」】
-                // 主线详情标题 = 当前关号（章-关，与岛上关卡编号同口径）
-                // 【2026-10-29 主人拍板「给每个关卡加个名字」】编号后追加关名（StageNameDefs 唯一出口，
-                // 关卡槽位牌仍只显示编号——牌面 125px 放不下）
-                // 【2026-10-29 修「1-1 未通 1-2 已标领取后」】当前关 = 第一个未通关（精确查单关），
-                // 整章通关时钳到最后一关显示；不再用「最大通关号 + 1」推断（跳关记录会标错关）。
-                int chapterTotal = ChapterSubTotal(_selectedChapter, SaveSystem.Instance?.Data);
-                int cur = Mathf.Clamp(FirstUnclearedStage(_selectedChapter, chapterTotal, SaveSystem.Instance?.Data, _selectedDiff), 1, chapterTotal);
-                string stageName = StageNameDefs.Get(_selectedChapter, cur);
-                // 【2026-11-29 主人「关号按 11 12 13 排」+ 同日「改成第1关 第2关，不要只有个数」】
-                // 全局连续关号（第2章首关=11），标题写成「第 11 关」而非裸数字。
-                int globalNo = ActProgressionDefs.GlobalStageNumber(_selectedChapter, cur - 1);
-                stageNameLabel.text = string.IsNullOrEmpty(stageName)
-                    ? $"第 {globalNo} 关"
-                    : $"第 {globalNo} 关  {stageName}";
+                // 【2026-12-03 主人「不是全换成新章节玩法了吗，第4关是哪来的」】
+                // 主线已整章改为格子地图玩法：信息面板标题不再写「第N关 / 第N关 关名」，
+                // 只写选中的章节地图名（与顶部 Newstage 标题同源 GetChapterMapName）。
+                stageNameLabel.text = GameConfig.GetChapterMapName(_selectedChapter);
             }
             else stageNameLabel.text = ModeLabel(_selectedMode);
         }
@@ -80,13 +69,9 @@ public partial class AdventureUI
             }
             else if (main)
             {
-                // 【2026-11-29 主人拍板「加范围提示」+「第1关 第2关，不要只有个数」】
-                // 关卡列全局连续关号（1~80 全铺，见 ChestNodes.ChestSpanChapters），牌面上章边界看不见；
-                // 详情描述点明本章关号区间（第 2 章 = 第 11 关-第 20 关），玩家才知道哪 10 关属于选中章。
-                int chapterTotal = ChapterSubTotal(_selectedChapter, SaveSystem.Instance?.Data);
-                int firstNo = ActProgressionDefs.GlobalStageNumber(_selectedChapter, 0);
-                int lastNo = ActProgressionDefs.GlobalStageNumber(_selectedChapter, chapterTotal - 1);
-                stageDescLabel.text = $"{GetChapterIntro(_selectedChapter)}\n本章第 {firstNo} 关-第 {lastNo} 关";
+                // 【2026-12-03 主人「全部换成新的章节玩法」】删掉「本章第 N 关-第 M 关」小关区间提示，
+                // 格子地图一章一张图，信息只留章节介绍（GetChapterIntro 唯一出口）。
+                stageDescLabel.text = GetChapterIntro(_selectedChapter);
             }
             else
                 stageDescLabel.text = $"{ModeLabel(_selectedMode)}即将开放。";

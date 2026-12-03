@@ -9,7 +9,7 @@ using UnityEngine;
 /// <para>· 战斗只发 <see cref="OnBattleRequested"/> 回调，胜负由外部调用 <see cref="ReportBattleResult"/> 回传；</para>
 /// <para>· 任务链按 questIndices 顺序推进，最后一环恒为 Boss，打赢 Boss 才发 <see cref="OnChapterCompleted"/>。</para>
 /// </summary>
-public class GridMapRun
+public partial class GridMapRun
 {
     /// <summary>战斗桥接请求（只带参数，不含任何战斗实现）。</summary>
     public struct BattleAsk
@@ -99,7 +99,10 @@ public class GridMapRun
     /// <summary>生成并开启一局：内部调 GridMapDefs.Generate，落点为起点，任务索引从 0 起。</summary>
     public static GridMapRun Generate(int chapterId, int seed)
     {
-        return new GridMapRun(GridMapDefs.Generate(chapterId, seed), chapterId, seed);
+        var run = new GridMapRun(GridMapDefs.Generate(chapterId, seed), chapterId, seed);
+        run.InitWander();   // 【2026-12-03 探索层】游荡精英初始落点：离起点远、避开主路与锚点
+        run.InitCritters();   // 【2026-12-03 小生物】按 critter_spawn 表全图撒 8~12 只装饰小动物（避开游荡格）
+        return run;
     }
 
     // ─────────────────────────────────────────────────────────────
@@ -144,9 +147,10 @@ public class GridMapRun
         if (entered != null) entered(col, row, cell);
 
         DispatchCell(idx, cell);
+        TickWander(idx);   // 【2026-12-03 探索层】游荡怪：靠近就跑 / 步数到了自走换位
 
-        // 🔴 只有 Walkable 掷普通遇敌；掷点结果绝不写回 CanEnter
-        if (cell.kind == GridCellKind.Walkable) RollEncounter(idx, cell);
+        // 🔴 只有 Walkable 掷普通遇敌；掷点结果绝不写回 CanEnter（游荡怪那格不掷：弹窗别被战斗顶掉）
+        if (cell.kind == GridCellKind.Walkable && idx != _wanderCellIndex) RollEncounter(idx, cell);
 
         AdvancePhaseIfNeeded();
         SpreadCorruptionIfNeeded();
@@ -165,6 +169,13 @@ public class GridMapRun
     {
         // 任务链：完成当前节点才推进（顺序必达）
         TryCompleteQuest(idx);
+
+        // 【2026-12-03 探索层】游荡怪蹲在这：走可选战斗通道（按精英算），绕开可再踩再弹
+        if (idx == _wanderCellIndex && !_battleCleared.Contains(idx))
+        {
+            OfferWanderBattle(idx);
+            return;
+        }
 
         switch (cell.kind)
         {
@@ -251,7 +262,9 @@ public class GridMapRun
         if (cellIndex != _pendingOptional) return false;
         _pendingOptional = -1;
         var cell = _data.Get(cellIndex % _data.cols, cellIndex / _data.cols);
-        FireBattle(MakeAsk(cellIndex, cell, false, true, false));
+        var ask = MakeAsk(cellIndex, cell, false, true, false);
+        if (IsWanderPending) ask.elite = true;   // 【2026-12-03 探索层】游荡怪那把按精英算（高奖励+竞技场）
+        FireBattle(ask);
         return true;
     }
 
@@ -260,11 +273,28 @@ public class GridMapRun
     {
         if (cellIndex != _pendingOptional) return false;
         _pendingOptional = -1;
+        _wanderPending = false;
         var cell = _data.Get(cellIndex % _data.cols, cellIndex / _data.cols);
         cell.consumed = true;
         _data.Set(cellIndex % _data.cols, cellIndex / _data.cols, cell);
         var h = OnOptionalBattleDeclined;
         if (h != null) h(cellIndex);
+        return true;
+    }
+
+    /// <summary>
+    /// 【2026-12-03】宝箱等非战斗格领取后的消耗标记唯一出口。
+    /// 🔴 战斗格不许从这里消耗：必经/Boss 只能走 ReportBattleResult，可选战斗走 Accept/Decline。
+    /// </summary>
+    public bool ConsumeCell(int cellIndex)
+    {
+        if (cellIndex < 0 || cellIndex >= _data.cells.Length) return false;
+        var cell = _data.cells[cellIndex];
+        if (cell.consumed) return false;
+        if (cell.kind == GridCellKind.BattleRequired || cell.kind == GridCellKind.Boss
+            || cell.kind == GridCellKind.BattleOptional || cell.kind == GridCellKind.Elite) return false;
+        cell.consumed = true;
+        _data.cells[cellIndex] = cell;
         return true;
     }
 
@@ -285,6 +315,7 @@ public class GridMapRun
         _pendingBattleIndex = -1;
         _pendingBattle = default(BattleAsk);
         _battleCleared.Add(cellIndex);
+        ClearWanderIfDefeated(cellIndex);   // 【2026-12-03 探索层】游荡怪被打赢：清位，图标消失
 
         var cell = _data.Get(ask.col, ask.row);
         cell.consumed = true;
@@ -466,6 +497,7 @@ public class GridMapRun
         if (idx == _data.Index(_data.startCol, _data.startRow)) return true;
         if (idx == _data.Index(_data.bossCol, _data.bossRow)) return true;
         if (idx == _data.Index(_curCol, _curRow)) return true;
+        if (idx == _wanderCellIndex) return true;   // 【2026-12-03 探索层】游荡怪蹲的格也别吞（侵蚀默认关，开着时不吃它）
         if (_data.campIndices.Contains(idx)) return true;
         if (_data.portalIndices.Contains(idx)) return true;
         if (_data.questIndices.Contains(idx)) return true;

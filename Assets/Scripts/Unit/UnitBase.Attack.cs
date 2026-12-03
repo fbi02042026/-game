@@ -79,17 +79,26 @@ public partial class UnitBase
     /// <summary>索敌范围：与攻击射程无关，见 GameConfig.GetCombatDetectRange。</summary>
     public virtual float GetDetectRange() => GameConfig.GetCombatDetectRange();
 
-    /// <summary>索敌/攻击距离：以可见 transform.x 为准，并纠正偏离的 Rigidbody2D</summary>
+    /// <summary>索敌/攻击距离：以可见 transform 为准，并纠正偏离的 Rigidbody2D。
+    /// 【2026-12-03 俯视竞技场】精英模式前进轴=世界 Y：本函数返回逻辑前进值（横版=X、精英=Y）。</summary>
     public static float GetCombatX(UnitBase u)
     {
         if (u == null) return 0f;
         Transform moveTf = u.transform;
         if (u is Monster m)
             moveTf = m.GetBodyTransform();
-        float x = moveTf.position.x;
-        if (u.rb != null && Mathf.Abs(u.rb.position.x - x) > 0.05f)
-            u.rb.position = new Vector2(x, moveTf.position.y);
-        return x;
+        float forward = GridArena.Active ? moveTf.position.y : moveTf.position.x;
+        if (u.rb != null)
+        {
+            if (GridArena.Active)
+            {
+                if (Mathf.Abs(u.rb.position.y - forward) > 0.05f)
+                    u.rb.position = new Vector2(u.rb.position.x, forward);
+            }
+            else if (Mathf.Abs(u.rb.position.x - forward) > 0.05f)
+                u.rb.position = new Vector2(forward, moveTf.position.y);
+        }
+        return forward;
     }
 
     /// <summary>战斗用纵向坐标（与 GetCombatX 同一参照：怪取身体节点）。</summary>
@@ -99,7 +108,8 @@ public partial class UnitBase
         Transform moveTf = u.transform;
         if (u is Monster m)
             moveTf = m.GetBodyTransform();
-        return moveTf != null ? moveTf.position.y : 0f;
+        // 【2026-12-03 俯视竞技场】精英模式 lane 轴=世界 X（与 GetCombatX 构成逻辑二维距离）
+        return moveTf != null ? (GridArena.Active ? moveTf.position.x : moveTf.position.y) : 0f;
     }
 
     /// <summary>

@@ -2,10 +2,14 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// 格子地图页专属 HUD（2026-12-02 主人要求）：顶条玩家头像 + 左侧任务条 + 体力值。
+/// 格子地图页专属 HUD（2026-12-02 主人要求）：顶条玩家头像 + 等级 + 左侧任务条 + 设置按钮。
 /// <para>· 不复用 QuestHudBar（它是单例、自带 Canvas sort 260，会跟主界面打架、被地图模态盖住）；</para>
-/// <para>· 只读 QuestBarData.Build() 快照与 StaminaSystem.Current/Max，纯显示不改存档；</para>
+/// <para>· 只读 QuestBarData.Build() 快照与 LevelSystem.CurrentLevel，纯显示不改存档；</para>
 /// <para>· 挂在 GridMapUI 的 transform 下（不是 _content），拖拽地图时 HUD 不动。</para>
+/// <para>· 【2026-12-03 主人拍板】金币/钻石/体力（含体力加号购买）不再在这里自画，
+///   直接借主界面顶条 ResourceStrip（Mode.GoldDiaStamina 三列一排，见 GridMapUI.Show），
+///   同图标同数值同加号；本 HUD 原先那份「体力 X/Y」文字随之删除，避免两处显示同一个数。</para>
+/// <para>· 设置按钮 = 复用 SettingsPopupUI（城镇口径 SettingsHost.Town），DDOL 弹窗自会盖在地图之上。</para>
 /// </summary>
 public class GridMapHud : MonoBehaviour
 {
@@ -15,8 +19,13 @@ public class GridMapHud : MonoBehaviour
     const float BarW = 300f;
     const float BarH = 40f;
     const float RefreshInterval = 0.5f;
+    /// <summary>设置按钮尺寸/落位：顶条（约 132 高）之下、地图视口之上，贴右缘。</summary>
+    const float SettingsBtnW = 88f;
+    const float SettingsBtnH = 44f;
+    const float SettingsBtnRight = 16f;
+    const float SettingsBtnTop = 112f;
 
-    Text _stamina;
+    Text _level;
     Text _quest;
     float _nextRefresh;
 
@@ -26,10 +35,14 @@ public class GridMapHud : MonoBehaviour
         go.transform.SetParent(parent, false);
         var h = go.AddComponent<GridMapHud>();
         var root = go.GetComponent<RectTransform>();
-        root.anchorMin = root.anchorMax = new Vector2(0.5f, 0.5f);
+        // 🔴 2026-12-03 修正：原来这里是「居中锚点 + 0 尺寸」，子节点用 (0,1) 锚点挂上去，
+        // 结果头像/体力/任务条全挤在屏幕正中间，看起来就像"没有 HUD"。
+        // HUD 必须先铺满整个 GridMapUI，子节点才能按屏幕左上角定位。
+        root.anchorMin = Vector2.zero;
+        root.anchorMax = Vector2.one;
         root.pivot = new Vector2(0.5f, 0.5f);
-        root.sizeDelta = Vector2.zero;
-        root.anchoredPosition = Vector2.zero;
+        root.offsetMin = Vector2.zero;
+        root.offsetMax = Vector2.zero;
 
         // 头像：复用统一出口（mask + icon + kuang 三层），不另画一套。
         var av = new GameObject("Avatar", typeof(RectTransform), typeof(Image));
@@ -43,18 +56,72 @@ public class GridMapHud : MonoBehaviour
         avImg.raycastTarget = false;
         AvatarNodeUI.Apply(avImg, "player");
 
-        // 体力：头像右侧
-        h._stamina = MakeText(go.transform, "Stamina", new Vector2(0f, 1f), new Vector2(0f, 1f),
-            new Vector2(LeftInset + AvatarBox + 12f, -TopInset - 8f), new Vector2(200f, 36f), 22,
-            new Color(1f, 0.92f, 0.7f));
+        // 等级角标（2026-12-03 主人要求「玩家头像等级」）：半透黑底 + Lv.X，挂头像右下角，
+        // 只新增垫底/文字节点，不动头像框本身。真源 = LevelSystem.CurrentLevel（存档唯一等级）。
+        var lvBg = new GameObject("LevelBadge", typeof(RectTransform), typeof(Image));
+        lvBg.transform.SetParent(av.transform, false);
+        var lvRt = lvBg.GetComponent<RectTransform>();
+        lvRt.anchorMin = lvRt.anchorMax = new Vector2(1f, 0f);
+        lvRt.pivot = new Vector2(1f, 0.5f);
+        lvRt.anchoredPosition = new Vector2(2f, 14f);
+        lvRt.sizeDelta = new Vector2(64f, 28f);
+        var lvBgImg = lvBg.GetComponent<Image>();
+        lvBgImg.color = new Color(0f, 0f, 0f, 0.55f);
+        lvBgImg.raycastTarget = false;
+        var lvTxtGo = new GameObject("LevelText", typeof(RectTransform), typeof(Text));
+        lvTxtGo.transform.SetParent(lvBg.transform, false);
+        h._level = lvTxtGo.GetComponent<Text>();
+        var lvTxtRt = h._level.rectTransform;
+        lvTxtRt.anchorMin = Vector2.zero;
+        lvTxtRt.anchorMax = Vector2.one;
+        lvTxtRt.offsetMin = Vector2.zero;
+        lvTxtRt.offsetMax = Vector2.zero;
+        h._level.font = GameFonts.GetChinese();
+        h._level.fontSize = 19;
+        h._level.alignment = TextAnchor.MiddleCenter;
+        h._level.color = new Color(1f, 0.95f, 0.75f);
+        h._level.raycastTarget = false;
 
         // 左侧任务条：头像下方，只显示当前主线名（不重建整套任务栏）
         h._quest = MakeText(go.transform, "QuestLine", new Vector2(0f, 1f), new Vector2(0f, 1f),
             new Vector2(LeftInset, -TopInset - AvatarBox - 8f), new Vector2(BarW, 60f), 19,
             new Color(0.98f, 0.96f, 0.88f));
 
+        // 设置按钮（2026-12-03 主人要求）：复用 SettingsPopupUI（DDOL 弹窗自带 Canvas，自会盖在地图之上）。
+        var btnGo = new GameObject("SettingsButton", typeof(RectTransform), typeof(Image), typeof(Button));
+        btnGo.transform.SetParent(go.transform, false);
+        var btnRt = btnGo.GetComponent<RectTransform>();
+        btnRt.anchorMin = btnRt.anchorMax = new Vector2(1f, 1f);
+        btnRt.pivot = new Vector2(1f, 1f);
+        btnRt.anchoredPosition = new Vector2(-SettingsBtnRight, -SettingsBtnTop);
+        btnRt.sizeDelta = new Vector2(SettingsBtnW, SettingsBtnH);
+        var btnImg = btnGo.GetComponent<Image>();
+        btnImg.color = new Color(0f, 0f, 0f, 0.5f);   // 半透黑底，压得住花花绿绿的地图背景
+        var btn = btnGo.GetComponent<Button>();
+        btn.onClick.AddListener(h.OnOpenSettings);
+        var btnTxtGo = new GameObject("Text", typeof(RectTransform), typeof(Text));
+        btnTxtGo.transform.SetParent(btnGo.transform, false);
+        var btnTxt = btnTxtGo.GetComponent<Text>();
+        var btnTxtRt = btnTxt.rectTransform;
+        btnTxtRt.anchorMin = Vector2.zero;
+        btnTxtRt.anchorMax = Vector2.one;
+        btnTxtRt.offsetMin = Vector2.zero;
+        btnTxtRt.offsetMax = Vector2.zero;
+        btnTxt.font = GameFonts.GetChinese();
+        btnTxt.fontSize = 22;
+        btnTxt.alignment = TextAnchor.MiddleCenter;
+        btnTxt.color = Color.white;
+        btnTxt.raycastTarget = false;
+        btnTxt.text = "设置";
+
         go.SetActive(false);
         return h;
+    }
+
+    void OnOpenSettings()
+    {
+        // 格子地图在城镇场景内开图 → 走城镇口径（显「确定」钮，不显战斗撤离）
+        SettingsPopupUI.Ensure().Open(SettingsHost.Town);
     }
 
     static Text MakeText(Transform parent, string name, Vector2 anchor, Vector2 pivot,
@@ -68,7 +135,9 @@ public class GridMapHud : MonoBehaviour
         rt.anchoredPosition = pos;
         rt.sizeDelta = size;
         var t = go.GetComponent<Text>();
-        t.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
+        // 团结 2022.3 已移除内建 Arial（GetBuiltinResource 会抛 ArgumentException），
+        // 走项目唯一字体出口 GameFonts（fusion-pixel，2026-11-10 主人拍板全项目统一）。
+        t.font = GameFonts.GetChinese();
         t.fontSize = fontSize;
         t.color = color;
         t.alignment = TextAnchor.UpperLeft;
@@ -91,9 +160,7 @@ public class GridMapHud : MonoBehaviour
 
     void Refresh()
     {
-        int cur = StaminaSystem.Current;
-        int max = StaminaSystem.Max;
-        if (_stamina != null) _stamina.text = "体力 " + cur + " / " + max;
+        if (_level != null) _level.text = "Lv." + Mathf.Max(1, LevelSystem.CurrentLevel);
 
         if (_quest != null)
         {

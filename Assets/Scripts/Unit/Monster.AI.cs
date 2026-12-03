@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -60,6 +61,10 @@ public partial class Monster
             BattleBossHpBar.RefreshFromField();  // 【2026-10-14 主人拍板】精英出场也弹屏幕血条
                                                  //（原来要等第一次受击才刷新出来，引导宿敌战一直没血条）
         _enterAtPauseStop = false;
+        // 【2026-12-03 俯视竞技场】游走型冲锋状态复位（每场入场必经，兼顾回池复用残留）
+        _arenaChargePhase = 0;
+        _arenaChargeCd = GridArena.BossChargeInterval * 0.7f;   // 首冲别太急，先打一轮
+        _arenaChargeDown = true;
         facingDir = faceDir > 0 ? 1 : -1;
         ApplyFacing(facingDir);
         if (rb != null) rb.velocity = Vector2.zero;
@@ -72,6 +77,17 @@ public partial class Monster
 
     protected override void AIUpdate()
     {
+        // 【2026-12-03 俯视竞技场】游走型 Boss：来回冲锋（主人拍板两种 Boss 形式之二）。
+        // 冲锋帧接管 AI（不索敌不放技能），撞到人按普攻管线结算一次；冲完歇脚交还自动战斗。
+        // （施法型「站桩」闸门在 RunForcedCombat 追击分支与无目标分支——Monster 没调 base.AIUpdate，
+        //   在顶上清速度会被下方追击写入覆盖，必须挡在追击写入之前。）
+        if (GridArena.Active && !GridArena.BossCasterMode && _isBossUnit && !_knockbackBusy
+            && !_isEnteringMap
+            && !_skillTelegraphing && !_bossCharging && !_leaping && !_teleporting && !_bossPhaseShiftBusy)
+        {
+            if (StepArenaCharge())
+                return;
+        }
         // 【2026-11-20 主人拍板】词条怪吐槽等进屏再说：刷出瞬间怪还在屏外，立刻说会「说完半天没看见怪」。
         // 每帧检测：已武装且身体进入可视区（pad=0，贴边即算）→ 说一次并卸下武装，之后不再触发。
         if (_affixBanterArmed)
@@ -247,6 +263,14 @@ public partial class Monster
             target = null;
         if (target == null)
         {
+            // 【2026-12-03 俯视竞技场】施法型 Boss：无目标也站桩，不推进（技能冷却照走）。
+            if (GridArena.Active && GridArena.BossCasterMode && _isBossUnit)
+            {
+                if (rb != null) rb.velocity = Vector2.zero;
+                if (unitAnim != null) unitAnim.SetMove(false, facingDir);
+                ApplyLaneY(Time.deltaTime);
+                return;
+            }
             AdvanceTowardEnemies();
             return;
         }
@@ -259,6 +283,84 @@ public partial class Monster
         }
 
         RunForcedCombat();
+    }
+
+    // —— 【2026-12-03 俯视竞技场】游走型 Boss 来回冲锋（主人拍板两种 Boss 形式之二）——
+    int _arenaChargePhase;          // 0=待命 1=冲锋中
+    float _arenaChargeTimer;        // 冲锋计时（超时兜底）
+    float _arenaChargeCd;           // 起冲冷却
+    bool _arenaChargeDown = true;   // 来回交替：这趟往玩家线冲、下趟往 Boss 线回
+    Vector2 _arenaChargeTarget;
+    List<UnitBase> _arenaChargeHits;
+
+    /// <summary>冲锋帧接管：true=本帧已接管（跳过索敌/技能/归道），false=交还常规 AI。</summary>
+    bool StepArenaCharge()
+    {
+        var bm = BattleManager.Instance;
+        if (bm == null || !bm.UnitsCanAct) return false;   // 开战前/演出冻结不冲
+
+        if (_arenaChargePhase == 1)
+        {
+            _arenaChargeTimer += Time.deltaTime;
+            Vector2 pos = rb != null ? rb.position : (Vector2)transform.position;
+            Vector2 to = _arenaChargeTarget - pos;
+            if (to.magnitude <= 0.55f || _arenaChargeTimer > GridArena.BossChargeMaxTime)
+            {
+                EndArenaCharge();
+                return false;   // 冲完歇脚，交还自动战斗（正常索敌攻击）
+            }
+            if (rb != null) rb.velocity = to.normalized * GridArena.BossChargeSpeed;
+            if (unitAnim != null) unitAnim.SetMove(true, facingDir);
+            ArenaChargeContactHits();
+            return true;
+        }
+
+        // 待命：攻击锁定中不起冲（冲出去会打断出手演出）
+        if (unitAnim != null && unitAnim.InAttackLock) return false;
+        _arenaChargeCd -= Time.deltaTime;
+        if (_arenaChargeCd > 0f) return false;
+
+        // 起冲：横向随机换一条走廊，纵向来回交替（主人：来回冲锋）
+        float laneSpan = Mathf.Max(0.5f, GridArena.LaneHalf - 0.8f);
+        float targetY = _arenaChargeDown
+            ? GridArena.MinForward - 0.6f      // 冲过玩家线一点，把队伍扫一遍
+            : GridArena.MaxForward - 1.0f;     // 冲回 Boss 线前收住
+        _arenaChargeTarget = new Vector2(GridArena.CenterX + Random.Range(-laneSpan, laneSpan), targetY);
+        _arenaChargePhase = 1;
+        _arenaChargeTimer = 0f;
+        _arenaChargeDown = !_arenaChargeDown;
+        if (_arenaChargeHits != null) _arenaChargeHits.Clear();
+        return true;
+    }
+
+    void EndArenaCharge()
+    {
+        _arenaChargePhase = 0;
+        _arenaChargeCd = GridArena.BossChargeInterval;
+        if (rb != null) rb.velocity = Vector2.zero;
+        if (unitAnim != null) unitAnim.SetMove(false, facingDir);
+    }
+
+    /// <summary>冲锋途中撞到人：按普攻伤害管线结算（Boss 攻击自带击退，冲锋把人撞飞）。
+    /// 一趟冲锋每人只结算一次；伤害=Boss 攻击力走 TakeDamage（防御/闪避/飘字全同普攻）。</summary>
+    void ArenaChargeContactHits()
+    {
+        var bm = BattleManager.Instance;
+        if (bm == null || bm.allyUnits == null) return;
+        float dmg = attr != null ? attr.GetAttr(AttrType.Attack) : 0f;
+        if (dmg <= 0f) return;
+        Vector2 pos = rb != null ? rb.position : (Vector2)transform.position;
+        float hitR = GridArena.BossChargeHitRadius;
+        for (int i = 0; i < bm.allyUnits.Count; i++)
+        {
+            var u = bm.allyUnits[i];
+            if (u == null || u.isDead) continue;
+            if (_arenaChargeHits == null) _arenaChargeHits = new List<UnitBase>();
+            if (_arenaChargeHits.Contains(u)) continue;   // 一趟冲锋每人只结算一次
+            if ((u.transform.position - (Vector3)pos).sqrMagnitude > hitR * hitR) continue;
+            _arenaChargeHits.Add(u);
+            u.TakeDamage(dmg, false, false, true, 0, this);
+        }
     }
 
     /// <summary>场上最近友军（交战寻敌）。距离用二维（X+Y），与 UnitBase 索敌同尺（2026-09-28）。
@@ -353,7 +455,7 @@ public partial class Monster
         {
             float away = GetCombatX(target) >= GetCombatX(this) ? -1f : 1f;
             float kiteSpd = attr.GetAttr(AttrType.MoveSpeed) * 1.5f;
-            if (rb != null) rb.velocity = new Vector2(away * kiteSpd, rb.velocity.y);
+            if (rb != null) rb.velocity = GridArena.Vel(away * kiteSpd, rb.velocity);
             if (unitAnim != null) unitAnim.SetMove(true, facingDir);
             ApplyLaneY(Time.deltaTime);
             return;
@@ -366,7 +468,9 @@ public partial class Monster
             // 2026-10-11 拍板的「站定后继续下沉/上浮」不会复发：inHoldRange（已能开打）时跳过并道，
             // 站桩期间 Y 一动不动。
             FaceToward(target);
-            if (!inHoldRange)
+            // 【2026-12-03 俯视竞技场】施法型 Boss 站桩：也不并道追人。
+            if (!inHoldRange
+                && !(GridArena.Active && GridArena.BossCasterMode && _isBossUnit))
                 AdjustLaneTowardTarget(target, Time.deltaTime);
         }
 
@@ -391,8 +495,17 @@ public partial class Monster
         else
         {
             FaceToward(target);
+            // 【2026-12-03 俯视竞技场】施法型 Boss（主人拍板两种 Boss 形式之一）：站桩以技能为主，
+            // 够不着就原地待机等目标进射程；瞬移/弹幕技上方已照常判定，进射程照常出手。
+            if (GridArena.Active && GridArena.BossCasterMode && _isBossUnit)
+            {
+                if (rb != null) rb.velocity = Vector2.zero;
+                if (unitAnim != null) unitAnim.SetMove(false, facingDir);
+                ApplyLaneY(Time.deltaTime);
+                return;
+            }
             float spd = attr.GetAttr(AttrType.MoveSpeed);
-            if (rb != null) rb.velocity = new Vector2(facingDir * spd, rb.velocity.y);
+            if (rb != null) rb.velocity = GridArena.Vel(facingDir * spd, rb.velocity);
             isMoving = true;
         }
 
@@ -448,7 +561,7 @@ public partial class Monster
         ApplyFacing(facingDir);
 
         float spd = attr.GetAttr(AttrType.MoveSpeed);
-        if (rb != null) rb.velocity = new Vector2(dir * spd, rb.velocity.y);
+        if (rb != null) rb.velocity = GridArena.Vel(dir * spd, rb.velocity);
         if (unitAnim != null) unitAnim.SetMove(true, facingDir);
         ApplyLaneY(Time.deltaTime);
     }

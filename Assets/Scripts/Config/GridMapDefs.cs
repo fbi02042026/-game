@@ -6,7 +6,7 @@ using UnityEngine;
 /// 格子地图的数据定义与生成器（第一章起）。
 ///
 /// 设计口径（主人 2026-12-01 拍板，详见 Docs/《格子地图玩法》_待办任务清单.md）：
-/// - 一章 = 一张开放格子图，规模走 <see cref="SpecOf"/>，第一章 12×10≈120 格，越往后越大；
+/// - 一章 = 一张开放格子图，规模走 <see cref="SpecOf"/>，第一章 40×34≈1360 格，越往后越大；
 /// - 锚点钉死不随机：起点=底行中间、Boss=顶行中间、营地=起点 + 1/3 + 2/3 处；
 /// - 任务链按地图分区与剧情编排，不受原 10 关结构约束；
 /// - 战斗格占 30–40%，普通格是大头；普通怪不显示、走格随机遇（本文件只提供概率，不掷）；
@@ -46,6 +46,8 @@ public enum GridCellKind
     Corrupt = 13,
     /// <summary>不可通行（水、悬崖、地图外）</summary>
     Blocked = 14,
+    /// <summary>【2026-12-03 剑与远征2式探索】野外采集散点：踩上即得金币/体力补给，toast 照发不弹窗、不打断走位</summary>
+    Spot = 15,
 }
 
 /// <summary>格子天气（Clear/Rain/Snow 与项目已有 WeatherType 对齐，另加阴与雾）。</summary>
@@ -97,9 +99,18 @@ public struct GridCell
     public bool consumed;
     /// <summary>贴图变体序号（底块随机挑图用，纯表现）</summary>
     public byte variant;
+    /// <summary>
+    /// 【2026-12-03 剧情/事件数据化】本格绑定的内容行号（grid_map_event.csv 的 slot，1 起；0 = 未指定）。
+    /// 🔴 只给 Story / Event 格用：点格子时按它取标题/正文/图标，以后接 StoryDirector 也读它。
+    /// </summary>
+    public byte contentId;
 }
 
-/// <summary>每章的规模参数（后续接 grid_map.csv，现在先内置）。</summary>
+/// <summary>
+/// 每章的规模参数。
+/// 🔴 2026-12-03 主人拍板「章节不要写死」：真源已搬到 <c>Assets/Data/Source/Tables/grid_map.csv</c>，
+///    本结构只是生成器读表后的快照，代码里不再有任何章节魔法数字。
+/// </summary>
 public struct ChapterGridSpec
 {
     public int cols;
@@ -114,6 +125,21 @@ public struct ChapterGridSpec
     public float encounterChance;
     /// <summary>起始探索体力（按玩家等级另算的部分由体力侧负责，这里只给基线）</summary>
     public int staminaBudget;
+    /// <summary>可走格占全图百分比（24 = 只留主路 + 细支路）</summary>
+    public int walkablePercent;
+    /// <summary>营地数</summary>
+    public int campCount;
+    /// <summary>末尾几个营地不设传送点</summary>
+    public int portalSkipTail;
+    /// <summary>起点 / Boss 坐标（表里留空时 = 底行中间 / 顶行中间）</summary>
+    public int startCol;
+    public int startRow;
+    public int bossCol;
+    public int bossRow;
+    /// <summary>分区切割点（长度 = 区数 + 1）</summary>
+    public float[] regionCuts;
+    /// <summary>天气权重 [晴, 雨, 雪, 阴, 雾]</summary>
+    public int[] weatherWeights;
 }
 
 /// <summary>一张生成好的格子地图（纯数据，可序列化）。</summary>
@@ -137,6 +163,37 @@ public class GridMapData
     public List<int> portalIndices = new List<int>();
     /// <summary>任务链节点格索引（按推进顺序，最后一个恒为 Boss）</summary>
     public List<int> questIndices = new List<int>();
+    /// <summary>【2026-12-03】主路格索引（起点→Boss 有序）：必经门卫 / 铺土路 / 树石封路都读它。</summary>
+    public List<int> mainPathIndices = new List<int>();
+    /// <summary>【2026-12-03】岔路口暗示：路口格 → 进去能到的死胡同奖励格（平行表，保持数据可序列化）。</summary>
+    public List<int> forkHintCells = new List<int>();
+    public List<int> forkHintGoals = new List<int>();
+
+    /// <summary>这个格是不是"有东西的岔路口"；唯一查询出口，UI 画图标与点路口都走它。</summary>
+    public bool TryForkHintGoal(int cellIndex, out int goalCellIndex)
+    {
+        for (int i = 0; i < forkHintCells.Count; i++)
+        {
+            if (forkHintCells[i] != cellIndex) continue;
+            goalCellIndex = forkHintGoals[i];
+            return true;
+        }
+        goalCellIndex = -1;
+        return false;
+    }
+
+    /// <summary>【2026-12-03】反查：这个死胡同末端对应哪个路口暗示格（开箱后撤暗示用）。</summary>
+    public bool TryForkCellOfGoal(int goalCellIndex, out int forkCellIndex)
+    {
+        for (int i = 0; i < forkHintGoals.Count; i++)
+        {
+            if (forkHintGoals[i] != goalCellIndex) continue;
+            forkCellIndex = forkHintCells[i];
+            return true;
+        }
+        forkCellIndex = -1;
+        return false;
+    }
 
     public int Index(int col, int row) => row * cols + col;
     public bool InBounds(int col, int row) => col >= 0 && col < cols && row >= 0 && row < rows;
@@ -175,36 +232,30 @@ public static partial class GridMapDefs
     public static readonly int[] DirRow = { -1, 1, 0, 0 };
 
     /// <summary>
-    /// 每章规模。第 1 章按主人要求 2–3 屏（12×10≈120 格，1–2 小时），往后逐章放大。
-    /// 🔴 以后接 grid_map.csv 时，这张表整体搬表，代码里只留读取。
+    /// 每章规模：**只查表**（<see cref="GridMapChapterTable"/> → grid_map.csv）。
+    /// 🔴 2026-12-03 主人拍板「章节不要写死，以后只改数据就行」——原来的 8 章 switch 已整体搬进表，
+    ///    这里不再出现任何章节号分支；表缺失时由表加载器回退定稿硬编码，生成器无感。
     /// </summary>
     public static ChapterGridSpec SpecOf(int chapterId)
     {
-        switch (chapterId)
-        {
-            case 1: return Make(12, 10, 6, 0.35f, 3, 0.10f, 150);
-            case 2: return Make(14, 12, 6, 0.35f, 3, 0.11f, 200);
-            case 3: return Make(14, 12, 7, 0.36f, 3, 0.11f, 200);
-            case 4: return Make(16, 14, 7, 0.36f, 4, 0.12f, 250);
-            case 5: return Make(16, 14, 7, 0.37f, 4, 0.12f, 250);
-            case 6: return Make(18, 16, 8, 0.37f, 4, 0.13f, 300);
-            case 7: return Make(18, 16, 8, 0.38f, 4, 0.13f, 300);
-            case 8: return Make(20, 18, 8, 0.38f, 4, 0.14f, 350);
-            default: return Make(12, 10, 6, 0.35f, 3, 0.10f, 150);
-        }
-    }
-
-    static ChapterGridSpec Make(int cols, int rows, int questNodes, float battleRatio,
-        int weatherBlock, float encounterChance, int staminaBudget)
-    {
+        var def = GridMapChapterTable.Get(chapterId);
         var s = new ChapterGridSpec();
-        s.cols = cols;
-        s.rows = rows;
-        s.questNodes = questNodes;
-        s.battleRatio = battleRatio;
-        s.weatherBlock = weatherBlock;
-        s.encounterChance = encounterChance;
-        s.staminaBudget = staminaBudget;
+        s.cols = def.cols;
+        s.rows = def.rows;
+        s.questNodes = def.questNodes;
+        s.battleRatio = def.battleRatio;
+        s.weatherBlock = def.weatherBlock;
+        s.encounterChance = def.encounterChance;
+        s.staminaBudget = def.staminaBudget;
+        s.walkablePercent = def.walkablePercent;
+        s.campCount = def.campCount;
+        s.portalSkipTail = def.portalSkipTail;
+        s.startCol = def.ResolvedStartCol;
+        s.startRow = def.ResolvedStartRow;
+        s.bossCol = def.ResolvedBossCol;
+        s.bossRow = def.ResolvedBossRow;
+        s.regionCuts = def.regionCuts;
+        s.weatherWeights = def.weatherWeights;
         return s;
     }
 
@@ -231,24 +282,31 @@ public static partial class GridMapDefs
             map.cells[i].variant = 0;
             map.cells[i].blockKind = GridBlockKind.None;
             map.cells[i].groundKind = GridGroundKind.Grass;
+            map.cells[i].contentId = 0;
         }
 
         // 主随机流：章节号参与异或，避免每章同 seed 长一样
         var rnd = new System.Random(unchecked(seed * 397 ^ chapterId * 7919));
 
-        // ── 1. 钉锚点 ──
-        map.startCol = spec.cols / 2;
-        map.startRow = spec.rows - 1;
-        map.bossCol = spec.cols / 2;
-        map.bossRow = 0;
+        // ── 1. 钉锚点（坐标可被章节表覆盖，留空才用默认：底行中间 → 顶行中间）──
+        // 🔴 分区切割点也是每章数据（grid_map.csv 的 regionCuts 列），生成全程读 _regionCuts 快照，
+        //    保证同一张图里「任务链配额 / 战斗格配额 / 死胡同类型」用的是同一套区。
+        _regionCuts = spec.regionCuts != null && spec.regionCuts.Length >= 2
+            ? spec.regionCuts : GridMapChapterTable.DefaultRegionCuts;
+        map.startCol = Mathf.Clamp(spec.startCol, 0, spec.cols - 1);
+        map.startRow = Mathf.Clamp(spec.startRow, 0, spec.rows - 1);
+        map.bossCol = Mathf.Clamp(spec.bossCol, 0, spec.cols - 1);
+        map.bossRow = Mathf.Clamp(spec.bossRow, 0, spec.rows - 1);
 
         // ── 2. 主通路：从起点向上游走，保证一定能到顶 ──
         var mainPath = CarveMainPath(map, rnd);
+        // 【2026-12-03 主人拍板】主路进数据：必经怪 / 土路 / 树石走廊 / 罗盘都读同一份，不再靠猜
+        map.mainPathIndices.Clear();
+        map.mainPathIndices.AddRange(mainPath);
 
-        // ── 3. 长分支 + 小平台：一路挖到可走格占全图约 45% 为止 ──
-        // 为什么要循环挖：章节越大，"主通路 + 固定条数分支"的可走占比掉得越厉害
-        //（实测 ch1 32%、ch8 只有 27%），地图会空旷。按目标面积反推才稳。
-        CarveToTarget(map, rnd, mainPath, spec.cols * spec.rows * 45 / 100);
+        // ── 3. 支路：只从已有路长细支路，不挖孤立平台、不接已有路（不成环）──
+        // 【2026-12-03 主人拍板】"只留能走的路"：可走占比 55% → 24%，主路在开阔地里被淹没的问题从根上解决。
+        CarveToTarget(map, rnd, mainPath, spec.cols * spec.rows * spec.walkablePercent / 100);
 
         // ── 4. 把挖出来的格子先统一成 Walkable ──
         for (int i = 0; i < map.cells.Length; i++)
@@ -258,38 +316,52 @@ public static partial class GridMapDefs
             map.cells[i].variant = (byte)rnd.Next(4);
         }
 
-        // ── 4b. 铺地形表现（地面 + 遮挡，只影响选图，绝不进 CanEnter；算法见 GridMapDefs.Terrain.cs）──
+        // ── 5. 先落锚点：任务链 / 营地 / 传送 ──
+        // 🔴 2026-12-03 自检修正：PaintGround 原在锚点之前跑，那时的 questIndices/campIndices/portalIndices
+        // 全是空的，keep[] 只保护了起点和 Boss，靠 ProtectMainlineGround 事后补救。
+        // 现在锚点先落位，铺地形时一次就算对；铺完再 Protect 兜一次底。
+        BuildQuestChain(map, mainPath, spec.questNodes);
+        BuildCamps(map, mainPath, spec.campCount);
+        BuildPortals(map, mainPath, spec.portalSkipTail);
+
+        // ── 6. 铺地形表现（地面 + 遮挡，只影响选图，绝不进 CanEnter；算法见 GridMapDefs.Terrain.cs）──
         PaintGround(map, rnd);
         PaintBlocks(map, rnd);
-
-        // ── 5. 布任务链（沿主通路自下而上均分，最后一环恒为 Boss）──
-        BuildQuestChain(map, mainPath, spec.questNodes);
-
-        // ── 6. 布营地（起点上方 / 1/3 / 2/3 处，钉死不随机）──
-        BuildCamps(map, mainPath);
-
-        // ── 7. 布传送点（营地旁边一格，已探索后可互跳）──
-        BuildPortals(map, mainPath);
-        // 任务链/营地/传送落位后才拿得到"主线格"索引：一律恢复草地（起点/Boss 除外）
         ProtectMainlineGround(map);
+        // 【2026-12-03 主人拍板】主路铺裸土"路"、两侧 Blocked 强制树/石封成走廊（只改选图，不进 CanEnter）
+        PaintMainRoad(map);
+        PaintCorridorBlocks(map, rnd);
 
-        // ── 8. 填战斗格（目标占比 30–40%，不含锚点与任务节点）──
+        // ── 7. 填战斗格（目标占比 30–40%，按 5 区加权，出生安全区与 Boss 门前留空）──
         FillBattleCells(map, rnd, spec.battleRatio);
 
-        // ── 9. 撒商店 / 休息 / 宝箱 / 事件 / 赌格（点缀，不占大头）──
+        // ── 8. 撒剧情 / 商店 / 休息 / 宝箱 / 事件 / 赌格（按区分配额，不叠出生安全区）──
         SprinklePoints(map, rnd);
+        // 【2026-12-03 主人拍板】死胡同按区分类型、绝不空；值钱死胡同口给可见暗示
+        PlaceDeadEndRewards(map, rnd);
+        // 【2026-12-03 剧情/事件数据化】给 Story / Event 格掷具体内容（grid_map_event.csv），
+        // 行号写进 cell.contentId —— 以后加剧情 / 改文案只改表，UI 按 contentId 取文本与图标。
+        AssignEventContent(map, rnd);
+        BuildForkHints(map);
+        // 【2026-12-03 剑与远征2式探索】野外撒采集散点（Spot）：乱逛有东西捡，消磨时间用
+        ScatterExploreSpots(map, rnd);
 
-        // ── 10. 天气按块刷（一片同天气，不逐格乱撒）──
-        PaintWeather(map, rnd, spec.weatherBlock);
+        // ── 9. 天气按块刷（一片同天气，不逐格乱撒）──
+        PaintWeather(map, rnd, spec.weatherBlock, spec.weatherWeights);
 
-        // ── 11. 起点与 Boss 兜底矫正 ──
+        // ── 10. 起点与 Boss 兜底矫正 ──
         ForceKind(map, map.startCol, map.startRow, GridCellKind.Walkable);
+        // 【2026-12-03 主人拍板】出生点周边 2 格范围必须开放：
+        // 菱形半径 2 内的 Blocked 岩壁全部挖成 Walkable（只挖阻挡格，不覆盖任务/战斗/事件格），
+        // 并清掉阻挡装饰与坏天气 —— 出生就能看见、能走开，不被岩壁围死。
+        OpenSpawnArea(map, map.startCol, map.startRow, 2);
         ForceKind(map, map.bossCol, map.bossRow, GridCellKind.Boss);
         if (!map.questIndices.Contains(map.Index(map.bossCol, map.bossRow)))
             map.questIndices.Add(map.Index(map.bossCol, map.bossRow));
 
-        // 生成后自检：遮挡覆盖率 / 地面合法值 / 草地占比（不静默）
+        // 生成后自检：遮挡覆盖率 / 地面合法值 / 草地占比 / 主线可达（不静默）
         ValidateTerrain(map);
+        ValidateLayout(map);
 
         return map;
     }
@@ -352,8 +424,8 @@ public static partial class GridMapDefs
         int maxGuard = map.cols * map.rows * 2;
         while (CountWalkable(map) < wantWalkable && guard < maxGuard)
         {
-            if (guard % 3 == 0) CarveOnePocket(map, rnd);
-            else CarveOneBranch(map, rnd, mainPath);
+            // 【2026-12-03 主人拍板】小平台下线（方法保留不删）：只长细支路，不留开阔地
+            CarveOneBranch(map, rnd, mainPath);
             guard++;
         }
     }
@@ -366,25 +438,52 @@ public static partial class GridMapDefs
         return n;
     }
 
-    /// <summary>从主通路随机取一点，朝一个方向伸 3~4 格，形成岔路或死胡同（走进去是宝箱/事件）。</summary>
+    /// <summary>
+    /// 【2026-12-03 重写】从任意已有路（主路或支路）伸一条细支路。
+    /// 🔴 只往 Blocked 格挖、遇已有路立刻停 → 整张图是树，绝不成环：
+    /// 主路上两点之间只有唯一通路，必经门卫才真的绕不开（A* 也抄不了近路）。
+    /// 偶尔在支路中途长一根短刺，制造"多个死胡同"的层次，但仍然不接回任何已有路。
+    /// </summary>
     static void CarveOneBranch(GridMapData map, System.Random rnd, List<int> mainPath)
     {
-        if (mainPath.Count == 0) return;
+        var starts = new List<int>();
+        for (int i = 0; i < map.cells.Length; i++)
+            if (map.cells[i].kind == GridCellKind.Walkable) starts.Add(i);
+        if (starts.Count == 0) return;
 
-        int pick = mainPath[rnd.Next(mainPath.Count)];
+        int pick = starts[rnd.Next(starts.Count)];
         int col = pick % map.cols;
         int row = pick / map.cols;
-
         int dir = rnd.Next(4);
-        int len = 3 + rnd.Next(2);   // 3 或 4
+        int nc = col + DirCol[dir], nr = row + DirRow[dir];
+        if (nc < 1 || nc >= map.cols - 1 || nr < 1 || nr >= map.rows - 1) return;
+        if (map.Get(nc, nr).kind != GridCellKind.Blocked) return;   // 首步就撞已有路：换一次机会
+
+        int len = 2 + rnd.Next(4);   // 2~5 格
         for (int i = 0; i < len; i++)
         {
-            int nc = Clamp(col + DirCol[dir], 1, map.cols - 2);
-            int nr = Clamp(row + DirRow[dir], 1, map.rows - 2);
-            if (nc == col && nr == row) break;
+            Carve(map, nc, nr);
             col = nc;
             row = nr;
-            Carve(map, col, row);
+            // 短刺：垂直于主方向再伸 1~2 格，制造分叉死胡同（仍只挖 Blocked）
+            if (i > 0 && rnd.Next(100) < 20)
+            {
+                int sd = (dir + 1 + rnd.Next(2) * 2) % 4;
+                int sc = col, sr = row;
+                for (int k = 0; k < 1 + rnd.Next(2); k++)
+                {
+                    int tcc = sc + DirCol[sd], trr = sr + DirRow[sd];
+                    if (tcc < 1 || tcc >= map.cols - 1 || trr < 1 || trr >= map.rows - 1) break;
+                    if (map.Get(tcc, trr).kind != GridCellKind.Blocked) break;
+                    Carve(map, tcc, trr);
+                    sc = tcc;
+                    sr = trr;
+                }
+            }
+            nc = col + DirCol[dir];
+            nr = row + DirRow[dir];
+            if (nc < 1 || nc >= map.cols - 1 || nr < 1 || nr >= map.rows - 1) break;
+            if (map.Get(nc, nr).kind != GridCellKind.Blocked) break;   // 不接已有路 = 不成环
         }
     }
 
@@ -402,68 +501,146 @@ public static partial class GridMapDefs
         }
     }
 
+    // ── 一章 N 区（默认 5 区，定稿 §6）：起始营地 / 中段林地 / 支线裂谷 / 深层遗迹 / Boss 门 ──
+    // t = 0 在起点（下行），t = 1 在 Boss（上行）；最后一区只占顶部 10% 做 Boss 缓冲。
+    // 🔴 2026-12-03 主人拍板「章节不要写死」：切割点改为每章数据（grid_map.csv 的 regionCuts 列），
+    //    Generate 开头把本章的快照写进 _regionCuts，本图所有静态步骤统一读它（生成是同步的，无并发）。
+    static float[] _regionCuts = GridMapChapterTable.DefaultRegionCuts;
+
+    /// <summary>本图生效的分区切割点（只读；生成期有效）。</summary>
+    internal static float[] RegionCuts => _regionCuts;
+
+    static int RegionOfProgress(float t)
+    {
+        for (int r = RegionCuts.Length - 2; r >= 0; r--)
+            if (t >= RegionCuts[r]) return r;
+        return 0;
+    }
+
+    /// <summary>按行号判断所属区（主通路大致自下而上，行号即可代表推进进度）。</summary>
+    internal static int RegionOfRow(GridMapData map, int row)
+    {
+        float t = (map.rows - 1 - row) / (float)Math.Max(1, map.rows - 1);
+        return RegionOfProgress(t);
+    }
+
+    /// <summary>把 total 个配额尽量均分给 5 个区，余数给靠前的区。</summary>
+    static int[] RegionQuota(int total, int regions)
+    {
+        var q = new int[regions];
+        if (total <= 0 || regions <= 0) return q;
+        int each = total / regions;
+        int rest = total % regions;
+        for (int i = 0; i < regions; i++) q[i] = each + (i < rest ? 1 : 0);
+        return q;
+    }
+
+    /// <summary>出生点菱形半径 radius 内（含起点）：这些格不许长战斗/事件/剧情。</summary>
+    static bool NearStart(GridMapData map, int col, int row, int radius)
+    {
+        return Math.Abs(col - map.startCol) + Math.Abs(row - map.startRow) <= radius;
+    }
+
+    static bool NearBoss(GridMapData map, int col, int row, int radius)
+    {
+        return Math.Abs(col - map.bossCol) + Math.Abs(row - map.bossRow) <= radius;
+    }
+
+    /// <summary>沿主通路找空闲落脚点：锚点不许盖任务格 / 营地 / 起点 / Boss，也不许贴出生区。</summary>
+    static int FindFreePathIndex(GridMapData map, List<int> mainPath, int want)
+    {
+        if (mainPath.Count == 0) return -1;
+        want = Clamp(want, 0, mainPath.Count - 1);
+        int start = map.Index(map.startCol, map.startRow);
+        int boss = map.Index(map.bossCol, map.bossRow);
+        for (int off = 0; off < mainPath.Count; off++)
+        {
+            for (int sign = 0; sign < 2; sign++)
+            {
+                int i = sign == 0 ? want + off : want - off;
+                if (i < 0 || i >= mainPath.Count) continue;
+                int cell = mainPath[i];
+                if (cell == start || cell == boss) continue;
+                if (map.questIndices.Contains(cell) || map.campIndices.Contains(cell)) continue;
+                int c = cell % map.cols, r = cell / map.cols;
+                if (NearStart(map, c, r, 3)) continue;
+                return i;
+            }
+        }
+        return -1;
+    }
+
     /// <summary>
-    /// 任务链：沿主通路自下而上均分取 N-1 个点，最后补 Boss。
-    /// 主人拍板"任务按地图和剧情编排"，所以这里只定**位置**，描述文案由配表/剧情侧给。
+    /// 任务链：按 5 区配额沿主通路取 N-1 个点（底→顶），最后一环恒为 Boss。
+    /// 区配额让剧情节奏跟着地形走，不再是把路径长度简单等分。
     /// </summary>
     static void BuildQuestChain(GridMapData map, List<int> mainPath, int nodeCount)
     {
         map.questIndices.Clear();
         if (nodeCount < 2) nodeCount = 2;
-
-        // 主通路是自下而上有序的，按比例取点即可保证"顺序可达"
         int need = nodeCount - 1;   // 末尾留给 Boss
-        for (int i = 0; i < need; i++)
+        var quota = RegionQuota(need, RegionCuts.Length - 1);
+        int pathCount = mainPath.Count;
+
+        for (int r = 0; r < quota.Length; r++)
         {
-            float t = (i + 1f) / nodeCount;
-            int idx = (int)(t * (mainPath.Count - 1));
-            idx = Clamp(idx, 0, mainPath.Count - 1);
-            int cellIndex = mainPath[idx];
-            if (!map.questIndices.Contains(cellIndex))
-                map.questIndices.Add(cellIndex);
+            int q = quota[r];
+            if (q <= 0 || pathCount <= 2) continue;
+            for (int k = 0; k < q; k++)
+            {
+                float t = RegionCuts[r] + (RegionCuts[r + 1] - RegionCuts[r]) * ((k + 1f) / (q + 1f));
+                int want = Clamp((int)(t * (pathCount - 1)), 1, pathCount - 2);
+                int pick = FindFreePathIndex(map, mainPath, want);
+                if (pick >= 0) map.questIndices.Add(mainPath[pick]);
+            }
         }
 
         map.questIndices.Add(map.Index(map.bossCol, map.bossRow));
     }
 
-    /// <summary>营地钉死三处：起点上方一格、地图 1/3 处、2/3 处（沿主通路取最近点）。</summary>
-    static void BuildCamps(GridMapData map, List<int> mainPath)
+    /// <summary>
+    /// 营地沿主通路按区中心落位，钉死不随 seed 乱跳。
+    /// 🔴 数量走章节表（grid_map.csv 的 campCount 列），代码里不再有「第 5 章起 6 个」这种写死。
+    /// </summary>
+    static void BuildCamps(GridMapData map, List<int> mainPath, int campCount)
     {
         map.campIndices.Clear();
-        AddCampNear(map, mainPath, map.rows - 1);                    // 起点附近
-        AddCampNear(map, mainPath, map.rows - 1 - map.rows / 3);     // 1/3
-        AddCampNear(map, mainPath, map.rows - 1 - (map.rows * 2) / 3); // 2/3
-    }
-
-    static void AddCampNear(GridMapData map, List<int> mainPath, int preferRow)
-    {
-        int bestIdx = -1;
-        int bestDist = int.MaxValue;
-        for (int i = 0; i < mainPath.Count; i++)
+        if (campCount <= 0) return;
+        int pathCount = mainPath.Count;
+        for (int r = 0; r < campCount; r++)
         {
-            int row = mainPath[i] / map.cols;
-            int d = Math.Abs(row - preferRow);
-            if (d < bestDist)
+            float t = (r + 0.5f) / campCount;
+            t = Mathf.Clamp(t, 0.08f, 0.93f);   // float 必须走 Mathf；本文件私有 Clamp 只收 int
+            int want = Clamp((int)(t * (pathCount - 1)), 1, pathCount - 2);
+            int pick = FindFreePathIndex(map, mainPath, want);
+            if (pick < 0) continue;
+            int idx = mainPath[pick];
+            // 相邻区落点不许挤在一起（主通路拐弯时可能靠得很近）
+            bool tooClose = false;
+            for (int i = 0; i < map.campIndices.Count; i++)
             {
-                bestDist = d;
-                bestIdx = mainPath[i];
+                int c = map.campIndices[i] % map.cols, rr = map.campIndices[i] / map.cols;
+                int nc = idx % map.cols, nr = idx / map.cols;
+                if (Math.Abs(c - nc) + Math.Abs(rr - nr) < 6) { tooClose = true; break; }
             }
+            if (tooClose) continue;
+            map.campIndices.Add(idx);
+            var cell = map.cells[idx];
+            cell.kind = GridCellKind.Camp;
+            map.cells[idx] = cell;
         }
-        if (bestIdx < 0) return;
-        if (map.campIndices.Contains(bestIdx)) return;
-        // 🔴 任务节点优先：营地不许盖在任务格上，否则任务链会断
-        if (map.questIndices.Contains(bestIdx)) return;
-        map.campIndices.Add(bestIdx);
-        var cell = map.cells[bestIdx];
-        cell.kind = GridCellKind.Camp;
-        map.cells[bestIdx] = cell;
     }
 
-    /// <summary>传送点：每个营地上下左右找一个可通行邻格，改造成 Portal。</summary>
-    static void BuildPortals(GridMapData map, List<int> mainPath)
+    /// <summary>
+    /// 传送点：每个营地上下左右找一个可通行邻格。
+    /// 🔴 末尾 <paramref name="skipTail"/> 个营地不设（防直接跳过 Boss），该值走章节表 portalSkipTail 列。
+    /// </summary>
+    static void BuildPortals(GridMapData map, List<int> mainPath, int skipTail)
     {
         map.portalIndices.Clear();
-        for (int i = 0; i < map.campIndices.Count; i++)
+        if (skipTail < 0) skipTail = 0;
+        int last = map.campIndices.Count - skipTail;
+        for (int i = 0; i < last; i++)
         {
             int idx = map.campIndices[i];
             int col = idx % map.cols;
@@ -475,8 +652,9 @@ public static partial class GridMapDefs
                 if (!map.InBounds(nc, nr)) continue;
                 var cell = map.Get(nc, nr);
                 if (cell.kind != GridCellKind.Walkable) continue;
-                // 🔴 任务节点优先：传送点不许盖在任务格上
+                // 🔴 任务节点 / 出生安全区优先：传送点不许盖在上面
                 if (map.questIndices.Contains(map.Index(nc, nr))) continue;
+                if (NearStart(map, nc, nr, 2)) continue;
                 cell.kind = GridCellKind.Portal;
                 map.Set(nc, nr, cell);
                 map.portalIndices.Add(map.Index(nc, nr));
@@ -485,9 +663,19 @@ public static partial class GridMapDefs
         }
     }
 
+    /// <summary>锚点自身、出生安全区、Boss 门前缓冲——这些格不许撒战斗 / 事件。</summary>
+    static bool IsProtectedPoint(GridMapData map, int idx)
+    {
+        if (idx == map.Index(map.startCol, map.startRow)) return true;
+        if (idx == map.Index(map.bossCol, map.bossRow)) return true;
+        if (map.questIndices.Contains(idx) || map.campIndices.Contains(idx) || map.portalIndices.Contains(idx)) return true;
+        int c = idx % map.cols, r = idx / map.cols;
+        return NearStart(map, c, r, 2) || NearBoss(map, c, r, 2);
+    }
+
     /// <summary>
-    /// 填战斗格：按目标占比从"还能改的普通格"里随机挑，保护起点/Boss/营地/传送/任务节点。
-    /// 其中一部分标成必要战斗（任务节点前一格），其余为可选——守卫任务节点的走不过去。
+    /// 填战斗格：按 5 区权重从"还能改的普通格"里挑（越往深处怪越密、精英越多），
+    /// 出生安全区与 Boss 门前 2 格留空；每个任务节点下方再放一个必要战斗当门卫。
     /// </summary>
     static void FillBattleCells(GridMapData map, System.Random rnd, float ratio)
     {
@@ -495,71 +683,78 @@ public static partial class GridMapDefs
         for (int i = 0; i < map.cells.Length; i++)
         {
             if (map.cells[i].kind != GridCellKind.Walkable) continue;
-            if (i == map.Index(map.startCol, map.startRow)) continue;
-            if (map.campIndices.Contains(i)) continue;
-            if (map.questIndices.Contains(i)) continue;
+            if (IsProtectedPoint(map, i)) continue;
             candidates.Add(i);
         }
 
-        // Fisher–Yates 洗一遍，取前 N 个
-        for (int i = candidates.Count - 1; i > 0; i--)
-        {
-            int j = rnd.Next(i + 1);
-            int tmp = candidates[i];
-            candidates[i] = candidates[j];
-            candidates[j] = tmp;
-        }
+        // 区权重：起始区少一点，中段/裂谷/遗迹多一点，Boss 门再收一点（门前不做消耗战）
+        // 🔴 2026-12-03 主人拍板：权重与精英率走 grid_map_region.csv（GridMapSpawnTable），改数值只改表。
+        var groups = new List<int>[RegionCuts.Length - 1];
+        for (int r = 0; r < groups.Length; r++) groups[r] = new List<int>();
+
+        float[] regionWeight = new float[groups.Length];
+        float[] eliteChance = new float[groups.Length];
+        for (int r = 0; r < groups.Length; r++)
+            GridMapSpawnTable.GetRegion(r, out regionWeight[r], out eliteChance[r]);
 
         // 🔴 占比口径：战斗格 ÷ **可走格**（不含水/崖等阻挡格），不是 ÷ 全图。
-        // 例：第一章可走约 50 格，35% ≈ 17 个战斗格；再算上必要战斗，落在 30–40% 区间。
         int target = (int)(candidates.Count * ratio);
         int made = 0;
-        for (int i = 0; i < candidates.Count && made < target; i++)
+
+        // 按区分配额（不是加权洗牌）：模拟发现加权洗牌会让 Boss 区只剩 12 个战斗格、
+        // 精英又挤在遗迹区。分区定配额，区间密度才可预期；区内仍随机。
+        for (int i = 0; i < candidates.Count; i++)
         {
-            var cell = map.cells[candidates[i]];
-            // 约 1/5 做成精英，其余普通可选战斗
-            cell.kind = rnd.Next(5) == 0 ? GridCellKind.Elite : GridCellKind.BattleOptional;
-            map.cells[candidates[i]] = cell;
+            int reg = Clamp(RegionOfRow(map, candidates[i] / map.cols), 0, groups.Length - 1);
+            groups[reg].Add(candidates[i]);
+        }
+        for (int r = 0; r < groups.Length; r++) Shuffle(groups[r], rnd);
+
+        float weightSum = 0f;
+        for (int r = 0; r < groups.Length; r++) weightSum += regionWeight[r];
+        int[] quota = new int[groups.Length];
+        for (int r = 0; r < quota.Length; r++)
+            quota[r] = Math.Min(groups[r].Count, (int)(target * regionWeight[r] / weightSum));
+
+        // 配额零头 / 某区格子不够：从剩余普通格里补齐，保证总数贴近 target
+        var leftover = new List<int>();
+        for (int r = 0; r < groups.Length; r++)
+            for (int k = quota[r]; k < groups[r].Count; k++) leftover.Add(groups[r][k]);
+        Shuffle(leftover, rnd);
+        for (int r = 0; r < groups.Length; r++)
+        {
+            for (int k = 0; k < quota[r] && made < target; k++)
+            {
+                MakeBattleCell(map, groups[r][k], rnd, eliteChance[r]);
+                made++;
+            }
+        }
+        for (int i = 0; i < leftover.Count && made < target; i++)
+        {
+            int reg = RegionOfRow(map, leftover[i] / map.cols);
+            MakeBattleCell(map, leftover[i], rnd, eliteChance[Clamp(reg, 0, eliteChance.Length - 1)]);
             made++;
         }
 
-        // 必要战斗：每个任务节点（除 Boss）下方挑一格可通行邻格改成 BattleRequired
-        for (int q = 0; q < map.questIndices.Count - 1; q++)
-        {
-            int idx = map.questIndices[q];
-            int col = idx % map.cols;
-            int row = idx / map.cols;
-            int pickC = -1, pickR = -1;
-            for (int d = 0; d < 4; d++)
-            {
-                int nc = col + DirCol[d];
-                int nr = row + DirRow[d];
-                if (!map.InBounds(nc, nr)) continue;
-                var c = map.Get(nc, nr);
-                if (c.kind == GridCellKind.Walkable || c.kind == GridCellKind.BattleOptional)
-                {
-                    pickC = nc;
-                    pickR = nr;
-                    break;
-                }
-            }
-            if (pickC < 0) continue;
-            var cell = map.Get(pickC, pickR);
-            cell.kind = GridCellKind.BattleRequired;
-            map.Set(pickC, pickR, cell);
-        }
+        // 【2026-12-03 主人拍板】必要战斗落主路上任务节点的"前一格"，沿罗盘走必踩、不打赢走不出。
+        // 旧版放"任务节点下方邻格"：玩家可以从支路绕过去，门卫形同虚设。
+        PlaceMainPathGateGuards(map);
     }
 
-    /// <summary>点缀格子：商店 / 休息 / 宝箱 / 事件 / 赌格。数量按地图面积比例，全程占少数。</summary>
+    /// <summary>
+    /// 点缀格子：剧情 / 商店 / 休息 / 宝箱 / 随机事件 / 赌格 / 采集散点。
+    /// 🔴 2026-12-03 自检：旧版只做一次全局洗牌，点位全靠运气扎堆，且 Story 从没生成过（白加载 altar 图）。
+    /// 现在按 5 区给配额、同类保持间距、避出生安全区与 Boss 门前。
+    /// 🔴 2026-12-03 二次拍板：**配额与允许区全走 grid_map_point.csv**（GridMapSpawnTable），
+    ///    这里不再有 area/270、area/340 这类写死公式；加一类格子 = 表里加一行。
+    /// </summary>
     static void SprinklePoints(GridMapData map, System.Random rnd)
     {
         var pool = new List<int>();
         for (int i = 0; i < map.cells.Length; i++)
         {
             if (map.cells[i].kind != GridCellKind.Walkable) continue;
-            if (i == map.Index(map.startCol, map.startRow)) continue;
-            if (map.campIndices.Contains(i)) continue;
-            if (map.questIndices.Contains(i)) continue;
+            if (IsProtectedPoint(map, i)) continue;
             pool.Add(i);
         }
         for (int i = pool.Count - 1; i > 0; i--)
@@ -571,53 +766,127 @@ public static partial class GridMapDefs
         }
 
         int area = map.cols * map.rows;
-        int shopCount = Math.Max(1, area / 60);
-        int restCount = Math.Max(1, area / 40);
-        int chestCount = Math.Max(2, area / 25);
-        int eventCount = Math.Max(2, area / 30);
-        int gambleCount = Math.Max(1, area / 45);
-
-        int cursor = 0;
-        cursor = Assign(map, pool, cursor, shopCount, GridCellKind.Shop);
-        cursor = Assign(map, pool, cursor, restCount, GridCellKind.Rest);
-        cursor = Assign(map, pool, cursor, chestCount, GridCellKind.Chest);
-        cursor = Assign(map, pool, cursor, eventCount, GridCellKind.Event);
-        Assign(map, pool, cursor, gambleCount, GridCellKind.Gamble);
+        var rules = GridMapSpawnTable.Points;
+        for (int i = 0; i < rules.Count; i++)
+        {
+            var rule = rules[i];
+            // Spot 有专属撒法（避主路/岔路口，见 ScatterExploreSpots），这里只认配额，不重复撒
+            if (rule.kind == GridCellKind.Spot) continue;
+            int count = rule.CountFor(area);
+            if (count <= 0) continue;
+            AssignInRegions(map, pool, count, rule.kind, rule.regions, rule.spacing);
+        }
     }
 
     /// <summary>
-    /// 从池子里依次取格改成指定类型，直到放够 count 个。
-    /// 只改仍是 Walkable 的（前面步骤可能已经占用），放满就停，不浪费配额。
+    /// 按区均分配额放置：先把 count 均摊到 allowed 各区，每区内部先守间距、放不满再放宽。
+    /// 🔴 2026-12-03 模拟发现：只判"允许区"会让 5 个休息点全落在起始区（洗牌前几张都在那儿），
+    /// 必须按区分配额才叫"按 5 区设计"。只改仍是 Walkable 的格，前面步骤占掉的自动跳过。
     /// </summary>
-    static int Assign(GridMapData map, List<int> pool, int cursor, int count, GridCellKind kind)
+    static void AssignInRegions(GridMapData map, List<int> pool, int count, GridCellKind kind,
+        int[] allowed, int spacing)
     {
+        if (count <= 0) return;
+        if (allowed == null || allowed.Length == 0) allowed = AllRegions();
+        int each = count / allowed.Length;
+        int rest = count % allowed.Length;
+        var used = new List<int>();
         int placed = 0;
-        while (placed < count && cursor < pool.Count)
+
+        for (int a = 0; a < allowed.Length && placed < count; a++)
         {
-            if (map.cells[pool[cursor]].kind == GridCellKind.Walkable)
+            int region = allowed[a];
+            int quota = each + (a < rest ? 1 : 0);
+            int regionPlaced = 0;
+            // 两轮：①同类保持间距；②该区格子不够时放宽间距，仍限定在本区
+            for (int pass = 0; pass < 2 && regionPlaced < quota; pass++)
             {
-                var cell = map.cells[pool[cursor]];
-                cell.kind = kind;
-                map.cells[pool[cursor]] = cell;
-                placed++;
+                for (int i = 0; i < pool.Count && regionPlaced < quota; i++)
+                {
+                    int idx = pool[i];
+                    if (map.cells[idx].kind != GridCellKind.Walkable) continue;
+                    if (RegionOfRow(map, idx / map.cols) != region) continue;
+                    if (pass == 0 && TooCloseToSameKind(map, idx, used, spacing)) continue;
+                    PutPoint(map, idx, kind);
+                    used.Add(idx);
+                    regionPlaced++;
+                    placed++;
+                }
             }
-            cursor++;
         }
-        return cursor;
+
+        // 兜底：某区可走格实在不够（极小图 / 被战斗占满），剩余配额全图找空位补齐
+        for (int i = 0; i < pool.Count && placed < count; i++)
+        {
+            int idx = pool[i];
+            if (map.cells[idx].kind != GridCellKind.Walkable) continue;
+            PutPoint(map, idx, kind);
+            used.Add(idx);
+            placed++;
+        }
+    }
+
+    /// <summary>全区序号数组（长度跟本章分区数走）。</summary>
+    static int[] AllRegions()
+    {
+        int n = Mathf.Max(1, RegionCuts.Length - 1);
+        var arr = new int[n];
+        for (int i = 0; i < n; i++) arr[i] = i;
+        return arr;
+    }
+
+    /// <summary>
+    /// 【2026-12-03 剧情/事件数据化】给每格剧情点 / 随机事件掷一条具体内容，行号写进 <c>cell.contentId</c>。
+    /// 抽取条件 = 格子类型 + 章节 + 所在区（全在 grid_map_event.csv 里配）。
+    /// 🔴 表缺失 / 该章该区没配 → contentId 留 0，UI 回退按格子类型的默认文案，绝不弹空窗。
+    /// </summary>
+    static void AssignEventContent(GridMapData map, System.Random rnd)
+    {
+        if (!GridMapEventTable.HasData) return;
+        for (int i = 0; i < map.cells.Length; i++)
+        {
+            var kind = map.cells[i].kind;
+            if (kind != GridCellKind.Story && kind != GridCellKind.Event) continue;
+            int region = RegionOfRow(map, i / map.cols);
+            var def = GridMapEventTable.Pick(kind, map.chapterId, region, rnd);
+            if (def == null || def.slot <= 0 || def.slot > 255) continue;
+            var cell = map.cells[i];
+            cell.contentId = (byte)def.slot;
+            map.cells[i] = cell;
+        }
+    }
+
+    static bool TooCloseToSameKind(GridMapData map, int idx, List<int> used, int spacing)
+    {
+        if (spacing <= 0) return false;
+        int c = idx % map.cols, r = idx / map.cols;
+        for (int i = 0; i < used.Count; i++)
+        {
+            int uc = used[i] % map.cols, ur = used[i] / map.cols;
+            if (Math.Abs(c - uc) + Math.Abs(r - ur) < spacing) return true;
+        }
+        return false;
+    }
+
+    static void PutPoint(GridMapData map, int idx, GridCellKind kind)
+    {
+        var cell = map.cells[idx];
+        cell.kind = kind;
+        map.cells[idx] = cell;
     }
 
     /// <summary>
     /// 天气按块刷：weatherBlock×weatherBlock 一片同一天气，避免逐格乱撒像马赛克。
-    /// 权重：晴 55% / 雨 20% / 阴 15% / 雾 7% / 雪 3%（雪只在高章出，见 WeightOf）。
+    /// 🔴 权重走章节表（grid_map.csv 的 weatherWeights 列），代码里不再有「第 8 章才下雪」这种写死。
     /// </summary>
-    static void PaintWeather(GridMapData map, System.Random rnd, int block)
+    static void PaintWeather(GridMapData map, System.Random rnd, int block, int[] weights)
     {
         if (block < 1) block = 3;
         for (int br = 0; br < map.rows; br += block)
         {
             for (int bc = 0; bc < map.cols; bc += block)
             {
-                var w = RollWeather(map.chapterId, rnd);
+                var w = RollWeather(weights, rnd);
                 if (w == GridWeather.Clear) continue;
                 for (int r = br; r < br + block && r < map.rows; r++)
                 {
@@ -632,28 +901,47 @@ public static partial class GridMapDefs
         }
     }
 
-    static GridWeather RollWeather(int chapterId, System.Random rnd)
+    /// <summary>按权重掷天气：weights 顺序 = GridWeather 枚举序号（晴/雨/雪/阴/雾）。</summary>
+    static GridWeather RollWeather(int[] weights, System.Random rnd)
     {
-        int roll = rnd.Next(100);
-        // 第 8 章（永霜雪境）雪权重拉高；其余章不下雪
-        if (chapterId >= 8)
+        if (weights == null || weights.Length == 0) weights = GridMapChapterTable.DefaultWeatherWeights;
+        int sum = 0;
+        for (int i = 0; i < weights.Length; i++) if (weights[i] > 0) sum += weights[i];
+        if (sum <= 0) return GridWeather.Clear;
+
+        int roll = rnd.Next(sum);
+        int acc = 0;
+        for (int i = 0; i < weights.Length; i++)
         {
-            if (roll < 45) return GridWeather.Clear;
-            if (roll < 70) return GridWeather.Snow;
-            if (roll < 85) return GridWeather.Overcast;
-            if (roll < 95) return GridWeather.Fog;
-            return GridWeather.Rain;
+            if (weights[i] <= 0) continue;
+            acc += weights[i];
+            if (roll < acc) return (GridWeather)i;
         }
-        if (roll < 55) return GridWeather.Clear;
-        if (roll < 75) return GridWeather.Rain;
-        if (roll < 90) return GridWeather.Overcast;
-        if (roll < 97) return GridWeather.Fog;
-        return GridWeather.Rain;
+        return GridWeather.Clear;
     }
 
     // ─────────────────────────────────────────────────────────────
     // 小工具
     // ─────────────────────────────────────────────────────────────
+
+    static void Shuffle(List<int> list, System.Random rnd)
+    {
+        for (int i = list.Count - 1; i > 0; i--)
+        {
+            int j = rnd.Next(i + 1);
+            int tmp = list[i];
+            list[i] = list[j];
+            list[j] = tmp;
+        }
+    }
+
+    static void MakeBattleCell(GridMapData map, int idx, System.Random rnd, float eliteChance)
+    {
+        var cell = map.cells[idx];
+        if (cell.kind != GridCellKind.Walkable) return;
+        cell.kind = rnd.NextDouble() < eliteChance ? GridCellKind.Elite : GridCellKind.BattleOptional;
+        map.cells[idx] = cell;
+    }
 
     static void Carve(GridMapData map, int col, int row)
     {
@@ -668,6 +956,31 @@ public static partial class GridMapDefs
         if (!map.InBounds(col, row)) return;
         int idx = map.Index(col, row);
         map.cells[idx].kind = kind;
+    }
+
+    /// <summary>
+    /// 【2026-12-03 主人拍板】出生点周边开放：菱形半径 radius 内只把 Blocked 挖成 Walkable，
+    /// 不覆盖任务/战斗/商店/事件等已有玩法格；阻挡装饰与坏天气一并清掉，让出生区视觉开阔。
+    /// </summary>
+    static void OpenSpawnArea(GridMapData map, int col, int row, int radius)
+    {
+        if (map == null || map.cells == null) return;
+        for (int dr = -radius; dr <= radius; dr++)
+        {
+            for (int dc = -radius; dc <= radius; dc++)
+            {
+                if (Math.Abs(dc) + Math.Abs(dr) > radius) continue;
+                int c = col + dc;
+                int r = row + dr;
+                if (!map.InBounds(c, r)) continue;
+                int idx = map.Index(c, r);
+                GridCell cell = map.cells[idx];
+                if (cell.kind == GridCellKind.Blocked) cell.kind = GridCellKind.Walkable;
+                cell.blockKind = GridBlockKind.None;   // 清岩壁/树/水等遮挡，视觉也开阔
+                cell.weather = GridWeather.Clear;      // 出生区不刷雾/雨，避免揭开半径被减
+                map.cells[idx] = cell;
+            }
+        }
     }
 
     static int Clamp(int v, int min, int max)

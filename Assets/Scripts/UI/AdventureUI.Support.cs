@@ -298,17 +298,20 @@ public partial class AdventureUI
         var detail = transform.Find("DetailPanel");
         if (detail == null && right != null) detail = right.Find("DetailPanel");
         if (detail == null) return;
-        // 【2026-10-24 主人新布局】StageName/DropTitle/DropIcons 在 DetailPanel/zuo 下，
-        // 直接子节点找不到会落空（曾致标题停在预制体默认「第一章」）；保留旧路径兼容 Build 自建 UI
-        stageNameLabel = (detail.Find("zuo/StageName") ?? detail.Find("StageName"))?.GetComponent<Text>();
+        // 【2026-12-03 主人新版 prefab】信息面板重排成三块：
+        //   youshang=可能掉落(DropTitle/DropIcons)、zuo=敌人信息(direnxinxi/EnemyIcons)、youxia=体力与次数(StaminaCost/Chances)；
+        //   StageName/StageDesc 仍在 DetailPanel 顶层。旧路径全部保留兜底，兼容主人旧版 prefab 与 Build 自建 UI。
+        stageNameLabel = (detail.Find("StageName") ?? detail.Find("zuo/StageName"))?.GetComponent<Text>();
         stageDescLabel = detail.Find("StageDesc")?.GetComponent<Text>();
-        // 同批新布局挪位：DropTitle/DropIcons 在 zuo 下、StaminaCost/Chances 在 you 下，直接子节点找不到
-        dropTitleLabel = (detail.Find("zuo/DropTitle") ?? detail.Find("DropTitle"))?.GetComponent<Text>();
+        dropTitleLabel = (detail.Find("youshang/DropTitle") ?? detail.Find("zuo/DropTitle") ?? detail.Find("DropTitle"))?.GetComponent<Text>();
+        // 【2026-12-03 主人新版 prefab】StageName 位置主人已摆好（6,184）；
+        // 历史 +30 位移是给旧布局「标题超出左边」的，新版不让代码再挪，先置守卫跳过。
+        if (detail.Find("youshang") != null) _stageNameShiftedRight10 = true;
         ApplyDetailTextStyle();
-        enemyIconContainer = detail.Find("EnemyIcons");
-        dropIconContainer = detail.Find("zuo/DropIcons") ?? detail.Find("DropIcons");
-        staminaCostLabel = (detail.Find("you/StaminaCost") ?? detail.Find("StaminaCost"))?.GetComponent<Text>();
-        remainChancesLabel = (detail.Find("you/Chances") ?? detail.Find("Chances"))?.GetComponent<Text>();
+        enemyIconContainer = detail.Find("zuo/EnemyIcons") ?? detail.Find("EnemyIcons");
+        dropIconContainer = detail.Find("youshang/DropIcons") ?? detail.Find("zuo/DropIcons") ?? detail.Find("DropIcons");
+        staminaCostLabel = (detail.Find("youxia/StaminaCost") ?? detail.Find("you/StaminaCost") ?? detail.Find("StaminaCost"))?.GetComponent<Text>();
+        remainChancesLabel = (detail.Find("youxia/Chances") ?? detail.Find("you/Chances") ?? detail.Find("Chances"))?.GetComponent<Text>();
         addChancesBtn = detail.Find("AddChances")?.GetComponent<Button>();
         startBtn = detail.Find("StartBtn")?.GetComponent<Button>();
         sweepBtn = detail.Find("SweepBtn")?.GetComponent<Button>();

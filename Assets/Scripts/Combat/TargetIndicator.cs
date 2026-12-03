@@ -298,8 +298,9 @@ public class TargetIndicator : MonoBehaviour
         Vector3 arrowTarget = new Vector3(bodyPos.x, headY + headGap - ArrowHeadDropY + floatY, bodyPos.z);
 
         // 光圈目标位置：脚下贴地（X 跟目标走，Y 用 FootY）
-        float footY = target.FootY;
-        Vector3 ringTarget = new Vector3(bodyPos.x, footY, bodyPos.z);
+        Vector3 ringTarget = GridArena.Active
+            ? new Vector3(bodyPos.x, bodyPos.y, bodyPos.z)   // 俯视竞技场：环画在单位脚下（自身位置）
+            : new Vector3(bodyPos.x, target.FootY, bodyPos.z);
 
         if (!_shown || _snap)
         {

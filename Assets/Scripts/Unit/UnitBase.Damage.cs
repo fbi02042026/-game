@@ -310,12 +310,12 @@ public partial class UnitBase
         _pushHoldUntil = Mathf.Max(_pushHoldUntil, Time.time + Mathf.Max(0.02f, holdSeconds));
         _knockbackBusy = true;
         // 清掉 AI 上一步留下的水平速度：不清的话物理每步还在按旧速度积分，会和顶推互相抵消。
-        if (rb != null) rb.velocity = new Vector2(0f, rb.velocity.y);
+        if (rb != null) rb.velocity = GridArena.Vel(0f, rb.velocity);
         if (Mathf.Abs(deltaX) < 0.0001f) return;
         if (rb != null)
-            rb.position = rb.position + new Vector2(deltaX, 0f);
+            rb.position = rb.position + (Vector2)GridArena.ForwardVec(deltaX);
         else
-            transform.position = transform.position + new Vector3(deltaX, 0f, 0f);
+            transform.position = transform.position + GridArena.ForwardVec(deltaX);
     }
 
     void ApplyHitKnockback(UnitBase source, float distOverride = -1f)
@@ -346,7 +346,8 @@ public partial class UnitBase
         if (Time.time - _lastKnockbackAt < GameConfig.KNOCKBACK_RETRIGGER_INTERVAL) return;
         _lastKnockbackAt = Time.time;
 
-        float dir = Mathf.Sign(transform.position.x - source.transform.position.x);
+        // 【2026-12-03 俯视竞技场】击退方向取逻辑前进轴差值（横版=X 差、精英=Y 差）
+        float dir = Mathf.Sign(GetCombatX(this) - GetCombatX(source));
         if (Mathf.Abs(dir) < 0.5f) dir = -source.GetVfxFacingDir();
         if (Mathf.Abs(dir) < 0.5f) dir = 1f;
         // 受击 juice 的推挤协程会在结束时把逻辑体瞬移回受击前位置并清零速度，与真实击退互踩 → 先停掉
@@ -379,22 +380,24 @@ public partial class UnitBase
                 _knockbackBusy = false;
                 yield break;
             }
-            transform.position = new Vector3(bodyTf.position.x, transform.position.y, transform.position.z);
+            transform.position = GridArena.Active
+                ? new Vector3(transform.position.x, bodyTf.position.y, transform.position.z)
+                : new Vector3(bodyTf.position.x, transform.position.y, transform.position.z);
             const float dur = GameConfig.KNOCKBACK_DURATION;
             float vx = dir * dist / dur;
             float t = 0f;
             while (t < dur)
             {
                 t += Time.deltaTime;
-                rb.velocity = new Vector2(vx, rb.velocity.y);
+                rb.velocity = GridArena.Vel(vx, rb.velocity);
                 yield return null;
             }
-            rb.velocity = new Vector2(0f, rb.velocity.y);
+            rb.velocity = GridArena.Vel(0f, rb.velocity);
             _knockbackBusy = false;
             yield break;
         }
         Vector3 start = transform.position;
-        Vector3 end = start + new Vector3(dir * dist, 0f, 0f);
+        Vector3 end = start + GridArena.ForwardVec(dir * dist);
         const float dur2 = GameConfig.KNOCKBACK_DURATION;
         float t2 = 0f;
         while (t2 < 1f)
@@ -407,7 +410,7 @@ public partial class UnitBase
             // 前科：CoKnockback 早就踩过同一坑、专门补了 SyncKnockbackRigidbody（UnitBase.Combat.cs）。
             // 这里必须把位移同步进刚体位姿才落得住；不碰 velocity，不打断移动 AI。
             if (rb != null)
-                rb.position = new Vector2(p.x, rb.position.y);
+                rb.position = GridArena.SyncRbForward(rb.position, p);
             yield return null;
         }
         _knockbackBusy = false;
@@ -434,7 +437,7 @@ public partial class UnitBase
     {
         float dur = GameConfig.KNOCKBACK_DURATION;
         Vector3 start = body.position;
-        Vector3 end = start + Vector3.right * (dir * dist);
+        Vector3 end = start + GridArena.ForwardVec(dir * dist);
         float t = 0f;
         while (t < dur)
         {
@@ -442,13 +445,13 @@ public partial class UnitBase
             t += Time.deltaTime;
             Vector3 p = Vector3.Lerp(start, end, Mathf.Clamp01(t / dur));
             body.position = p;
-            if (rb != null) { rb.position = new Vector2(p.x, rb.position.y); rb.velocity = Vector2.zero; }
+            if (rb != null) { rb.position = GridArena.SyncRbForward(rb.position, p); rb.velocity = Vector2.zero; }
             yield return null;
         }
         if (gen == _deathKnockbackGen)
         {
             body.position = end;
-            if (rb != null) { rb.position = new Vector2(end.x, rb.position.y); rb.velocity = Vector2.zero; }
+            if (rb != null) { rb.position = GridArena.SyncRbForward(rb.position, end); rb.velocity = Vector2.zero; }
         }
     }
 

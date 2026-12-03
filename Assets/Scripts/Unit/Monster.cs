@@ -249,6 +249,7 @@ public partial class Monster : UnitBase
     protected override void ApplyFacing(int dir)
     {
         if (dir == 0) return;
+        if (GridArena.Active) return;   // 【2026-12-03 俯视竞技场】固定朝向不翻转
 
         Transform flipRoot = _visualRoot != null ? _visualRoot : transform;
         Vector3 scale = flipRoot.localScale;

@@ -54,6 +54,10 @@ public partial class BattleManager : Singleton<BattleManager>, ICombatBoundSingl
     IBattleMode ResolveMode()
     {
         // 竞技场挑战（2026-10-30 主人拍板「竞技场真战斗」）：竞技场弹窗「对战」进本，判在最前（意图最明确）。
+        // 【2026-12-03】格子地图精英格俯视竞技场：意图最明确，判在竞技场之前。
+        if (AdventureUI.PendingGridEliteArena) return BattleModes.GridEliteArena;
+
+        // 竞技场挑战（2026-10-30 主人拍板「竞技场真战斗」）：竞技场弹窗「对战」进本，判在最前（意图最明确）。
         if (AdventureUI.PendingArenaRowIdx >= 0) return BattleModes.Arena;
 
         // 引导优先：它由剧情触发，跟玩家在冒险界面选哪个按钮无关。
@@ -183,6 +187,8 @@ public partial class BattleManager : Singleton<BattleManager>, ICombatBoundSingl
         // 玩法身份只在这里定一次；规则包由模式自带，不再单独判一次 IsTutorial。
         Mode = ResolveMode();
         Rules = Mode.Rules;
+        // 【2026-12-03】格子地图精英格：俯视表现层独立接管，战斗规则一行不改。
+        if (Mode.Id == BattleModeId.GridEliteArena) TopDownArenaPresenter.Apply();
         TutorialPowerFantasy = false;
         _tutorialHpFromTable = false;
         if (Rules.Active)

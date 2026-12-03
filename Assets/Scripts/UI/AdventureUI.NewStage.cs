@@ -40,10 +40,13 @@ public partial class AdventureUI
             Debug.LogError("[AdventureUI] RightContent 下找不到 Newstage 节点，章节列表不可用");
             return;
         }
+        // 【2026-12-03 主人拍板】prefab 一律以主人摆的为准，代码不许改结构：
+        // 有 ScrollRect(icon/Viewport/Content) 就用；没有就直接认 icon 下的 1..8。
         var content = stage.Find("icon/Viewport/Content");
+        if (content == null) content = stage.Find("icon");
         if (content == null)
         {
-            Debug.LogError("[AdventureUI] Newstage/icon/Viewport/Content 缺失，章节列表无法绑定");
+            Debug.LogError("[AdventureUI] Newstage/icon 缺失，章节列表无法绑定");
             return;
         }
         for (int i = 0; i < 8; i++)
@@ -70,6 +73,13 @@ public partial class AdventureUI
             var btn = img.GetComponent<Button>();
             if (btn == null) btn = img.gameObject.AddComponent<Button>();
             btn.targetGraphic = img;
+            // 【2026-12-03】按钮不改色：灰态由代码按解锁算，若留着默认 ColorTint，
+            // interactable=false 时会被 Button 的 disabledColor 覆盖（表现就是「不灰」）。
+            btn.transition = Selectable.Transition.None;
+            // 【2026-12-03 主人「选中章节给个点击效果」】挂点击弹跳：只动 localScale，不改 color/位置/prefab；
+            // 组件内部会抑制同节点的全项目按压反馈（缩小+变暗），避免两个组件抢缩放、压掉选中暖色。
+            if (img.GetComponent<NewStageRowPop>() == null)
+                img.gameObject.AddComponent<NewStageRowPop>();
             int chapter = i + 1;
             btn.onClick.RemoveAllListeners();
             btn.onClick.AddListener(() => OnNewStageChapterClicked(chapter));
@@ -81,6 +91,15 @@ public partial class AdventureUI
     void RefreshNewStage()
     {
         if (!_newStageWired) BindNewStage();
+        // 【2026-12-03】头像指示（头像 + 箭头）：主人要求先去掉。只藏显示，节点保留，恢复就是删这三行。
+        var avatarHint = transform.Find("头像指示");
+        if (avatarHint != null && avatarHint.gameObject.activeSelf) avatarHint.gameObject.SetActive(false);
+        // 【2026-12-03 框高自适应】顺序敏感：①标题/行按框高自动铺满 → ②整块缩放定位 → ③包滑动视口
+        //（视口要把 DetailPanel 盖住的范围裁掉，换算要用最终缩放，所以必须最后建）。
+        // prefab 一个字节不改：主人只拖 kuang 高度，标题贴框顶、8 条自动铺满、底部靠滑动看。
+        FitNewStageRowsToFrame();
+        FitNewStageToContainer();
+        EnsureNewStageScroll();
         var stage = transform.Find("RightContent/" + NewStageNodeName);
         if (stage != null)
         {
@@ -98,6 +117,19 @@ public partial class AdventureUI
                 if (oldTitle != null) oldTitle.gameObject.SetActive(false);
                 var worldMap = oldMain.Find("WorldMapBtn");
                 if (worldMap != null) worldMap.gameObject.SetActive(false);
+            }
+
+            // 【2026-12-03】底部 DetailPanel：zuo=关卡名/掉落、you=体力/剩余次数 —— 主人「为什么都没字了」，
+            // 上一版把它们藏了导致整块面板空白，现已恢复常显（字和图都在里面，藏了就没字）。
+            // 只藏旧「选小关」的三档难度（普通/困难/噩梦），主线难度走格子地图，不在这块选；
+            // StartBtn 原位保留，进图流程不动；切到裂隙/活动模式难度按钮照原样恢复。
+            var detail = transform.Find("DetailPanel");
+            if (detail != null)
+            {
+                bool keepLegacy = !IsMainMode(_selectedMode);
+                SetDetailChildActive(detail, "Diff_普通", keepLegacy);
+                SetDetailChildActive(detail, "Diff_困难", keepLegacy);
+                SetDetailChildActive(detail, "Diff_噩梦", keepLegacy);
             }
         }
 
@@ -133,25 +165,37 @@ public partial class AdventureUI
                               c.b * NewStageLockGray, 1f);
             }
             img.color = c;
-            // Button 与灰态同源：锁住的章节点不动，且不误报「即将开放」。
+            // 【2026-12-03 主人】未解锁也要能点：锁着时保持可点，点击里给「未开放」提示。
+            // 原来 interactable=false 会让 onClick 根本不触发，玩家点下去一点反馈都没有。
             var btn = img.GetComponent<Button>();
-            if (btn != null) btn.interactable = unlocked;
+            if (btn != null) btn.interactable = true;
+            // 锁图标：未解锁才显示，解锁的直接隐藏（节点首建在章节条下，跟着滚动/缩放走）。
+            ApplyNewStageLock(img, !unlocked);
         }
 
         var title = stage != null ? stage.Find("TitleBar/ChapterTitle")?.GetComponent<Text>() : null;
         if (title != null)
-            title.text = GameConfig.GetChapterTitleText(_selectedChapter);
+            title.text = GameConfig.GetChapterMapName(_selectedChapter);
+    }
+
+    /// <summary>只按需切换 DetailPanel 里某个子节点的显隐（已是目标状态就不碰，避免无谓 SetActive 打断动画）。</summary>
+    static void SetDetailChildActive(Transform detail, string childName, bool on)
+    {
+        var n = detail.Find(childName);
+        if (n != null && n.gameObject.activeSelf != on) n.gameObject.SetActive(on);
     }
 
     void OnNewStageChapterClicked(int chapter)
     {
+        // 正在拖列表时不切章：否则滑一下松手会顺手进到滑过的那一章（Button 不会自己忽略拖动）。
+        if (_newStageDrag != null && _newStageDrag.IsDraggingNow) return;
         var data = SaveSystem.Instance?.Data;
         bool ok = _selectedDiff > 0
             ? ChapterRouteTable.CanEnterAtDiff(chapter, _selectedDiff, data)
             : ChapterRouteTable.CanEnter(chapter, data);
         if (!ok)
         {
-            Toast(_selectedDiff > 0 ? ChapterRouteTable.DiffChapterLockHint : "先通关上一章才开启");
+            Toast(_selectedDiff > 0 ? ChapterRouteTable.DiffChapterLockHint : "未开放：先通关上一章");
             return;
         }
         if (_selectedChapter == chapter) return;

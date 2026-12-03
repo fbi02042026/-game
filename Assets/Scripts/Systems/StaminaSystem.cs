@@ -192,6 +192,13 @@ public static class StaminaSystem
         return TrySpend(ADVENTURE_COST);
     }
 
+    /// <summary>格子地图战斗扣费（2026-12-03 分档：普通 5 / 精英 10 / Boss 20，金额由调用方按格传）。
+    /// 走统一 TrySpend 链路（notify 刷顶条 + 落盘）；格子战无预扣标志，不经 ConsumeEnterPrecharge。</summary>
+    public static bool TrySpendForGridBattle(int cost)
+    {
+        return TrySpend(cost);
+    }
+
     /// <summary>进支线岛扣体力（2026-10-23 主人拍板：10/次）。批 S1 新增，批 S3 战斗接入时调用。</summary>
     public static bool TrySpendForSideIsland()
     {

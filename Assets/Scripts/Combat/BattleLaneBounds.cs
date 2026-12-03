@@ -36,6 +36,19 @@ public static class BattleLaneBounds
     static bool _warned;
     static bool _logged;
 
+    // 【2026-12-03 俯视竞技场】相机绕 Z -90° 后 UI walk 框投影出的世界 Y 失效，
+    // 改由 TopDownArenaPresenter 在开局设固定车道尺；false 时本类行为一字不变。
+    static bool _arenaOverride;
+    static float _arenaMin;
+    static float _arenaMax;
+
+    public static void SetArenaOverride(bool on, float min, float max)
+    {
+        _arenaOverride = on;
+        _arenaMin = min;
+        _arenaMax = max;
+    }
+
     public static void Invalidate()
     {
         _resolved = false;
@@ -80,6 +93,7 @@ public static class BattleLaneBounds
     /// </summary>
     public static void Tick()
     {
+        if (_arenaOverride) return;   // 俯视模式车道尺不来自 walk 框，隐藏标记无需对齐
         if (_area == null) return;
         var sr = _area.GetComponent<SpriteRenderer>();
         var walk = ResolveWalk() as RectTransform;
@@ -213,6 +227,12 @@ public static class BattleLaneBounds
 
     static bool TryReadWalkRange(out float min, out float max)
     {
+        if (_arenaOverride)
+        {
+            min = _arenaMin;
+            max = _arenaMax;
+            return true;
+        }
         min = max = 0f;
 
         var walk = ResolveWalk() as RectTransform;

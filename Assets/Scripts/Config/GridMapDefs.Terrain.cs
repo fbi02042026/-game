@@ -198,34 +198,83 @@ public static partial class GridMapDefs
     // 遮挡：外圈悬崖 + 内圈水/树/石连通块
     // ─────────────────────────────────────────────────────────────
 
+    /// <summary>外圈一圈的格索引，按顶边→右边→底边→左边顺时针排列（切段用）。</summary>
+    static List<int> BuildEdgeRing(GridMapData map)
+    {
+        var ring = new List<int>((map.cols + map.rows) * 2);
+        for (int c = 0; c < map.cols; c++) ring.Add(map.Index(c, 0));
+        for (int r = 1; r < map.rows; r++) ring.Add(map.Index(map.cols - 1, r));
+        for (int c = map.cols - 2; c >= 0; c--) ring.Add(map.Index(c, map.rows - 1));
+        for (int r = map.rows - 2; r >= 1; r--) ring.Add(map.Index(0, r));
+        return ring;
+    }
+
+    static bool IsEdgeCell(GridMapData map, int idx)
+    {
+        int c = idx % map.cols, r = idx / map.cols;
+        return c == 0 || c == map.cols - 1 || r == 0 || r == map.rows - 1;
+    }
+
     /// <summary>
-    /// 铺遮挡。外圈整圈 Cliff（等距菱形岛四角天然锯齿）；内部 Blocked 按种子生长：
-    /// Water 连通 ≥4、Tree ≥3、Rock ≤2；variant 也在这里给 Blocked 格补齐，供 UI 选变体。
+    /// 【2026-12-03 自检重做】铺遮挡。旧版外圈整圈 Cliff，第一章四周全是石头（主人明确反对）。
+    /// 现照定稿 §3.1：边缘切成 1~3 格小段，树/崖/石/水穿插且必有留空档；
+    /// 第一章用树主导的段池，其余章石崖偏多。内部仍按簇生长，且树/水只取定稿允许的变体。
     /// </summary>
     static void PaintBlocks(GridMapData map, System.Random rnd)
     {
         int n = map.cells.Length;
         var done = new bool[n];
-        for (int i = 0; i < n; i++)
+        var ring = BuildEdgeRing(map);
+
+        // 相邻段不同类；None = 留空档（只铺暗化地表、不放遮挡）
+        int[] edgePool = map.chapterId <= 2
+            ? new[] { (int)GridBlockKind.Tree, (int)GridBlockKind.Cliff, (int)GridBlockKind.Tree,
+                      (int)GridBlockKind.Rock, (int)GridBlockKind.Tree, (int)GridBlockKind.None,
+                      (int)GridBlockKind.Tree, (int)GridBlockKind.Rock }
+            : new[] { (int)GridBlockKind.Cliff, (int)GridBlockKind.Tree, (int)GridBlockKind.Rock,
+                      (int)GridBlockKind.Cliff, (int)GridBlockKind.Tree, (int)GridBlockKind.None,
+                      (int)GridBlockKind.Rock, (int)GridBlockKind.Tree };
+        int poolCursor = rnd.Next(edgePool.Length);
+        int ringIdx = 0;
+        while (ringIdx < ring.Count)
         {
-            if (map.cells[i].kind != GridCellKind.Blocked) continue;
-            var cell = map.cells[i];
-            cell.variant = (byte)rnd.Next(8);
-            int c = i % map.cols, r = i / map.cols;
-            if (c == 0 || c == map.cols - 1 || r == 0 || r == map.rows - 1)
+            int len = 1 + rnd.Next(3);   // 1~3 格一段
+            GridBlockKind kind = (GridBlockKind)edgePool[poolCursor % edgePool.Length];
+            poolCursor++;
+            for (int k = 0; k < len && ringIdx < ring.Count; k++, ringIdx++)
             {
-                cell.blockKind = GridBlockKind.Cliff;
-                done[i] = true;
+                int idx = ring[ringIdx];
+                if (map.cells[idx].kind != GridCellKind.Blocked) continue; // 已被通路挖开
+                var cell = map.cells[idx];
+                cell.variant = (byte)rnd.Next(8);
+                cell.blockKind = kind;
+                map.cells[idx] = cell;
+                done[idx] = true;
             }
-            map.cells[i] = cell;
         }
 
+        // 偏右下的一小片连续平静水（统一 water_01，浪花 water_02 禁用）
+        int waterLeft = 2 + rnd.Next(2);
+        for (int q = 0; q < ring.Count && waterLeft > 0; q++)
+        {
+            int idx = ring[q];
+            int c = idx % map.cols, r = idx / map.cols;
+            if (c < map.cols * 2 / 3 || r < map.rows * 2 / 3) continue;
+            if (map.cells[idx].kind != GridCellKind.Blocked) continue;
+            var cell = map.cells[idx];
+            cell.blockKind = GridBlockKind.Water;
+            map.cells[idx] = cell;
+            waterLeft--;
+        }
+
+        // 内部：零星树石簇。第一章树 65%/水 15%/石 20%，其余章石头略多。
         for (int i = 0; i < n; i++)
         {
-            if (done[i] || map.cells[i].kind != GridCellKind.Blocked) continue;
+            if (done[i] || IsEdgeCell(map, i) || map.cells[i].kind != GridCellKind.Blocked) continue;
             int roll = rnd.Next(100);
-            GridBlockKind kind = roll < 30 ? GridBlockKind.Water
-                               : roll < 70 ? GridBlockKind.Tree : GridBlockKind.Rock;
+            GridBlockKind kind = map.chapterId <= 2
+                ? (roll < 15 ? GridBlockKind.Water : roll < 80 ? GridBlockKind.Tree : GridBlockKind.Rock)
+                : (roll < 28 ? GridBlockKind.Water : roll < 65 ? GridBlockKind.Tree : GridBlockKind.Rock);
             int size = kind == GridBlockKind.Water ? 4 + rnd.Next(3)
                      : kind == GridBlockKind.Tree ? 3 + rnd.Next(4) : 1 + rnd.Next(2);
             GrowBlock(map, rnd, i, kind, size, done);
@@ -278,6 +327,8 @@ public static partial class GridMapDefs
             for (int i = 0; i < n; i++)
             {
                 if (visit[i] || map.cells[i].kind != GridCellKind.Blocked) continue;
+                // 边缘段是人工切好的 1~3 格短段，不走"树<3→石"的连通收敛，否则森林边会变石头边
+                if (IsEdgeCell(map, i)) continue;
                 var kind = map.cells[i].blockKind;
                 if (kind == GridBlockKind.None || kind == GridBlockKind.Cliff) continue;
 
@@ -313,6 +364,70 @@ public static partial class GridMapDefs
         }
     }
 
+    /// <summary>
+    /// 【2026-12-03 主人拍板】主路铺裸土地面：和两侧草地拉开对比，主干道一眼可辨。
+    /// 🔴 用项目现有 bare 地块（零新增美术）；起点/Boss 保留专属地面；只改 groundKind/variant。
+    /// </summary>
+    static void PaintMainRoad(GridMapData map)
+    {
+        if (map == null || map.mainPathIndices == null) return;
+        int start = map.Index(map.startCol, map.startRow);
+        int boss = map.Index(map.bossCol, map.bossRow);
+        for (int i = 0; i < map.mainPathIndices.Count; i++)
+        {
+            int idx = map.mainPathIndices[i];
+            if (idx == start || idx == boss) continue;
+            if (idx < 0 || idx >= map.cells.Length || map.cells[idx].kind == GridCellKind.Blocked) continue;
+            var cell = map.cells[idx];
+            cell.groundKind = GridGroundKind.Bare;
+            cell.variant = (byte)(i % 2);
+            map.cells[idx] = cell;
+        }
+    }
+
+    /// <summary>
+    /// 【2026-12-03 主人拍板】主路两侧 Blocked 格强制树/石，封成走廊，只留能走的路。
+    /// 🔴 blockKind 只决定叠哪张遮挡图，绝不进 CanEnter；再往外一格也封，走廊壁有厚度。
+    /// </summary>
+    static void PaintCorridorBlocks(GridMapData map, System.Random rnd)
+    {
+        if (map == null || map.mainPathIndices == null) return;
+        var done = new bool[map.cells.Length];
+        for (int p = 0; p < map.mainPathIndices.Count; p++)
+        {
+            int idx = map.mainPathIndices[p];
+            if (idx < 0 || idx >= map.cells.Length) continue;
+            int col = idx % map.cols, row = idx / map.cols;
+            for (int d = 0; d < 4; d++)
+            {
+                int nc = col + DirCol[d], nr = row + DirRow[d];
+                if (!map.InBounds(nc, nr)) continue;
+                int ni = map.Index(nc, nr);
+                if (done[ni] || map.cells[ni].kind != GridCellKind.Blocked) continue;
+                done[ni] = true;
+                // 前两章树多、后面章石多；每格独立掷，避免一整面墙同一个样
+                bool tree = rnd.Next(100) < (map.chapterId <= 2 ? 70 : 40);
+                var cell = map.cells[ni];
+                cell.blockKind = tree ? GridBlockKind.Tree : GridBlockKind.Rock;
+                cell.variant = (byte)rnd.Next(8);
+                map.cells[ni] = cell;
+
+                for (int e = 0; e < 4; e++)
+                {
+                    int ec = nc + DirCol[e], er = nr + DirRow[e];
+                    if (!map.InBounds(ec, er)) continue;
+                    int ei = map.Index(ec, er);
+                    if (done[ei] || map.cells[ei].kind != GridCellKind.Blocked) continue;
+                    done[ei] = true;
+                    var outer = map.cells[ei];
+                    outer.blockKind = tree ? GridBlockKind.Tree : GridBlockKind.Rock;
+                    outer.variant = (byte)rnd.Next(8);
+                    map.cells[ei] = outer;
+                }
+            }
+        }
+    }
+
     // ─────────────────────────────────────────────────────────────
     // 生成后自检（不静默）
     // ─────────────────────────────────────────────────────────────
@@ -330,7 +445,10 @@ public static partial class GridMapDefs
             if (cell.kind == GridCellKind.Blocked)
             {
                 blocked++;
-                if (cell.blockKind != GridBlockKind.None) blockedWithKind++;
+                int c = i % map.cols, r = i / map.cols;
+                bool isEdge = c == 0 || c == map.cols - 1 || r == 0 || r == map.rows - 1;
+                // None 只在边缘"留空档"合法（§3.1）；内部 Blocked 必须有树/石/水/崖图
+                if (cell.blockKind != GridBlockKind.None || isEdge) blockedWithKind++;
             }
             else
             {
@@ -339,6 +457,7 @@ public static partial class GridMapDefs
             }
             if (cell.groundKind == GridGroundKind.Grass) grass++;
         }
+        // §3.1 允许边缘"留空档"：那种 Blocked 格 blockKind=None，只铺暗化地表、无遮挡。
         if (blockedWithKind != blocked)
             Debug.LogError("[GridMapDefs] 地形自检失败：Blocked 格缺遮挡种类 " + (blocked - blockedWithKind) + "/" + blocked);
         if (badGround > 0)
@@ -346,5 +465,48 @@ public static partial class GridMapDefs
         int pct = map.cells.Length > 0 ? grass * 100 / map.cells.Length : 0;
         if (pct < 65)
             Debug.LogWarning("[GridMapDefs] 草地占比 " + pct + "% < 65%，请检查铺图参数");
+    }
+
+    /// <summary>
+    /// 布局自检（2026-12-03 自检新增）：从起点 BFS，任务节点 / 营地 / 传送 / Boss 必须全可达；
+    /// 生成期就把断链暴露出来，不要等玩家走进死胡同才发现。
+    /// </summary>
+    static void ValidateLayout(GridMapData map)
+    {
+        if (map == null || map.cells == null || map.cells.Length == 0) return;
+        var seen = new bool[map.cells.Length];
+        var queue = new Queue<int>();
+        int start = map.Index(map.startCol, map.startRow);
+        queue.Enqueue(start);
+        seen[start] = true;
+        while (queue.Count > 0)
+        {
+            int cur = queue.Dequeue();
+            int c = cur % map.cols, r = cur / map.cols;
+            for (int d = 0; d < 4; d++)
+            {
+                int nc = c + DirCol[d], nr = r + DirRow[d];
+                if (!map.InBounds(nc, nr)) continue;
+                int ni = map.Index(nc, nr);
+                if (seen[ni] || !map.CanEnter(nc, nr)) continue;
+                seen[ni] = true;
+                queue.Enqueue(ni);
+            }
+        }
+        CheckReachable(map, seen, map.questIndices, "任务节点");
+        CheckReachable(map, seen, map.campIndices, "营地");
+        CheckReachable(map, seen, map.portalIndices, "传送点");
+        int boss = map.Index(map.bossCol, map.bossRow);
+        if (!seen[boss]) Debug.LogError("[GridMapDefs] 布局自检失败：Boss 不可达");
+    }
+
+    static void CheckReachable(GridMapData map, bool[] seen, List<int> indices, string label)
+    {
+        for (int i = 0; i < indices.Count; i++)
+        {
+            int idx = indices[i];
+            if (idx >= 0 && idx < seen.Length && seen[idx]) continue;
+            Debug.LogError("[GridMapDefs] 布局自检失败：" + label + "不可达 cell=" + idx);
+        }
     }
 }

@@ -17,8 +17,28 @@
 | 开图调用 | `Assets/Scripts/UI/AdventureUI.Interaction.cs` `OnStartBattle()` | 主线非引导局 → `GridMapBattleSession.EnterChapter(章, seed)`（B5 唯一开图入口） |
 | 单点钩子 | `AdventureUI.Refresh.cs`（刷列表） / `AdventureUI.Interaction.cs`（进图分支） | 各 1 处；BattleManager / TownSceneBootstrap 的本轮重复钩子**已撤销**，恢复成 B5 原样 |
 | 通关写档 | `Assets/Scripts/Systems/GridMapBattleSession.cs`（本轮**唯一**改动的桥接类） | `RefreshHook()` 幂等重挂时订阅 `GridMapUI.OnChapterCompletedUI`；新增 `OnChapterCleared()` 回调写 `data.MarkChapterCleared(_chapterId)` + `Save()`。备份 `GridMapBattleSession.cs.bak` |
+| 滑动（2026-12-03） | `Assets/Scripts/UI/AdventureUI.NewStageScroll.cs`（新 partial） | prefab **零改动**：运行时补 `Newstage/ScrollViewport`(RectMask2D + 透明 Image)→`Content` + `ScrollRect`，8 条保世界位置搬入（视觉零位移）；视口按 prefab 的 `kuang` + `TitleBar` 算（上让标题 4px、下缩 24px → 370×604），初始贴顶；拖动中吞章节点击。整块等比放大再收：`NewStageWidthRatio = 0.9`（改这一个数调大小）。备份 `.workbuddy/backup/20261203_NewStageScroll/` |
+| 未解锁表现（2026-12-03） | `Assets/Scripts/UI/AdventureUI.NewStageLock.cs`（新 partial） | 未解锁 = 压灰 ×0.45 + 章节条右缘**锁图标**（现成 `Resources/UI/Common/锁`，36×55，运行时挂在条下、跟着滚动缩放）；`Button.transition = None`（否则 `disabledColor` 会覆盖灰态，表现就是「不灰」）；`interactable` 恒 true → 点未解锁章节弹 `未开放：先通关上一章`（原来 false 时 onClick 不触发，点了没反应） |
 
 - 校验：`Tools/EnsureMeta.py` → 无缺 meta；`Tools/Guardrails.py` → ERROR 0 / WARN 3（WARN 均为既有单例，非本轮引入）。
+
+### 2026-12-03 晚二轮：适配主人新版 prefab（文件时间 12:39，信息面板三块重排）
+> 主人 12:19 截图还是旧面板（「第4关 / 消耗体力×5 / 未通关」），12:39 保存的新版 prefab 已经把 `DetailPanel` 重排成
+> `youshang`(掉落) / `zuo`(敌人信息 direnxinxi + 4 怪图标 + BOSS) / `youxia`(体力 StaminaCost + cishu + Chances)，
+> 且组件序列化字段全为 `fileID: 0`（节点重建时引用断开）。代码仍按老路径找 → 新面板没被绑定、只显示 prefab 默认字。
+> 🔴 **本轮 prefab 一个字节没改**，全靠代码适配。备份 `.workbuddy/backup/20261203_NewStagePrefabAdapt/`（4 个脚本 .pre）。
+
+| 主人反馈 | 落点 | 做法 |
+|---|---|---|
+| 「信息面板为什么没用我做的」 | `AdventureUI.Support.cs` `AutoBindFromHierarchy()` | 绑定改走新路径：`youshang/DropTitle`、`youshang/DropIcons`、`zuo/EnemyIcons`、`youxia/StaminaCost`、`youxia/Chances`；老路径全留兜底。组件字段为 0 时靠这里每次重绑。另：新版布局置 `_stageNameShiftedRight10` 守卫，跳过历史 +30 右移，不挪主人摆好的 StageName 位置 |
+| 「那个第4关是哪来的，不是全换成新章节玩法了吗」 | `AdventureUI.Detail.cs` `RefreshDetailPanel()` 主线分支 | 标题从 `第N关 关名` 改 `GameConfig.GetChapterMapName(_selectedChapter)`；描述删「本章第N关-第M关」，只留 `GetChapterIntro()` |
+| 「顶部标题叫第一章不合适」 | `AdventureUI.NewStage.cs` `RefreshNewStage()` | 章节标题 `GetChapterTitleText` → `GetChapterMapName`（只显示地图名，如「暮影森林」） |
+| 「框下面还有空隙，再往下拉点露出第八章一部分」 | `AdventureUI.NewStageScroll.cs` | `NewStageScrollBottomPad` 24→6（视口下沿下放），新增 `NewStageDownShift=22`（整块下移） |
+| 「右侧章节节点偏右点，挤到左边标签」 | 同上 | 新增 `NewStageRightShift=26`（整块右移），只改 `FitNewStageToContainer()` 的 anchoredPosition.x |
+
+- 怪物区 `RefreshEnemyIcons()` / 掉落 `RefreshDropIcons()` / 体力次数逻辑**未改**：新 prefab 的 Icon0~3 与 BOSS 节点名和老代码一致，绑定修好即自动填图。
+- 校验：4 文件 CRLF 全保持、括号配平；`EnsureMeta.py` 无缺 meta；`Guardrails.py` 9 项全过。
+- 待主人 Ctrl+R 后验：信息面板显示章节名+介绍+本章怪+掉落+体力；顶部只显示地图名；框右下位置与第 8 章露头程度（微调只动 `NewStageRightShift` / `NewStageDownShift` / `NewStageScrollBottomPad` 三个常量）。
 
 ## 二、待验证（必须主人在编辑器里做）
 
@@ -26,6 +46,7 @@
    - 历史坑：源码改完 DLL 未更新（12-02 曾 13 分钟未重编）→ 验前先比对
      `Assembly-CSharp.dll` mtime 与源码 mtime。
 2. **prefab 滑动**：进冒险页 → Newstage 章节列表能上下拖；章节 8 能被拖到可视区。
+   - **2026-12-03 滑动改由代码补**（prefab 未动）：拖动手感/边界有问题时只动 `AdventureUI.NewStageScroll.cs` 的两个常量 `NewStageScrollTitleGap` / `NewStageScrollBottomPad`（宽度与位置全跟 `kuang` 走，没写死像素）。
    - **2026-12-03**：同页应只剩 Newstage 一套（旧关卡列表、旧标题栏、世界地图按钮都已隐藏）。若看到旧界面元素残留，报位置别自己拖节点。
 3. **选中态**：点第 1 章高亮；点未解锁章弹「先通关上一章才开启」且不切选中。
 4. **灰态**：新档只有第 1 章亮，2~8 灰；标记第 1 章通关后第 2 章转亮。
@@ -59,3 +80,51 @@
 - 不往 AdventureUI 大文件堆新代码；新增一律走 `AdventureUI.*.cs` partial。
 - 不主动提交；主人说「提交」才 commit + `git push origin main`。
 - 改 prefab 已备份，任何回退从 `.workbuddy/backup/20261202_NewStage/AdventureUI.prefab.bak` 取。
+
+
+## 三、2026-12-03 面板节点锚点整理（按 prefab 效果还原）
+- 🔴 主人反馈「面板里面的节点锚点乱了，都挤在一起了」，拍板「一切按我预制体的效果为准，只要还原，具体锚点怎么改可以改预制体」。
+- 诊断（按 550 宽面板实算静态坐标）：运行时**没有**代码改这些坐标（只有 BOSS 标签按既有逻辑重挂），挤 = prefab 静态坐标本身重叠：
+  - 「剩余次数」cishu x[20,170] 与「未通关」Chances x[132,212] 横向重叠 38px、y 同高 → 叠字（最明显）。
+  - 掉落图标 y[283,343] 与「敌人信息」标题 y[257,312] 仅上下贴近、横向几乎不重叠 → **不动**（曾试下移 20px，判定过度改动已回退）。
+- 唯一改动：`AdventureUI.prefab` 里 `Chances` 节点 `m_AnchoredPosition.x`: -42.800003 → -5（右移贴齐「剩余次数」右边界）。文字框居中对齐(font 23)，改后两框接壤不压字。
+- 节点/文字/图标/字号/按钮/层级一律不动；备份 `.workbuddy/backup/20261203_PanelAnchor/AdventureUI.prefab.pre`。
+- 校验：对象 765 个无重复 fileID、无悬空引用；逐行 diff 只有 1 行；EnsureMeta 无缺、Guardrails 9 项全过。
+- 待主人 Ctrl+R 进游戏看右侧两行是否分开；若仍想整体拉开间距再给方向。
+
+
+## 四、2026-12-03 章节条点击弹跳反馈
+- 主人「选中章节的时候给个提示，比如有个点击的效果」，拍板选「点击弹一下」。
+- 根因：章节条 Button 是运行时补挂的，赶不上 canvas 配置时统一挂的 UiButtonPressFeedback，点下去无即时反馈。
+- 改动（prefab 一个字节没动）：
+  - 新增 `Assets/Scripts/UI/NewStageRowPop.cs`（+ .meta，32 位小写 hex guid）：实现 IPointerClickHandler，
+    点一下 localScale 放大 1.1 → 回落 0.97 → 归位（06/10/08 秒三段），只动缩放，不改 color/位置/prefab。
+    复用 `NewStageScrollDragState.IsDraggingNow`，拖列表松手不误弹。
+  - 组件 Awake 里 `UiButtonPressFeedback.Suppress(gameObject)` 并 Destroy 已挂的同节点反馈：
+    它的「缩小+变暗」会与本弹跳争 localScale，还会压掉选中暖色。
+  - `AdventureUI.NewStage.cs::BindNewStage()` 挂 Button 后补 `AddComponent<NewStageRowPop>()`（幂等）。
+- 基准 scale 取 Awake 时自身 localScale；FitNewStageToContainer 缩放的是 stage 根节点、不动章节条自身，故无需同步。
+- 校验：括号配平、CRLF 保持、meta guid 合法、EnsureMeta 无缺、Guardrails 9 项全过。备份 `.workbuddy/backup/20261203_ChapterPop/`。未提交。
+- 待主人 Ctrl+R 验：弹跳幅度/时长（PopScale、UpTime/MidTime/BackTime）如觉得大了小了直接说方向。
+
+### 2026-12-03 框高自适应（主人拍板「保持条大小，自动铺满框内」）
+> 主人把 Newstage/kuang 从 370×700 加高到 370×900 后界面乱了：代码只按框**宽**算缩放并把**框顶**钉在容器顶，
+> TitleBar/8 条是静态坐标不会跟 → 框顶与标题间空出 ~135px、整列下沉 ~134px、第 5~8 章被 DetailPanel 盖住
+> （DetailPanel 兄弟序在 RightContent 之后=画在上层）、第 8 条底缘(-657)超出屏幕底(-640)、框底(-684)出屏 44px。
+> 数学根子：900 高 ×1.3378 缩放 = 1204px，屏幕「容器顶→信息面板顶」只有 ~739px 可用 —— 保持条大小就必然底部溢出，靠滚动兜。
+
+- 落点（prefab 一个字节不改，全运行时适配）：`AdventureUI.NewStageScroll.cs` + `AdventureUI.NewStage.cs` 只动调用顺序。
+  - 新增 `FitNewStageRowsToFrame()`（包视口【前】跑一次）：TitleBar 顶到框顶（y=框顶，x 留 prefab；
+    prefab 里单独挪标题 y 不再生效）、8 条在「标题底-4 → 框底+6」区间**居中铺满**，
+    间距 = (区间高-条高)/(n-1) 钳到 ≥ prefab 间距（框变矮只压到 prefab 节奏，不重叠）。
+  - `EnsureNewStageScroll()` 视口下沿顶到 **DetailPanel 上沿**(+2px 缝，常量 `NewStageScrollPanelPad`)：
+    不收的话内容正好=视口高 → ScrollRect 没有滚动余量，被面板盖住的行永远滚不出来；
+    收了之后行只在面板上沿以上出现，往下滑从面板后面钻出来。找不到 DetailPanel 落 Warning 不静默。
+  - `FitNewStageToContainer()` 缓存键加 kuang 高（`_newStageFitKuangH`）：主人只改高度也要重算 stage.y。
+  - `RefreshNewStage()` 顺序改为：铺满 → 缩放定位 → 包视口（视口换算 DetailPanel 要用最终缩放）。
+- 720×1280 实算（kuang 900）：间距 90→104.7（屏显 140），标题贴框顶(屏 y 430)，框顶仍 520 不动，
+  视口=「标题底→面板顶」641px，静止可见第 1~5 章，第 6~8 章往下滑钻出来；框体照常沉到面板后面当装饰。
+- 校验：两文件 CRLF 全保持（bareLF=0）、括号/圆括号配平、EnsureMeta 无缺、Guardrails ERROR 0 / WARN 5（Ripple 既有遗留）。
+  备份 `.workbuddy/backup/20261203_NewStageFrameFit/`（2 个 .pre）。未提交。
+- 待主人 Ctrl+R 验：标题贴框顶没空隙；8 条铺满框内不重叠；面板上方看到 1~5 章、往下滑 6~8 章能钻出来；
+  微调口径：标题缝=NewStageScrollTitleGap、面板缝=NewStageScrollPanelPad（可为负）、框底内缩=NewStageScrollBottomPad。

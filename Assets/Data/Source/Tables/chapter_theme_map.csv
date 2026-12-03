@@ -1,10 +1,10 @@
-# gameChapter=游戏章；monsterChapter=素材章（恒等）
-gameChapter,monsterChapter,folderName,mapName,bgFolder,ambience,weather
-1,1,1 Forest,暮影森林,1 Forest,Day,Clear
-2,2,2 Undead,幽冥墓园,2 Undead,Night,Rain
-3,3,3 Jungle,翡翠秘境,3 Jungle,Day,Rain
-4,4,4 Field,晨曦草原,4 Field,Day,Rain
-5,5,5 Sea,海岛遗迹,5 Sea,Dusk,Rain
-6,6,6 Cave,巨岩深窟,6 Cave,Night,Clear
-7,7,7 Devil,赤焰炼狱,7 Devil,Night,Clear
-8,8,8 Ice,永霜雪境,8 Ice,Dusk,Snow
+# gameChapter=游戏章；monsterChapter=素材章（恒等）；clouds=云层 on/空=有云 off=无云
+gameChapter,monsterChapter,folderName,mapName,bgFolder,ambience,weather,clouds
+1,1,1 Forest,暮影森林,1 Forest,Day,Clear,on
+2,2,2 Undead,幽冥墓园,2 Undead,Night,Rain,on
+3,3,3 Jungle,翡翠秘境,3 Jungle,Day,Rain,on
+4,4,4 Field,晨曦草原,4 Field,Day,Rain,on
+5,5,5 Sea,海岛遗迹,5 Sea,Dusk,Rain,on
+6,6,6 Cave,巨岩深窟,6 Cave,Night,Clear,on
+7,7,7 Devil,赤焰炼狱,7 Devil,Night,Clear,on
+8,8,8 Ice,永霜雪境,8 Ice,Dusk,Snow,on

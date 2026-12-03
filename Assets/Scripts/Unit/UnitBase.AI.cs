@@ -111,6 +111,34 @@ public partial class UnitBase
     /// </summary>
     public virtual bool TryInterruptCast() => false;
 
+    int _gridMoveOrderDone;
+    /// <summary>
+    /// 【2026-12-03 俯视竞技场】走位步：向点地的目标点直线移动（全向速度直写 rb.velocity，不经 Vel 前进轴）。
+    /// 编队散布按实例稳定散开，避免整队叠在同一点；到位后记代次交还 AI。返回 true = 本帧已接管。
+    /// </summary>
+    bool StepGridArenaMoveOrder()
+    {
+        var tgtOpt = GridArenaCommand.MoveTarget;
+        if (!tgtOpt.HasValue) return false;
+        Vector3 dest = tgtOpt.Value;
+        float laneOff = ((GetInstanceID() % 5) - 2) * 1.0f;   // 世界 X（车道轴）环形散布
+        dest.x += laneOff;
+        Vector3 pos = transform.position;
+        Vector2 toDest = new Vector2(dest.x - pos.x, dest.y - pos.y);
+        float step = GetCombatMoveSpeed() * Time.deltaTime;
+        if (toDest.magnitude <= Mathf.Max(0.35f, step))
+        {
+            _gridMoveOrderDone = GridArenaCommand.MoveOrderGen;
+            if (rb != null) rb.velocity = Vector2.zero;
+            if (unitAnim != null) unitAnim.SetMove(false, facingDir);
+            return false;
+        }
+        if (rb != null)
+            rb.velocity = toDest.normalized * GetCombatMoveSpeed();
+        if (unitAnim != null) unitAnim.SetMove(true, facingDir);
+        return true;
+    }
+
     protected virtual void AIUpdate()
     {
         // 开战传送演出 / 左屏外走进场：冻结 AI，走进场时仍播走路
@@ -128,6 +156,13 @@ public partial class UnitBase
                 unitAnim.SetMove(false, facingDir);
             }
             return;
+        }
+
+        // 【2026-12-03 俯视竞技场】主人点地走位：我方整队向目标点移动；走位段不索敌不攻击，到位交还自动战斗
+        if (GridArena.Active && isAlly && GridArenaCommand.MoveTarget.HasValue
+            && GridArenaCommand.MoveOrderGen != _gridMoveOrderDone)
+        {
+            if (StepGridArenaMoveOrder()) return;
         }
 
         // 攻击动画中：锁目标、停步、不转身并道，避免中途换目标/滑步
@@ -180,7 +215,7 @@ public partial class UnitBase
             {
                 // 有索敌目标但未进射程：持续前压走近再打
                 if (rb != null)
-                    rb.velocity = new Vector2(facingDir * GetCombatMoveSpeed(), rb.velocity.y);
+                    rb.velocity = GridArena.Vel(facingDir * GetCombatMoveSpeed(), rb.velocity);
                 isMoving = true;
             }
         }
@@ -205,7 +240,7 @@ public partial class UnitBase
                     // 立刻搬回队形车道，看着像「打完敌人又往上走一步」）。保持击杀时的车道继续推图，
                     // 下一波索敌时由 AdjustLaneTowardTarget 自然并回。
                     if (rb != null)
-                        rb.velocity = new Vector2(GetCombatMoveSpeed(), rb.velocity.y);
+                        rb.velocity = GridArena.Vel(GetCombatMoveSpeed(), rb.velocity);
                     isMoving = true;
                 }
             }
@@ -215,7 +250,7 @@ public partial class UnitBase
                 facingDir = -1;
                 ApplyFacing(facingDir);
                 if (rb != null)
-                    rb.velocity = new Vector2(-attr.GetAttr(AttrType.MoveSpeed), rb.velocity.y);
+                    rb.velocity = GridArena.Vel(-attr.GetAttr(AttrType.MoveSpeed), rb.velocity);
                 isMoving = true;
             }
         }
@@ -309,6 +344,7 @@ public partial class UnitBase
     protected virtual void ApplyFacing(int dir)
     {
         if (dir == 0) return;
+        if (GridArena.Active) return;   // 【2026-12-03 俯视竞技场】固定朝向不翻转，朝向语义仍保留给动画/AI
 
         bool isProc = unitAnim != null && unitAnim.IsProcMode;
         if (isProc)
@@ -376,6 +412,7 @@ public partial class UnitBase
     protected void ClampToScreen()
     {
         if (!(this is Hero)) return;
+        if (GridArena.Active) return;   // 【2026-12-03 俯视竞技场】点击走位自由，边界由场地钳制
         // 黑幕走进场免罪：窗口期 UnitsCanAct 短暂为 true 会把整队扣回屏内，直接跳过。
         if (BattleManager.Instance != null && BattleManager.Instance.PartyIntroWalking) return;
         Camera cam = Camera.main;

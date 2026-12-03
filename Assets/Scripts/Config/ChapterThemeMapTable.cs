@@ -12,6 +12,7 @@ public static class ChapterThemeMapTable
         public string bgFolder;
         public string ambience;
         public string weather;
+        public bool cloudsOff;
     }
 
     static readonly List<Row> _rows = new List<Row>();
@@ -50,7 +51,8 @@ public static class ChapterThemeMapTable
                 mapName = c.Length > 3 ? c[3] : "",
                 bgFolder = c.Length > 4 && !string.IsNullOrEmpty(c[4]) ? c[4] : c[2],
                 ambience = c.Length > 5 ? c[5] : "",
-                weather = c.Length > 6 ? c[6] : ""
+                weather = c.Length > 6 ? c[6] : "",
+                cloudsOff = c.Length > 7 && string.Equals(c[7].Trim(), "off", System.StringComparison.OrdinalIgnoreCase)
             });
         }
         Debug.Log($"[ChapterThemeMap] 已加载 {_rows.Count} 条");
@@ -108,6 +110,12 @@ public static class ChapterThemeMapTable
             && System.Enum.TryParse<DayPhase>(row.ambience, true, out var phase))
             return phase;
         return DayPhase.Day;
+    }
+
+    /// <summary>云层开关（chapter_theme_map 表 clouds 列）：off=无云，on/空/无该行=有云（默认全开）。</summary>
+    public static bool CloudsEnabled(int gameChapter)
+    {
+        return !(TryGet(gameChapter, out var row) && row.cloudsOff);
     }
 
     public static WeatherType GetWeather(int gameChapter)

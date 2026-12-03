@@ -239,7 +239,7 @@ public static class BattleRally
         BattleLaneBounds.GetLaneOffsetRange(out float minLane, out float maxLane);
         float lane = BattleLaneBounds.ClampLaneOffset(rawLane);
 
-        _point = new Vector3(pointX, UnitBase.GROUND_Y + lane, planeZ);
+        _point = GridArena.Place(pointX, lane, planeZ);
         _markerWorldPoint = _point;
         _markerHasPoint = true;
         _active = true;

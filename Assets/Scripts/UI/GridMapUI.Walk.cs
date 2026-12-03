@@ -3,17 +3,20 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// 格子地图「点击远处 → A* 连续走」的驱动（2026-12-02 主人要求）：
-/// 点一下地块，先在目标格常驻战斗式指示器，再沿 A* 一步步走过去（每步 0.2s），
-/// 走的时候镜头把玩家拉回屏幕中心；玩家不动时拖拽照常自由看地图。
+/// 格子地图「点击远处 → A* 连续走」的驱动（2026-12-02 主人要求，12-03 改圆点）：
+/// 点一下地块：① 目标格播一次落下缩小标记（GridMapTargetMarker，短暂后消失）；
+/// ② 沿 A* 铺一条均匀圆点路径；③ 玩家每走一步消一个点。镜头走路时把玩家拉回屏幕中心。
 /// <para>· 每一步都走 GridMapRun.TryWalk 正常结算（战斗/弹窗/迷雾都不是例外）；</para>
 /// <para>· 中断条件：战斗请求 / 弹窗 / 再点别处 / 到达终点 / 被拖走时用新目标重算；</para>
 /// <para>· A* 复用 GridMapUI.FindPath 的持久缓冲，不每步 new 大数组（八章 3456 格尤其要省）。</para>
 /// </summary>
 public partial class GridMapUI
 {
-    /// <summary>每步间隔：0.15~0.25s 区间取 0.2s（主人口径）。</summary>
-    const float WalkStepInterval = 0.2f;
+    /// <summary>
+    /// 每步间隔：2026-12-03 主人反馈"滑过去、速度太快"，0.2s → 0.32s。
+    /// internal 供 GridMapPlayer 取同一真源算匀速速度，避免两处数字对不上。
+    /// </summary>
+    internal const float WalkStepInterval = 0.32f;
 
     GridMapPlayer _player;
     GridMapTargetMarker _marker;
@@ -22,7 +25,7 @@ public partial class GridMapUI
     int _walkStep;
     bool _walking;
 
-    /// <summary>Build 后调用：在 Actor 层建玩家棋子，在 Arrows 层建目标指示器（层已由 BuildLayerContainers 建好）。</summary>
+    /// <summary>Build 后调用：在 Actor 层建玩家棋子和点击落点标记（层已由 BuildLayerContainers 建好）。</summary>
     void BuildWalkActors()
     {
         _player = GridMapPlayer.Create(_actorLayer);
@@ -30,10 +33,17 @@ public partial class GridMapUI
     }
 
     /// <summary>Show / 传送 / 换章：棋子直接落位，不走插值。</summary>
-    void ResetWalkActors()
+    void ResetWalkActors(GridMapCostumeSnapshot costume = null)
     {
         StopWalk();
-        if (_player != null) _player.SnapNextTick();
+        if (_player != null)
+        {
+            // 【2026-12-03】Create 时默认隐藏，Show/传送/换章在这里统一显示并落位
+            // （此前全项目无人调 Show()，棋子从来没显示过 —— 走路动画也因此看不见）。
+            _player.SetCostumeOverride(costume);   // 回城用战斗快照；新章传 null 读当前背包
+            _player.Show();
+            _player.SnapNextTick();
+        }
         if (_marker != null) _marker.Hide();
     }
 
@@ -42,20 +52,19 @@ public partial class GridMapUI
     {
         if (_run == null || !_run.Data.InBounds(col, row)) return;
 
-        // 点新目标：停掉旧路径，指示器挪到新目标格
+        // 点新目标：停掉旧路径；点击落点标记已在 OnTileClicked 播过，这里只铺圆点
         StopWalk();
         List<int> path = FindPath(_run.CurCellIndex, idx);
-        if (path == null || path.Count < 2) return; // 不可达 / 就在这格：不走
+        if (path == null || path.Count < 2)
+        {
+            ClearPath();   // 不可达 / 就在这格：不走，但把上一次的圆点清掉
+            return;
+        }
 
         _walkPath.Clear();
         _walkPath.AddRange(path);
         _walkStep = 1;
-        Vector2 goal = TileCenter(col, row);
-        if (_marker != null)
-        {
-            _marker.MoveTo(goal);
-            _marker.Show();
-        }
+        DrawPathDots(path);   // 从玩家到目的地一条均匀圆点，走一步由 OnRunCellEntered 消一个
         _walkCo = StartCoroutine(CoWalk());
     }
 
@@ -74,19 +83,10 @@ public partial class GridMapUI
             int col = idx % cols;
             int row = idx / cols;
 
-            // 每步都走领域逻辑；失败（锁区/体力/任务门）就停，指示器留在原地让玩家看见卡在哪
+            // 每步都走领域逻辑；失败（锁区/体力/任务门）就停，剩余圆点留在原地让玩家看见卡在哪
             if (!_run.TryWalk(col, row)) break;
 
             _walkStep++;
-            if (_marker != null)
-            {
-                if (_walkStep < _walkPath.Count)
-                {
-                    int ni = _walkPath[_walkStep];
-                    _marker.MoveTo(TileCenter(ni % cols, ni / cols));
-                }
-                else _marker.Hide();
-            }
         }
         _walking = false;
         _walkCo = null;
@@ -101,7 +101,10 @@ public partial class GridMapUI
         }
         _walking = false;
         _walkPath.Clear();
-        if (_marker != null) _marker.Hide();
+        // 【2026-12-03 主人拍板】走 路 中途改目标/被重置：点过「过去打」的自动迎战作废，
+        // 之后踩上可选战斗格回到「迎战 / 绕开」弹窗老流程，不会误开打。
+        _autoAcceptOptionalIdx = -1;
+        // 不在这里 Hide 点击标记：OnTileClicked 刚播的落点动画要让它自己播完。
     }
 
     /// <summary>Update 里调：棋子插值跟随；走路中把镜头平滑拉回玩家居中。</summary>
@@ -109,11 +112,12 @@ public partial class GridMapUI
     {
         if (_run == null || _player == null) return;
         Vector2 center = TileCenter(_run.CurCol, _run.CurRow);
-        _player.Tick(center, dt);
+        _player.Tick(center, dt, _walking);
 
         if (_walking && _content != null)
         {
-            Vector2 want = -center;
+            // 屏幕位置 = ap + 格心×scale；走路跟随也要按同一 scale 反算，放大后玩家才真在屏幕中心
+            Vector2 want = -center * ContentScale();
             float t = 1f - Mathf.Exp(-10f * Mathf.Max(0f, dt));
             _content.anchoredPosition = Vector2.Lerp(_content.anchoredPosition, want, t);
             ClampContent();

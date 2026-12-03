@@ -98,7 +98,8 @@ public class Hero : UnitBase
             if (BattleManager.Instance.spawnPoint != null)
             {
                 var sp = BattleManager.Instance.spawnPoint.position;
-                spawnPos = new Vector3(sp.x, GROUND_Y, z);
+                // 【2026-12-03 俯视竞技场】精英模式出生点已是（lane 原点，前进轴 Y）
+                spawnPos = GridArena.Active ? new Vector3(sp.x, sp.y, z) : new Vector3(sp.x, GROUND_Y, z);
             }
             else
             {

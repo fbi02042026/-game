@@ -101,7 +101,7 @@ public partial class WavePlanner
         {
             float x = baseX + i * GetMonsterWaveSpacing() + Random.Range(-0.22f, 0.22f);
             float lane = BattleLaneBounds.LaneSlot(i, count);
-            Vector3 engagePos = new Vector3(x, UnitBase.GROUND_Y + lane, z);
+            Vector3 engagePos = GridArena.Place(x, lane, z);
 
             if (!TryPickWaveMonster(stageIdx, i, false, usedSprites, out MonsterConfig cfg, out int spriteIdx))
             {

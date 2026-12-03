@@ -129,7 +129,7 @@ public partial class Mercenary : UnitBase
         // 【2026-11-14 主人报「佣兵出来得太慢」】走入段原本吃 1.0 倍移速（屏外到编队位约 9 个单位 → 9 秒多），
         // 单独乘 MERC_ENTER_SPEED_MUL 加速；GetCombatMoveSpeed 在 _mapEnterActive 时故意不吃冲刺/追赶倍率，这里显式乘。
         if (rb != null)
-            rb.velocity = new Vector2(dir * GetCombatMoveSpeed() * GameConfig.MERC_ENTER_SPEED_MUL, rb.velocity.y);
+            rb.velocity = GridArena.Vel(dir * GetCombatMoveSpeed() * GameConfig.MERC_ENTER_SPEED_MUL, rb.velocity);
         if (unitAnim != null) unitAnim.SetMove(true, facingDir);
         return true;
     }
@@ -239,7 +239,7 @@ public partial class Mercenary : UnitBase
         ApplyFacing(facingDir);
         // 不走 GetCombatMoveSpeed 覆写，避免与 lagBoost / rush 叠乘；紧急回队固定吃入队冲刺倍率
         float speed = base.GetCombatMoveSpeed() * GameConfig.MERC_RUSH_SPEED_MUL;
-        if (rb != null) rb.velocity = new Vector2(dir * speed, rb.velocity.y);
+        if (rb != null) rb.velocity = GridArena.Vel(dir * speed, rb.velocity);
         if (unitAnim != null) unitAnim.SetMove(true, facingDir);
         ApplyLaneY(Time.deltaTime);
         return true;
@@ -421,7 +421,7 @@ public partial class Mercenary : UnitBase
                 if (pressForward)
                 {
                     if (rb != null)
-                        rb.velocity = new Vector2(facingDir * GetCombatMoveSpeed(), rb.velocity.y);
+                        rb.velocity = GridArena.Vel(facingDir * GetCombatMoveSpeed(), rb.velocity);
                     isMoving = true;
                 }
                 else if (rb != null) rb.velocity = Vector2.zero;
@@ -442,7 +442,7 @@ public partial class Mercenary : UnitBase
             {
                 // 已锁目标但未进攻击距：朝目标走，朝向只看怪（不用走位方向翻身）
                 if (rb != null)
-                    rb.velocity = new Vector2(facingDir * GetCombatMoveSpeed(), rb.velocity.y);
+                    rb.velocity = GridArena.Vel(facingDir * GetCombatMoveSpeed(), rb.velocity);
                 isMoving = true;
             }
         }
@@ -623,7 +623,7 @@ public partial class Mercenary : UnitBase
             ApplyFacing(facingDir);
         }
         if (rb != null)
-            rb.velocity = new Vector2(dir * GetCombatMoveSpeed(), rb.velocity.y);
+            rb.velocity = GridArena.Vel(dir * GetCombatMoveSpeed(), rb.velocity);
         if (unitAnim != null)
             unitAnim.SetMove(true, facingDir);
     }
@@ -670,14 +670,14 @@ public partial class Mercenary : UnitBase
             if (!_rushToHero && !_lagBoost && Mathf.Abs(dx) > GameConfig.MERC_CATCHUP_ENTER_DIST)
                 speed *= GameConfig.MERC_CATCHUP_SPEED_MUL;
             if (rb != null)
-                rb.velocity = new Vector2(moveDir * speed, rb.velocity.y);
+                rb.velocity = GridArena.Vel(moveDir * speed, rb.velocity);
             isMoving = true;
         }
         else if (!HasAliveEnemyOnField())
         {
             // 场上无怪：与玩家一起右推
             if (rb != null)
-                rb.velocity = new Vector2(GetCombatMoveSpeed(), rb.velocity.y);
+                rb.velocity = GridArena.Vel(GetCombatMoveSpeed(), rb.velocity);
             isMoving = true;
         }
         else

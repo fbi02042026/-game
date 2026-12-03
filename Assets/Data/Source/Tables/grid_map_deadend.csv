@@ -1,0 +1,25 @@
+﻿# 格子地图死胡同奖励表
+# 加载器：Assets/Scripts/Config/GridMapSpawnTable.cs
+# 一行 = 一个「区 × 奖励类型 × 权重」。同一区内按权重掷，越深越容易出精英 / 商店。
+# 死胡同绝不空：该区没配任何行时兜底给宝箱。
+#
+# region  区序号（0 起始营地 / 1 中段林地 / 2 支线裂谷 / 3 深层遗迹 / 4 Boss 门）
+# kind    奖励类型（chest 宝箱 / event 事件 / rest 休息 / elite 精英 / gamble 赌格 / shop 商店）
+# weight  权重
+region,kind,weight
+0,chest,55
+0,event,25
+0,rest,20
+1,chest,40
+1,event,25
+1,elite,20
+1,gamble,15
+2,chest,35
+2,elite,30
+2,gamble,20
+2,event,15
+3,chest,30
+3,elite,35
+3,shop,20
+3,gamble,15
+4,chest,100

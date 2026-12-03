@@ -20,6 +20,8 @@ public static class ContentPaths
         public const string ConfigFingerprint = "Data/Tables/config_fingerprint";
         public const string MonsterStats = "Data/Tables/monster_stats";
         public const string ChapterThemeMap = "Data/Tables/chapter_theme_map";
+        /// <summary>小生物出场表（2026-12-03）：chapter,critter,weight——章节生态配比，兔子不进墓地。</summary>
+        public const string CritterSpawn = "Data/Tables/critter_spawn";
         public const string IntruderEvent = "Data/Tables/intruder_event";
         /// <summary>章节路线：主线 1→(2/3/4 通关第1章后随机派定一条)→5→6→7→8</summary>
         public const string ChapterRoute = "Data/Tables/chapter_route";
@@ -84,6 +86,18 @@ public static class ContentPaths
         public const string EndlessReward = "Data/Tables/endless_reward";
         /// <summary>城镇入口大地图派遣掉落表（CSV → .bytes，见 slg_drop.csv）。加载器 SlgDropTable.cs。</summary>
         public const string SlgDrop = "Data/Tables/slg_drop";
+
+        // ── 格子地图（冒险页 NewStage → 开放格子探索）──────────────────────────
+        /// <summary>章节规模表（CSV → .bytes，见 grid_map.csv）：一行一章，尺寸/配额/营地/分区全在表里。加载器 GridMapChapterTable.cs。缺表回退定稿硬编码。</summary>
+        public const string GridMap = "Data/Tables/grid_map";
+        /// <summary>撒点配额表（grid_map_point.csv）：剧情/商店/休息/宝箱/事件/赌格/采集散点的数量公式与允许区。加载器 GridMapSpawnTable.cs。</summary>
+        public const string GridMapPoint = "Data/Tables/grid_map_point";
+        /// <summary>分区权重表（grid_map_region.csv）：每区战斗格权重 / 精英率。加载器 GridMapSpawnTable.cs。</summary>
+        public const string GridMapRegion = "Data/Tables/grid_map_region";
+        /// <summary>死胡同奖励表（grid_map_deadend.csv）：按区掷奖励类型的权重。加载器 GridMapSpawnTable.cs。</summary>
+        public const string GridMapDeadEnd = "Data/Tables/grid_map_deadend";
+        /// <summary>事件/剧情内容表（grid_map_event.csv）：标题/正文/图标/权重/章节范围/允许区。加载器 GridMapEventTable.cs。</summary>
+        public const string GridMapEvent = "Data/Tables/grid_map_event";
     }
 
     public static class Icons

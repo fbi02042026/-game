@@ -106,6 +106,49 @@ public class HeroCostumeManager : MonoBehaviour
     string _equippedSecondarySpum;
     readonly List<SpriteRenderer> _embeddedWeaponSrs = new List<SpriteRenderer>(4);
 
+    /// <summary>
+    /// 【2026-12-03】格子地图棋子的"战斗中同款穿戴"覆盖源。
+    /// 只给离屏棋子用；正常战斗 Hero 保持 null，继续读 BattleBagSystem 真源。
+    /// </summary>
+    GridMapCostumeSnapshot _mapEquipOverride;
+
+    /// <summary>地图棋子专用：挂上上一场战斗的穿戴快照；null = 恢复读 BattleBagSystem。</summary>
+    public void SetMapEquipOverride(GridMapCostumeSnapshot snapshot)
+    {
+        _mapEquipOverride = snapshot;
+    }
+
+    /// <summary>穿戴查询唯一出口：有地图快照优先，否则读背包真源。</summary>
+    EquipInstance EquipFor(EquipSlotType slot)
+    {
+        if (_mapEquipOverride != null)
+        {
+            // 开局展示快照只填逻辑主/副手：先按 HandRig 映射，避免攻击手恰好落在 OffHand 时
+            // 把盾当成主手武器。战斗快照是完整按槽抓的，仍走下面的 Get(slot)。
+            if (_mapEquipOverride.IsInitial && _handRig.IsValid)
+            {
+                if (slot == _handRig.AttackSlot) return _mapEquipOverride.GetLogical(EquipSlotType.MainHand);
+                if (slot == _handRig.SecondarySlot) return _mapEquipOverride.GetLogical(EquipSlotType.OffHand);
+            }
+            var e = _mapEquipOverride.Get(slot);
+            if (e != null) return e;
+            if (_handRig.IsValid)
+            {
+                if (slot == _handRig.AttackSlot) return _mapEquipOverride.GetLogical(EquipSlotType.MainHand);
+                if (slot == _handRig.SecondarySlot) return _mapEquipOverride.GetLogical(EquipSlotType.OffHand);
+            }
+            return null;
+        }
+        return BattleBagSystem.Instance?.GetEquippedInSlot(slot);
+    }
+
+    /// <summary>逻辑主/副手兜底查询唯一出口：有地图快照优先。</summary>
+    EquipInstance LogicalEquipFor(EquipSlotType slot)
+    {
+        if (_mapEquipOverride != null) return _mapEquipOverride.GetLogical(slot);
+        return BattleBagSystem.Instance?.GetEquippedInLogicalSlot(slot);
+    }
+
     struct WeaponSpriteBinding
     {
         public SpriteRenderer Renderer;
@@ -212,7 +255,9 @@ public class HeroCostumeManager : MonoBehaviour
         CacheEmbeddedWeaponRenderers();
         StripPrefabDefaultWeaponVisuals();
         _rigReady = true;
-        BattleBagSystem.Instance?.RemapWeaponWearSlots(_handRig);
+        // 地图棋子用战斗快照时不能再改背包（快照只读，场景切换后背包可能已被别的流程重置）。
+        if (_mapEquipOverride == null)
+            BattleBagSystem.Instance?.RemapWeaponWearSlots(_handRig);
         Debug.Log($"[HeroCostumeManager] Rig就绪 attack={_handRig.AttackDir}/{_handRig.AttackSlot} secondary={_handRig.SecondaryDir}/{_handRig.SecondarySlot} matchingLists={_matchingLists?.Length ?? 0}");
     }
 
@@ -337,7 +382,8 @@ public class HeroCostumeManager : MonoBehaviour
     public void RefreshCostume()
     {
         EnsureRig();
-        if (BattleBagSystem.Instance == null) return;
+        // 有地图战斗快照时即使背包单例已不在，也要把棋子换装刷出来（快照就是真源）。
+        if (_mapEquipOverride == null && BattleBagSystem.Instance == null) return;
         if (!_cacheInitialized) BuildPathCache();
 
         bool useMatching = _matchingLists != null && _matchingLists.Length > 0;
@@ -347,7 +393,8 @@ public class HeroCostumeManager : MonoBehaviour
             return;
         }
 
-        BattleBagSystem.Instance.RemapWeaponWearSlots(_handRig);
+        if (_mapEquipOverride == null)
+            BattleBagSystem.Instance?.RemapWeaponWearSlots(_handRig);
 
         EquipSlotType[] order =
         {
@@ -358,7 +405,7 @@ public class HeroCostumeManager : MonoBehaviour
         for (int i = 0; i < order.Length; i++)
         {
             EquipSlotType slot = order[i];
-            EquipInstance equip = BattleBagSystem.Instance.GetEquippedInSlot(slot);
+            EquipInstance equip = EquipFor(slot);
             string spumName = equip != null ? equip.ResolveSpumName() : null;
 
             if (string.IsNullOrEmpty(spumName))
@@ -572,14 +619,16 @@ public class HeroCostumeManager : MonoBehaviour
 
     void RefreshWeaponLoadout(bool useMatching)
     {
-        BattleBagSystem.Instance.RemapWeaponWearSlots(_handRig);
+        // 同上：地图棋子的快照是只读显示源，禁止在这里反写背包穿戴槽。
+        if (_mapEquipOverride == null)
+            BattleBagSystem.Instance?.RemapWeaponWearSlots(_handRig);
 
         EquipInstance attackEquip = _handRig.IsValid
-            ? BattleBagSystem.Instance.GetEquippedInSlot(_handRig.AttackSlot)
-            : BattleBagSystem.Instance.GetEquippedInLogicalSlot(EquipSlotType.MainHand);
+            ? EquipFor(_handRig.AttackSlot)
+            : LogicalEquipFor(EquipSlotType.MainHand);
         EquipInstance secondaryEquip = _handRig.IsValid
-            ? BattleBagSystem.Instance.GetEquippedInSlot(_handRig.SecondarySlot)
-            : BattleBagSystem.Instance.GetEquippedInLogicalSlot(EquipSlotType.OffHand);
+            ? EquipFor(_handRig.SecondarySlot)
+            : LogicalEquipFor(EquipSlotType.OffHand);
         bool twoHandEquipped = attackEquip != null && attackEquip.weaponType == WeaponType.TwoHand;
         if (twoHandEquipped)
             secondaryEquip = null;

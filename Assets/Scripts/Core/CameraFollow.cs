@@ -142,9 +142,11 @@ public class CameraFollow : MonoBehaviour
         // ViewportFitDriver 分辨率变化重跑 BattleViewportFit.Apply 后会过期，
         // 每帧写回会把新适配值覆盖回旧值、打破瘦屏横向视野锁定。
         // ResolveOrthoSize 与判定真源（GameConfig.CombatJudgeOrthoSize）同源，画面/判定一致。
-        float baseSize = _cam.orthographic
-            ? BattleViewportFit.ResolveOrthoSize()
-            : (_baseOrthoSize < 0.01f ? 1f : _baseOrthoSize);
+        float baseSize = !float.IsNaN(TopDownArenaPresenter.ArenaOrthoSize)
+            ? TopDownArenaPresenter.ArenaOrthoSize
+            : (_cam.orthographic
+                ? BattleViewportFit.ResolveOrthoSize()
+                : (_baseOrthoSize < 0.01f ? 1f : _baseOrthoSize));
         // 【2026-11-24 主人拍板·下线】原「队伍聚散拉远视野」已去掉，_formationZoom 恒 1，
         // total 实际就等于击杀特写 _zoomMul（<1 = 拉近特写）；map 同倍率同步缩放保持落点不变。
         float total = _zoomMul / Mathf.Max(0.01f, _formationZoom);

@@ -14,9 +14,18 @@ public partial class GridMapUI
     /// </summary>
     void MaybeShowCellNotice(int idx, GridCell cell)
     {
+        // 【2026-12-03】流浪商人真商店：可反复光顾（Shop 恒不 consumed），不走 _noticeShown 一次性
+        if (cell.kind == GridCellKind.Shop) { OpenWanderShop(); return; }
         if (!GridMapEventNotice.Has(cell.kind)) return;
         if (cell.consumed) return;
         if (!_noticeShown.Add(idx)) return;
-        GridMapEventNotice.Show(cell.kind, GetIcon(cell.kind));
+        // 【2026-12-03 主人拍板】宝箱不再只弹一句告知：金币 / 装备真入账（沿用现有掉落出口）
+        if (cell.kind == GridCellKind.Spot) { GrantSpotReward(idx); return; }   // 【2026-12-03 探索层】采集点：踩上即得，不弹窗
+        if (cell.kind == GridCellKind.Rest) { GrantRestReward(idx); return; }   // 【2026-12-03】歇脚地真回体力（一次性）
+        if (cell.kind == GridCellKind.Chest) { GrantChestReward(idx); return; }
+        // 剧情 / 事件的具体文案与图标走 grid_map_event.csv（按 contentId 取）；没绑内容回退类型默认图与文案
+        Sprite icon = GetIconByName(GridMapEventNotice.IconNameOf(cell.contentId));
+        if (icon == null) icon = GetIcon(cell.kind);
+        GridMapEventNotice.Show(cell.kind, icon, cell.contentId);
     }
 }

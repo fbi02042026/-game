@@ -101,6 +101,19 @@ public partial class AdventureUI : MonoBehaviour, ITownPage, IBeginDragHandler, 
     public static int PendingArenaRowIdx = -1;
 
     /// <summary>
+    /// 格子地图精英格俯视竞技场进本标记（2026-12-03）：由 GridMapBattleSession.OnBattleRequested
+    /// 按 BattleAsk.elite 立标记（先 ResetPendingFlags 全清再立）；BattleManager.ResolveMode 读后立模式身份。
+    /// </summary>
+    public static bool PendingGridEliteArena;
+
+    /// <summary>
+    /// 格子地图进本天气覆盖（2026-12-03）：由 GridMapBattleSession.OnBattleRequested 按 BattleAsk.weather
+    /// 立值（先 ResetPendingFlags 全清再立；-1 = 无覆盖，值 = (int)WeatherType）。
+    /// BattleManager.Waves 进关解析天气时优先用它，读后即清。主线/副本进本恒 -1，走章主题天气表。
+    /// </summary>
+    public static int PendingGridWeather = -1;
+
+    /// <summary>
     /// 进本标记统一重设（2026-10-28）：所有「进本路径」在设置自己的标记前先调本方法全清，
     /// 避免漏清导致旧标记污染下一局（如礼物本不打清 → 好感页点羁绊本被误判为礼物本）。
     /// 新增副本类型时，只需在对应路径里设自己的标记，不必再记着补清 N 处。
@@ -119,6 +132,8 @@ public partial class AdventureUI : MonoBehaviour, ITownPage, IBeginDragHandler, 
         PendingSideIsland = 0;
         PendingFinaleStage = 0;
         PendingArenaRowIdx = -1;
+        PendingGridEliteArena = false;
+        PendingGridWeather = -1;
         PendingEndlessRift = false;
     }
 
@@ -132,7 +147,8 @@ public partial class AdventureUI : MonoBehaviour, ITownPage, IBeginDragHandler, 
     public static bool HasNonMainlineIntent =>
         PendingEndlessRift || PendingArenaRowIdx >= 0 || PendingSideIsland > 0
         || PendingFinaleStage > 0 || PendingGoldDungeon || PendingBadgeDungeon
-        || PendingScrollDungeon || PendingGiftDungeon || PendingBondDungeon;
+        || PendingScrollDungeon || PendingGiftDungeon || PendingBondDungeon
+        || PendingGridEliteArena;
 
     [Header("可替换资源")]
     public Sprite mapBackgroundSprite;

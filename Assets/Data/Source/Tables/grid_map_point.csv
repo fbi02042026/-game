@@ -1,0 +1,18 @@
+﻿# 格子地图撒点配额表
+# 加载器：Assets/Scripts/Config/GridMapSpawnTable.cs
+# 一行 = 一类要撒到地图上的格子。改数量 / 允许区 / 间距只改这里。
+#
+# kind     格子类型（story 剧情 / shop 商店 / rest 休息 / chest 宝箱 / event 随机事件 / gamble 赌格 / spot 采集散点）
+# perCells 数量公式分母：area ÷ perCells（area = cols×rows）；0 = 不用公式
+# min,max  公式结果夹取区间
+# fixed    固定数量（填了就无视公式，优先使用）
+# regions  允许落在哪些区，分号分隔（0 起始营地 / 1 中段林地 / 2 支线裂谷 / 3 深层遗迹 / 4 Boss 门；空 = 全区）
+# spacing  同类最小曼哈顿间距（0 = 不限制）
+kind,perCells,min,max,fixed,regions,spacing
+story,270,2,6,,1;2;3,3
+shop,340,1,7,,1;2;3,3
+rest,230,2,8,,0;1;2;3,3
+chest,140,2,10,,0;1;2;3,3
+event,150,2,10,,0;1;2;3;4,3
+gamble,340,1,5,,2;3,3
+spot,90,12,22,,0;1;2;3;4,3

@@ -278,7 +278,7 @@ public partial class WavePlanner
             if (wave.spawnAnchor != null)
                 spawnZ = wave.spawnAnchor.position.z;
 
-            Vector3 engagePos = new Vector3(preferEngageX, UnitBase.GROUND_Y + lane, spawnZ);
+            Vector3 engagePos = GridArena.Place(preferEngageX, lane, spawnZ);
             // 词缀偏好：只在本次实例化期间挂上（Monster.Init 内同步 Roll 词缀），出完立刻清，
             // 避免把「分裂」之类的偏好泄漏给下一只普通精英。
             bool eliteUnit = monsterScale >= GameConfig.ELITE_SCALE_MULTIPLIER - 0.05f;
@@ -373,9 +373,9 @@ public partial class WavePlanner
         GetBattleVisibleX(out float visMin, out float visMax, 0.35f);
         float lane = BattleLaneBounds.LaneSlot(0, 3);
         float spawnZ = unitRoot != null ? unitRoot.position.z : 0f;
-        var engagePos = new Vector3(
+        var engagePos = GridArena.Place(
             Mathf.Clamp(engageBaseX, visMin + 0.5f, visMax - 0.5f),
-            UnitBase.GROUND_Y + lane,
+            lane,
             spawnZ);
 
         Monster m = SpawnMonsterOffscreenEnter(engagePos, lane, 1f, template, stageIdx, spriteIndexOverride, null, false);
@@ -412,7 +412,6 @@ public partial class WavePlanner
         for (int i = 0; i < wave.monsterCount; i++)
         {
             float lane = BattleLaneBounds.LaneSlot(i, wave.monsterCount);
-            float spawnY = UnitBase.GROUND_Y + lane;
             float spawnZ = unitRoot != null ? unitRoot.position.z : 0f;
             GetBattleVisibleX(out float visMin, out float visMax, 0.35f);
             bool fromLeft = false; // 默认从右边进场
@@ -420,8 +419,8 @@ public partial class WavePlanner
             float engageX = ResolveEngageXForEnterSide(heroCombatX, fromLeft, preferEngageX, visMin, visMax);
             const float offMargin = 1.35f;
             float enterX = fromLeft ? visMin - offMargin : visMax + offMargin;
-            Vector3 pos = new Vector3(enterX, spawnY, spawnZ);
-            Vector3 engage = new Vector3(engageX, spawnY, spawnZ);
+            Vector3 pos = GridArena.Place(enterX, lane, spawnZ);
+            Vector3 engage = GridArena.Place(engageX, lane, spawnZ);
 
             GameObject go = null;
             if (PoolManager.Instance != null)

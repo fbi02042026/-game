@@ -262,7 +262,10 @@ public class SkillSystem : Singleton<SkillSystem>, ICombatBoundSingleton
             // 这一刀打死的才击退；方向从 AOE 落点往外推，落点重合时回退施法者朝向。
             if (deathKb && enemy.isDead)
             {
-                float kbDir = Mathf.Sign(enemy.transform.position.x - center.x);
+                // 【2026-12-03 俯视竞技场】方向取逻辑前进轴差值
+                float kbDir = GridArena.Active
+                    ? Mathf.Sign(enemy.transform.position.y - center.y)
+                    : Mathf.Sign(enemy.transform.position.x - center.x);
                 if (Mathf.Abs(kbDir) < 0.5f) kbDir = caster.GetVfxFacingDir();
                 enemy.ApplyDeathKnockback(kbDir, GameConfig.HEAVY_CLEAVE_DEATH_KNOCKBACK);
             }

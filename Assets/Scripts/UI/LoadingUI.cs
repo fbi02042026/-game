@@ -141,6 +141,31 @@ public class LoadingUI : MonoBehaviour
         UiLayoutStretch.ApplyBgStretch(backgroundImage.rectTransform, backgroundImage);
     }
 
+    /// <summary>
+    /// 按资源路径换 Loading 背景图（2026-12-03 格子地图专用出口：进图 loading02 / 回图 loading03）。
+    /// <para>🔴 主人拍板：<b>只换背景图</b> —— 预制体里左上角 logo、提示字、进度角标等一切节点原样不动。</para>
+    /// 取不到图 → <b>LogError 报错、沿用预制体默认图</b>（不静默兜底，铁律）。
+    /// 换图后必须重跑 <see cref="UiLayoutStretch.ApplyBgStretch"/>（Envelope 按 sprite.rect 算，换图不重算会按旧比例拉伸）。
+    /// </summary>
+    public void SetBackdropResource(string resourcePath)
+    {
+        if (backgroundImage == null) AutoBind();
+        if (backgroundImage == null) return;
+        if (string.IsNullOrEmpty(resourcePath)) return;
+
+        var sp = Resources.Load<Sprite>(resourcePath);
+        if (sp == null)
+        {
+            Debug.LogError($"[LoadingUI] 缺少 Loading 背景图 Resources/{resourcePath}（须为 Sprite 导入）" +
+                           "—— 沿用预制体默认图");
+            return;
+        }
+        if (backgroundImage.sprite == sp) return;
+
+        backgroundImage.sprite = sp;
+        UiLayoutStretch.ApplyBgStretch(backgroundImage.rectTransform, backgroundImage);
+    }
+
     public void AutoBind()
     {
         if (backgroundImage == null)

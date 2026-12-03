@@ -1,0 +1,20 @@
+# 小生物出场表 V2.0（2026-12-03）：换主人新批 16 只（CritterFrames 中文地区文件夹，264 帧 12fps）。
+# 地区与 8 章主题一一对应：1森林/2墓园(亡灵)/3雨林/4草原(田野)/5海岸/6洞穴/7熔岩/8冰川。
+# critter = CritterDefs.All 里的 id（=帧文件前缀）；weight 同章对半；旧批 8 组（Bird/Butterfly 等）保留素材不进表。
+chapter,critter,weight
+1,leaf,50
+1,squirrel,50
+2,ghost,50
+2,dragon,50
+3,frog,50
+3,toucan,50
+4,rabbit,50
+4,sheep,50
+5,crab,50
+5,otter,50
+6,bat,50
+6,mole,50
+7,flame,50
+7,lizard,50
+8,fox,50
+8,penguin,50

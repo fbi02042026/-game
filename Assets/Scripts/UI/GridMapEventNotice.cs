@@ -6,7 +6,9 @@ using UnityEngine;
 ///   其余格（商店 / 休息 / 随机事件 / 宝箱 / 传送 / 侵蚀 / 任务节点）统一走这里，一套外观，玩家不用重新认。</para>
 /// <para>· 弹窗本体一律复用 <see cref="StaminaConfirmPopup.ShowNotice"/>（真模态、单按钮），
 ///   图标走它自带的 ShowNotice(icon) 重载，**不新造弹窗、不新造预制体**。</para>
-/// <para>· 文案是 C# 常量（项目约定：叙事文案不落表）。改词只改这里。</para>
+/// <para>🔴 2026-12-03 主人拍板「事件和剧情不要写死，以后只改数据就行」：
+///   剧情点 / 随机事件的标题、正文、图标改由 <c>grid_map_event.csv</c>（<see cref="GridMapEventTable"/>）提供，
+///   按格子的 contentId 取；表缺失 / 该格没绑内容时才回退到本文件按格子类型的默认文案（下面 Fallback* 段）。</para>
 /// </summary>
 public static class GridMapEventNotice
 {
@@ -28,8 +30,43 @@ public static class GridMapEventNotice
         }
     }
 
-    /// <summary>弹窗标题 = 这格是什么。</summary>
-    public static string TitleOf(GridCellKind kind)
+    /// <summary>弹窗标题 = 这格是什么。contentId > 0 时优先用表里的内容。</summary>
+    public static string TitleOf(GridCellKind kind, int contentId = 0)
+    {
+        var def = GridMapEventTable.BySlot(contentId);
+        if (def != null && !string.IsNullOrEmpty(def.title)) return def.title;
+        return FallbackTitle(kind);
+    }
+
+    /// <summary>弹窗正文 = 一句话说明（有趣、口语，不写说明书）。contentId > 0 时优先用表里的内容。</summary>
+    public static string BodyOf(GridCellKind kind, int contentId = 0)
+    {
+        var def = GridMapEventTable.BySlot(contentId);
+        if (def != null && !string.IsNullOrEmpty(def.body)) return def.body;
+        return FallbackBody(kind);
+    }
+
+    /// <summary>
+    /// 表里给这一格配的图标名（UI/Art/格子地图/ 下，不含扩展名）；没配返回 null，
+    /// 调用方回退到格子类型的默认图。图标也是数据，加新事件想换图只改表。
+    /// </summary>
+    public static string IconNameOf(int contentId)
+    {
+        var def = GridMapEventTable.BySlot(contentId);
+        return def != null && !string.IsNullOrEmpty(def.icon) ? def.icon : null;
+    }
+
+    /// <summary>弹窗里那个图标：直接用地图上这一格用的事件图，玩家一眼对得上。</summary>
+    public static void Show(GridCellKind kind, Sprite icon, int contentId = 0)
+    {
+        StaminaConfirmPopup.ShowNotice(TitleOf(kind, contentId), BodyOf(kind, contentId), "知道了", null, icon);
+    }
+
+    // ============================================================
+    // 兜底文案（表缺失 / 该格没绑内容时用；改常用文案请改 grid_map_event.csv）
+    // ============================================================
+
+    static string FallbackTitle(GridCellKind kind)
     {
         switch (kind)
         {
@@ -44,8 +81,7 @@ public static class GridMapEventNotice
         }
     }
 
-    /// <summary>弹窗正文 = 一句话说明（有趣、口语，不写说明书）。</summary>
-    public static string BodyOf(GridCellKind kind)
+    static string FallbackBody(GridCellKind kind)
     {
         switch (kind)
         {
@@ -66,11 +102,5 @@ public static class GridMapEventNotice
             default:
                 return "";
         }
-    }
-
-    /// <summary>弹窗里那个图标：直接用地图上这一格用的事件图，玩家一眼对得上。</summary>
-    public static void Show(GridCellKind kind, Sprite icon)
-    {
-        StaminaConfirmPopup.ShowNotice(TitleOf(kind), BodyOf(kind), "知道了", null, icon);
     }
 }

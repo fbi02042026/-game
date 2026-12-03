@@ -81,6 +81,7 @@ public class GameDataCooker : IPreprocessBuildWithReport
         CookRunTrack();
         CookSlgDrop();
         CookLoginEquip();
+        CookGridMapTables();
         if (ContentProtection.Enabled)
             CookFingerprint();
         else
@@ -317,6 +318,21 @@ public class GameDataCooker : IPreprocessBuildWithReport
     static void CookSlgDrop() { CookTableFromSource(ContentPaths.Source.Tables + "/slg_drop.csv", null, "slg_drop"); }
     /// <summary>登录发装备配置表（哪天发哪把武器、锚定章节属性）：login_equip.csv → .bytes，加载器 LoginEquipTable.cs。</summary>
     static void CookLoginEquip() { CookTableFromSource(ContentPaths.Source.Tables + "/login_equip.csv", null, "login_equip"); }
+
+    /// <summary>
+    /// 格子地图五张表（2026-12-03 主人拍板：章节/事件/剧情全走数据，代码只读取）：
+    /// grid_map.csv（章节规模）、grid_map_point.csv（撒点配额）、grid_map_region.csv（区战斗权重）、
+    /// grid_map_deadend.csv（死胡同奖励）、grid_map_event.csv（事件剧情内容）。
+    /// 缺表 → 各加载器回退硬编码（= 2026-12-03 定稿数值），不会崩。
+    /// </summary>
+    static void CookGridMapTables()
+    {
+        CookTableFromSource(ContentPaths.Source.Tables + "/grid_map.csv", null, "grid_map");
+        CookTableFromSource(ContentPaths.Source.Tables + "/grid_map_point.csv", null, "grid_map_point");
+        CookTableFromSource(ContentPaths.Source.Tables + "/grid_map_region.csv", null, "grid_map_region");
+        CookTableFromSource(ContentPaths.Source.Tables + "/grid_map_deadend.csv", null, "grid_map_deadend");
+        CookTableFromSource(ContentPaths.Source.Tables + "/grid_map_event.csv", null, "grid_map_event");
+    }
     static void CookTableFromSource(string sourceCsv, string legacyResourcesPath, string outName)
     {
         string csv = null;

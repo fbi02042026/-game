@@ -116,7 +116,7 @@ public partial class Pet
             float t = 0f;
             while (t < 0.18f && !_fled)
             {
-                if (rb != null) rb.velocity = new Vector2(dir * speed, rb.velocity.y);
+                if (rb != null) rb.velocity = GridArena.Vel(dir * speed, rb.velocity);
                 t += Time.deltaTime;
                 yield return null;
             }

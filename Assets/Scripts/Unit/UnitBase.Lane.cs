@@ -44,17 +44,19 @@ public partial class UnitBase
     {
         var t = LaneMoveTransform;
         if (t == null) t = transform;
-        SetLaneY(t.position.y - GROUND_Y);
+        SetLaneY(GridArena.Active ? t.position.x - GridArena.CenterX : t.position.y - GROUND_Y);
     }
 
-    /// <summary>目标实际站位车道（优先世界 Y，避免 LaneY 与脚底脱节）。</summary>
+    /// <summary>目标实际站位车道（横版=世界 Y 相对站立线；精英=世界 X 相对场地中心）。</summary>
     public float GetWorldLaneOffset()
     {
         Transform moveTf = transform;
         if (this is Monster mon)
             moveTf = mon.GetBodyTransform();
         if (moveTf == null) moveTf = transform;
-        return BattleLaneBounds.ClampLaneOffset(moveTf.position.y - GROUND_Y);
+        return GridArena.Active
+            ? BattleLaneBounds.ClampLaneOffset(moveTf.position.x - GridArena.CenterX)
+            : BattleLaneBounds.ClampLaneOffset(moveTf.position.y - GROUND_Y);
     }
 
     protected virtual Transform LaneMoveTransform => transform;
@@ -64,6 +66,25 @@ public partial class UnitBase
         var t = LaneMoveTransform;
         if (t == null) return;
         var p = t.position;
+        if (GridArena.Active)
+        {
+            // 【2026-12-03 俯视竞技场】车道轴=世界 X：归位拉 X，保留前进速度（velocity.y）
+            float targetX = GridArena.CenterX + LaneY;
+            if (Mathf.Abs(p.x - targetX) < 0.002f)
+            {
+                RefreshDepthSort();
+                return;
+            }
+            p.x = Mathf.MoveTowards(p.x, targetX, GameConfig.BATTLE_LANE_MOVE_SPEED * dt);
+            float keepVy = rb != null ? rb.velocity.y : 0f;
+            GameConfig.SetWorldPosition(t, p);
+            if (rb != null)
+                rb.velocity = new Vector2(0f, keepVy);
+            if (isAlly && unitAnim != null && !unitAnim.InAttackLock && !unitAnim.InDamagedRecovery())
+                unitAnim.SetMove(true, facingDir);
+            RefreshDepthSort();
+            return;
+        }
         float target = FootY;
         if (Mathf.Abs(p.y - target) < 0.002f)
         {
@@ -76,6 +97,7 @@ public partial class UnitBase
         GameConfig.SetWorldPosition(t, p);
         if (rb != null)
             rb.velocity = new Vector2(keepVx, 0f);
+        // （精英分支已在上方处理并 return）
 
         // 2026-09-27 主人反馈：「打完后又滑步到场景中间车道」。
         // 归道（击杀后回中间车道）时 X 速度为 0，AIUpdate 判定 isMoving=false 播的是站立，

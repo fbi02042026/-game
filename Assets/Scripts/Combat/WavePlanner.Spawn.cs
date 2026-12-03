@@ -41,7 +41,7 @@ public partial class WavePlanner
             float ox = engageCenter + side * Random.Range(1.0f, 2.8f) + Random.Range(-0.4f, 0.4f);
             float lane = BattleLaneBounds.PickSpreadLane(usedLanes);
             usedLanes.Add(lane);
-            Vector3 engagePos = new Vector3(ox, UnitBase.GROUND_Y + lane, z);
+            Vector3 engagePos = GridArena.Place(ox, lane, z);
             if (!TryPickWaveMonster(stageIdx, monsters.Count + i, false, usedSprites, out MonsterConfig cfg, out int spriteIdx))
                 continue;
             bool fromLeft = engagePos.x < engageCenter;

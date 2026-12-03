@@ -88,5 +88,11 @@ public enum BattleModeId
     /// 敌方 = 机器人佣兵镜像小队（ArenaEnemySpawner 生成，替代常规怪波）；
     /// 打赢换位+积分（无金币），打输掉分不掉名（无复活）。入口 = 竞技场弹窗「对战」（ArenaPopupUI 置 PendingArenaRowIdx）。
     /// </summary>
-    Arena
+    Arena,
+
+    /// <summary>
+    /// 格子地图精英格专用（2026-12-03）：俯视斜角竞技场 Boss 战，战斗规则与主线完全一致，
+    /// 只把世界前进方向投影成屏幕向上。入口 = GridMapBattleSession 按 BattleAsk.elite 立标记。
+    /// </summary>
+    GridEliteArena
 }

@@ -156,8 +156,8 @@ public partial class Monster
             return;
         }
         Vector3 center = target != null
-            ? new Vector3(target.transform.position.x, GROUND_Y + 0.02f, target.transform.position.z)
-            : new Vector3(transform.position.x, GROUND_Y + 0.02f, transform.position.z);
+            ? new Vector3(target.transform.position.x, GridArena.Active ? target.transform.position.y + 0.02f : GROUND_Y + 0.02f, target.transform.position.z)
+            : new Vector3(transform.position.x, GridArena.Active ? transform.position.y + 0.02f : GROUND_Y + 0.02f, transform.position.z);
         _hpChargeCenter = center;
         _hpChargeRadius = ResolveSkillRadius(SkillRegistry.Instance?.GetActiveSkill(_skillId));
         Color? telegraphTint = _isBossUnit && GetBossPhase() >= 2 ? GameConfig.TELEGRAPH_ENRAGED_COLOR : (Color?)null;
@@ -183,7 +183,7 @@ public partial class Monster
         float length = Mathf.Max(1f, GameConfig.BOSS_CHARGE_LENGTH);
         _chargeLaneHalfHeight = Mathf.Max(0.2f, GameConfig.BOSS_CHARGE_HALF_HEIGHT);
         // 起点用 Boss 自己（不是玩家），走廊从脚下往玩家方向铺出去；只认 X 左右，Y 走车道。
-        Vector3 foot = new Vector3(transform.position.x, GROUND_Y + 0.02f, transform.position.z);
+        Vector3 foot = new Vector3(transform.position.x, GridArena.Active ? transform.position.y + 0.02f : GROUND_Y + 0.02f, transform.position.z);
         _chargeLaneStart = foot;
         float dx = target != null ? target.transform.position.x - foot.x : 0f;
         _chargeLaneDir = Mathf.Abs(dx) < 0.05f ? GetVfxFacingDir() : Mathf.Sign(dx);
@@ -679,8 +679,8 @@ public partial class Monster
         // 绝不出弹道）—— 修复引导精英「跳到最高下落还放远程、落点拖沓」。
         bool eliteLeap = _eliteWave && !_isBossUnit && !MonsterAttackStyleTable.IsRanged(_attackStyle);
         Vector3 center = primaryTarget != null
-            ? new Vector3(primaryTarget.transform.position.x, GROUND_Y + 0.02f, primaryTarget.transform.position.z)
-            : new Vector3(transform.position.x, GROUND_Y + 0.02f, transform.position.z);
+            ? new Vector3(primaryTarget.transform.position.x, GridArena.Active ? primaryTarget.transform.position.y + 0.02f : GROUND_Y + 0.02f, primaryTarget.transform.position.z)
+            : new Vector3(transform.position.x, GridArena.Active ? transform.position.y + 0.02f : GROUND_Y + 0.02f, transform.position.z);
 
         // 【2026-11-16 主人「近战 boss 攒槽和红圈应该是同步的，不要攒槽完了还再来一遍红圈」】
         // 近战 Boss 攒槽期间已经把双圈铺出去了（StartHpChargeTelegraph）：这里直接接管那两个圈，

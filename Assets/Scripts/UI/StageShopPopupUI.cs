@@ -35,6 +35,7 @@ public class StageShopPopupUI : MonoBehaviour
     readonly List<CardView> _cards = new List<CardView>();
     List<ShopItem> _items;
     int _gold;
+    string _goldLabel = "抽奖币";
     Action _onClosed;
 
     struct CardView
@@ -62,9 +63,11 @@ public class StageShopPopupUI : MonoBehaviour
     }
 
     /// <summary>弹出商店。onClosed 在商店关闭（点「继续冒险」或外部强收）时回调一次。</summary>
-    public static void Show(List<ShopItem> items, int gold, Action onClosed)
+    /// <para>【2026-12-03】parentOverride：非战斗场景（格子地图）没有 BattleUI，传调用方 UI 根节点；goldLabel：钱包文案前缀（默认「抽奖币」）。</para>
+    public static void Show(List<ShopItem> items, int gold, Action onClosed, Transform parentOverride = null, string goldLabel = null)
     {
-        var ui = Ensure(BattleUI.Instance != null ? BattleUI.Instance.transform : null);
+        var ui = Ensure(parentOverride != null ? parentOverride
+                        : BattleUI.Instance != null ? BattleUI.Instance.transform : null);
         if (ui == null)
         {
             Debug.LogError("[StageShop] 商店面板构建失败（BattleUI 缺失）");
@@ -73,6 +76,7 @@ public class StageShopPopupUI : MonoBehaviour
         }
         ui._items = items;
         ui._gold = gold;
+        ui._goldLabel = string.IsNullOrEmpty(goldLabel) ? "抽奖币" : goldLabel;
         // 换新回调：旧回调若还没触发（异常链路）直接丢弃，避免上一场的关闭信号串场
         ui._onClosed = onClosed;
         ui.transform.SetAsLastSibling();
@@ -229,7 +233,7 @@ public class StageShopPopupUI : MonoBehaviour
 
         if (item.price > _gold)
         {
-            UIManager.Instance?.ShowToast("抽奖币不够——打怪 / 通关攒一攒再来。");
+            UIManager.Instance?.ShowToast(_goldLabel + "不够——先攒一攒再来。");
             return;
         }
         if (item.onBuy == null || !item.onBuy()) return;
@@ -249,7 +253,7 @@ public class StageShopPopupUI : MonoBehaviour
 
     void RefreshAll()
     {
-        if (_goldText != null) _goldText.text = $"抽奖币 {_gold}";
+        if (_goldText != null) _goldText.text = _goldLabel + " " + _gold;
         for (int i = 0; i < _cards.Count; i++)
         {
             var cv = _cards[i];
