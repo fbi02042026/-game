@@ -217,6 +217,31 @@ public static class AdventureLogMileage
             BonusAttr = AttrType.Attack, BonusAttrValue = 5f },
     };
 
+    /// <summary>【2026-12-01 方案 B 唯一出口】局外池里的这件记录，进战时是否要让位给「按档位重发」的里程实例：
+    /// 判据 = 模板属于里程三把武器 且 该件已购买（档位 &gt; 0） 且 池件稀有度低于当前档位稀有度。
+    /// 只有「旧低档件」才跳过（旧绿盾 vs 传奇档）；同等或更高稀有度（玩家自己掉的同名高档件）照旧注入，绝不丢装备；
+    /// 档位为 0（没买过）一律不跳过——三把模板复用掉落表，没买过的同名件就是玩家自己的掉落，不能按名字一刀切。</summary>
+    public static bool ShouldYieldToMilestoneTier(EquipmentData rec)
+    {
+        if (rec == null || string.IsNullOrEmpty(rec.equipId)) return false;
+        string grantKey = GrantKeyOfTemplate(rec.equipId);
+        if (grantKey == null) return false;
+        int tier = GetMilestoneTier(grantKey);
+        if (tier <= 0) return false;
+        return rec.rarity < (int)SpecialWeapons.RarityForTier(tier);
+    }
+
+    /// <summary>模板 id → 里程 GrantKey（不是里程武器返回 null）。模板 id 真源：盾/弓查 WeaponMilestones 表，杖查 SpecialWeapons.TwilightStaffId。</summary>
+    public static string GrantKeyOfTemplate(string templateId)
+    {
+        if (templateId == SpecialWeapons.TwilightStaffId) return SpecialWeapons.GrantKey;
+        for (int i = 0; i < WeaponMilestones.Length; i++)
+        {
+            if (WeaponMilestones[i].TemplateId == templateId) return WeaponMilestones[i].GrantKey;
+        }
+        return null;
+    }
+
     public static bool IsWeaponMilestoneClaimed(string grantKey)
     {
         var keys = SaveSystem.Instance?.Data?.logMileageGrantedKeys;
@@ -229,14 +254,23 @@ public static class AdventureLogMileage
         return GetMilestoneTier(ShieldGrantKey) > 0 || IsWeaponMilestoneClaimed(ShieldGrantKey);
     }
 
-    /// <summary>【2026-11-29 三把武器统一档位】按 GrantKey 读当前进化档位（0=未买）。</summary>
-    public static int GetMilestoneTier(string grantKey)
+    /// <summary>是否已领猎手长弓（游侠开局据此替换初始主手，同钢骨盾/暮火之杖口径）。</summary>
+    public static bool HasBowMilestoneOwned()
     {
-        var d = SaveSystem.Instance?.Data;
-        if (d == null) return 0;
-        int tier = grantKey == ShieldGrantKey ? d.shieldUpgradeTier
-                 : grantKey == BowGrantKey ? d.bowUpgradeTier
-                 : grantKey == SpecialWeapons.GrantKey ? d.staffUpgradeTier : 0;
+        return GetMilestoneTier(BowGrantKey) > 0 || IsWeaponMilestoneClaimed(BowGrantKey);
+    }
+
+    /// <summary>【2026-11-29 三把武器统一档位】按 GrantKey 读当前进化档位（0=未买）。</summary>
+    public static int GetMilestoneTier(string grantKey) => GetMilestoneTier(grantKey, SaveSystem.Instance?.Data);
+
+    /// <summary>同上的显式存档重载：读档自愈（SaveData.SyncRuntimeFromLists → MilestoneEquipPrune）时
+    /// SaveSystem.Instance 还没指向新档，只能按传入 data 判定；口径与原方法完全一致，真源只有这一处。</summary>
+    public static int GetMilestoneTier(string grantKey, SaveData data)
+    {
+        if (data == null) return 0;
+        int tier = grantKey == ShieldGrantKey ? data.shieldUpgradeTier
+                 : grantKey == BowGrantKey ? data.bowUpgradeTier
+                 : grantKey == SpecialWeapons.GrantKey ? data.staffUpgradeTier : 0;
         return Mathf.Clamp(tier, 0, SpecialWeapons.StaffTierMax);
     }
 
@@ -323,6 +357,24 @@ public static class AdventureLogMileage
     }
 
     /// <summary>
+    /// 【2026-12-01 方案 B 配套】生成出战用的猎手长弓（游侠开局重发用，与钢骨盾同纬度）：
+    /// 弓此前只有"购买时穿上 + 局末进池"一条路，没有开局重发出口，故进战注入不能跳过它；
+    /// 补上本出口后，三把里程武器统一为"开局按档位重发、局外池旧记录不作数"。
+    /// 与领取共用 CreateMilestoneInstance 同一生成出口，属性不分叉。未领取返回 null（不兜底）。
+    /// </summary>
+    public static EquipInstance CreateBowBattleInstance(int heroLevel)
+    {
+        if (!HasBowMilestoneOwned()) return null;
+        for (int i = 0; i < WeaponMilestones.Length; i++)
+        {
+            if (WeaponMilestones[i].GrantKey != BowGrantKey) continue;
+            return CreateMilestoneInstance(WeaponMilestones[i], heroLevel);
+        }
+        Debug.LogError($"[Mileage] BowGrantKey（{BowGrantKey}）在 WeaponMilestones 里找不到（表被改？）");
+        return null;
+    }
+
+    /// <summary>
     /// 盾/弓进化购买唯一出口（2026-11-29 主人拍板：与暮火之杖同款逐档进化）。
     /// 顺序同杖：先生成+穿上 → 成功才扣里程钱包 → 最后写档位存档；失败不入账可重试。
     /// 职业门禁 / 满阶 / 余额与面板置灰共用 CanUpgradeMilestone；成功 toast 也在本出口统一出。
@@ -354,6 +406,10 @@ public static class AdventureLogMileage
         SetMilestoneTier(m.GrantKey, next);
         data.logMileageGrantedKeys ??= new HashSet<string>();
         data.logMileageGrantedKeys.Add(m.GrantKey);
+        // 【2026-12-01 主人拍板方案 A】升阶发货同步回写局外仓库：同职业同模板旧档覆盖成新档，
+        // 否则下一局 ApplyForBattle 的持久装备注入会把旧档件穿上、把刚发的传奇件顶掉（战斗里还是绿框）。
+        PersistentEquipConverter.ReplacePoolSameTemplate(inst, (int)PlayerJobDefs.GetSelected(),
+            PersistentEquipConverter.RollQualityScore(inst.rarity, 0));
         SaveSystem.Instance.Save();
         RedDot.RefreshCommon();
         newTier = next;

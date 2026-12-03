@@ -191,7 +191,7 @@ public partial class Monster
         // 不用循环映射章的曲线 —— 映射章会 1→8 循环，直接套会出现「第 40 层比第 36 层弱」的跳水。
         bool endlessRift = BattleManager.Instance != null && BattleManager.Instance.IsEndlessRift;
         float statScale = endlessRift
-            ? GameConfig.EndlessDifficultyMul(BattleManager.Instance.EndlessRiftStage)
+            ? GameConfig.EndlessFinalMul(BattleManager.Instance.EndlessRiftStage)
             : GameConfig.GetStatScale(chapter, GrandIndexForStatScale(), stageIdx0);
         // 【2026-11-26 主人拍板「第一章难度还原、只稍微提高精英和 Boss，第二章再整体提高」】
         // 第一章主线正式关的「普通怪」走回 11-24 章内曲线（含旧关5墙 1.10），血/攻同时还原到
@@ -283,7 +283,7 @@ public partial class Monster
         float ttkMul;
         if (endlessRift)
         {
-            ttkMul = GameConfig.EndlessDifficultyMul(BattleManager.Instance.EndlessRiftStage);
+            ttkMul = GameConfig.EndlessFinalMul(BattleManager.Instance.EndlessRiftStage);
             // 【2026-10-19 主人拍板】大 BOSS（10 的倍数层）在小 BOSS 基础上再叠一档血量系数
             if (bossUnit && GameConfig.IsEndlessBigBossStage(BattleManager.Instance.EndlessRiftStage))
                 ttkMul *= GameConfig.ENDLESS_BIGBOSS_HP_MUL;
@@ -296,7 +296,7 @@ public partial class Monster
         float hpScale = (bossUnit || eliteWave) ? (guildScale * diffScale * ttkMul) : (mobScale);
         // 【2026-10-22 主人拍板「无限裂隙先排除了 分成两条线」】血量分两条线：
         // 主线吃全局砍半（MONSTER_HP_GLOBAL_MUL=0.5）；无尽裂隙不吃全局砍半，
-        // 强度只随层数走（EndlessDifficultyMul）。
+        // 强度只随层数走（EndlessFinalMul）。
         // 【2026-11-23 主人拍板「引导和正式关卡数值一致」，覆盖 10-23「引导的不要动」】
         // 引导普通小怪走正式关同一套乘区，只是不吃这记全局砍半 ⇒ 最终血 = 正式关同型怪 ×2，
         // 这就是 11-23「引导怪血量×2、打起来更费劲」的实现点，不要再在别处另加血量倍率。

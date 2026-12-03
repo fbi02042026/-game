@@ -99,6 +99,11 @@ public static partial class GameConfig
         public const int SlotOffer = 965;
         public const int BattleLegacyChoose = 960;
         public const int BattleMilestone = 970;
+        /// <summary>
+        /// 【2026-12-02 · B2e】羁绊说明弹窗（BondInfoPopupUI）：从战斗 HUD(950) 的羁绊槽点开，
+        /// 须盖住 HUD 与抽奖面板(965)，低于撤离确认(980) / 结算(990)。
+        /// </summary>
+        public const int BondInfoPopup = 975;
         public const int BattleEvacuate = 980;
         /// <summary>
         /// 【2026-10-24 主人拍板】战斗结果界面（预制体 Resources/Prefabs/Battle/战斗结果，BattleResultScreen 驱动）：

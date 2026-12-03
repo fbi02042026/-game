@@ -154,7 +154,8 @@ public partial class MercDrawPoolUI : MonoBehaviour
         // 模板根图就是卡框（Sliced）；首版误用三选一高卡插画底（frame_common 等，219×789），
         // 压到 200×300 上半身像下面会空一行——主人 22:56 截图指出，已换同款框。
         // 【2026-10-17 主人拍板】已上阵（已在雇佣队列）的已获得卡灰显；未入队的正常亮
-        bool inQueue = owned && _picked.Contains(hireId);
+        int queueNo = owned ? SquadPresetSystem.QueueIndexOf(SaveSystem.Instance?.Data, hireId) : -1;
+        bool inQueue = queueNo >= 0;
 
         var cardImg = card.GetComponent<Image>();
         if (cardImg != null)
@@ -223,7 +224,7 @@ public partial class MercDrawPoolUI : MonoBehaviour
                 + "（namebg 图加载为空）");
         }
 
-        // 2026-10-16 主人拍板：已获得里在队的佣兵，卡片正中「已入队」标，避开右上角升阶提示（原「已上架」，2026-10-17 改名）；2026-11-08 去底色只写字、淡黄字样式照三选一界面；文案与字号按 2026-11-08 主人当场指令改回「已入队」并调大
+        // 【2026-12-02 B4】已获得里在队的佣兵，卡片正中改显示「队列N」（替换原「已入队」标），避开右上角升阶提示；复用卡每轮重写文字
         // 【2026-11-09】列表卡走 _ownedCardPool 复用（RecycleCards 只隐藏不销毁），旧标会随卡留下来；
         // MakeText 每次都 new 一个同名节点，未入队时不隐藏就残留、反复刷新还会叠字。
         // 改法：每轮先把所有同名标隐藏，只复用其中一个（没有才建），显隐只认 inQueue 这一个出口。
@@ -237,7 +238,8 @@ public partial class MercDrawPoolUI : MonoBehaviour
         }
         if (inQueue)
         {
-            if (tag == null) tag = MakeText(card.transform, "OnShelfTag", "已入队", 32);
+            if (tag == null) tag = MakeText(card.transform, "OnShelfTag", "队列" + (queueNo + 1), 32);
+            tag.text = "队列" + (queueNo + 1);   // 卡走复用池：每次按当前佣兵所在配置槽重写
             var trt = tag.rectTransform;
             trt.anchorMin = new Vector2(0.5f, 0.5f);
             trt.anchorMax = new Vector2(0.5f, 0.5f);

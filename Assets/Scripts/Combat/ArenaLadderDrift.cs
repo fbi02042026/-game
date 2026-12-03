@@ -17,8 +17,9 @@ using UnityEngine;
 /// 3) 玩家：每天按 <see cref="PlayerDefenseChancePercent"/> 概率被 1~<see cref="PlayerDefenseMaxPerDay"/> 个上方机器人挑战，
 ///    每次防守按 <see cref="DefenseSuccessPercent"/>% 概率守住（不扣分，记录章「守」），守不住按既有败局口径
 ///    <see cref="ArenaRules.LosePointsDelta"/> 扣分（0 分下限，记录章「破」）；两种结果都写对战记录（2026-11-11 主人拍板「有输有赢，要有随机感」）；
-/// 4) 机器人：每天 +基础涨幅 + 「积分/250」的段位加成 + ±<see cref="BotDailyJitter"/> 的确定性波动；
-///    波动 = FNV(bot.seed, 当天序号)，同一机器人同一时间段结果固定；净涨幅钳到 ≥0 → 积分只会更高；
+/// 4) 机器人（2026-12-03 拍板改小步）：每天涨幅 = 0 ~ <see cref="BotDailyGrowthMaxSteps"/> 档 ×
+///    <see cref="PointsQuantize"/>（现行 0/10/20，最多 +20/天），FNV(bot.seed, 当天序号) 确定性选档 →
+///    同一机器人同一时间段结果固定；无段位加成、任何分段幅度恒定，积分只会更高；
 /// 5) 结算后按积分降序落位（与 ArenaRules.InitLadder 同口径：同分也算在玩家上方）。
 ///
 /// 并发约束：本文件不改 ArenaRules.cs / ArenaEnemySpawner.cs，只读它们的公开常量与只读查询；
@@ -51,14 +52,12 @@ public static class ArenaLadderDrift
     /// <summary>所有竞技场积分（玩家/机器人/记录）统一量化步长，纯 10 倍数。</summary>
     public const int PointsQuantize = 10;
 
-    /// <summary>机器人每日基础涨幅（10 起步，保持 10 的倍数；另有「积分/500」段位加成）。</summary>
-    public const int BotDailyGrowthBase = 10;
-
-    /// <summary>机器人每多少积分每天多涨 10 分：500 → 500 分 +10/天、1000 分 +20/天，榜整体水涨船高。</summary>
-    public const int BotDailyGrowthPerPoints = 500;
-
-    /// <summary>机器人每日确定性波动幅度（±10 或 ±20；纯 10 倍数）。净涨幅钳 ≥0 → 积分只会更高。</summary>
-    public const int BotDailyJitter = 10;
+    /// <summary>【2026-12-03 主人拍板「变化不要太大」】机器人每日涨幅 =
+    /// 0 ~ <see cref="BotDailyGrowthMaxSteps"/> 档 × <see cref="PointsQuantize"/>（现行 2 → 0/10/20，最多 +20/天），
+    /// 由确定性哈希选档：随机但幅度恒定，任何分段都不会越到后期涨得越猛。
+    /// 取代旧「基础10 + 积分/500 段位加成 + ±10 波动」口径（旧口径 5000 分每天 +100，是『变化太大』的根源）。
+    /// 净涨幅恒 ≥0 → 积分只会更高。</summary>
+    public const int BotDailyGrowthMaxSteps = 2;
 
     /// <summary>玩家被挑战时的稳定盐（FNV 种子，换个值 → 每天的挨打节奏整体换一套，一般不用改）。</summary>
     const int PlayerSalt = 0x4152454E;   // "AREN"
@@ -199,20 +198,17 @@ public static class ArenaLadderDrift
 
     // ───────────────────────── 机器人：随时间只涨 ─────────────────────────
 
-    /// <summary>机器人在某一天的成长：基础涨幅（10 起步 + 段位×10 加成） + 确定性波动（-10/0/+10），
-    /// 净涨幅钳到 ≥0（积分只会更高），最终积分量化到 10 倍数（2026-11-11 主人拍板：榜上不准出现 1 点 2 点）。</summary>
+    /// <summary>机器人在某一天的成长（2026-12-03 主人拍板）：0~<see cref="BotDailyGrowthMaxSteps"/> 档 ×
+    /// <see cref="PointsQuantize"/> 的确定性随机涨幅（现行 0/10/20），无段位加成 → 任何分数段每天最多 +20；
+    /// 同机器人同一天结果固定（关掉重开不重摇），积分恒为 10 倍数且只会更高。</summary>
     static void GrowBotsOneDay(SaveData data, long dayIndex)
     {
         for (int i = 0; i < data.arenaBots.Count; i++)
         {
             var b = data.arenaBots[i];
             if (b == null) continue;
-            // baseGrow 必然 10 的倍数：BotDailyGrowthBase=10 + (points / 500) * 10
-            int baseGrow = BotDailyGrowthBase + Mathf.Max(0, b.points) / BotDailyGrowthPerPoints * PointsQuantize;
-            // 波动：三档 -10 / 0 / +10（hash % 3 → 0/1/2，减 1 后乘 10）
-            int jitter = (StableHash(SeedOf(b, i), dayIndex) % 3 - 1) * PointsQuantize;
-            int netGrow = Mathf.Max(0, baseGrow + jitter);   // 净涨幅 ≥0：积分只会更高
-            b.points = QuantizeDown(b.points + netGrow);
+            int steps = StableHash(SeedOf(b, i), dayIndex) % (BotDailyGrowthMaxSteps + 1);
+            b.points = QuantizeDown(b.points + steps * PointsQuantize);
         }
     }
 

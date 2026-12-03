@@ -41,11 +41,24 @@ public partial class BattleEntryDraftPanel
         else
         {
             _draftRt = _draftRoot as RectTransform;
-            // 顺序与预制体里主人摆的一致：普通 / 佣兵 / 装备 / 技能
-            AddSlot("BtnNormal", null);
-            AddSlot("BtnMerc", DraftCategory.Merc);
-            AddSlot("BtnEquip", DraftCategory.Equip);
-            AddSlot("BtnSkill", DraftCategory.Skill);
+            // 【2026-12-02 · B3】四个抽奖按钮收敛为单个「本场事件」按钮。
+            // 复用 BtnNormal 占位节点（不改预制体、不造美术）；旧四按钮代码原样留在 else 分支，
+            // 把 BattleEventSystem.Enabled 改 false 即整体回退到旧抽奖。
+            if (BattleEventSystem.Enabled)
+            {
+                AddSlot("BtnNormal", null);
+                HideLegacySlot("BtnMerc");
+                HideLegacySlot("BtnEquip");
+                HideLegacySlot("BtnSkill");
+            }
+            else
+            {
+                // 顺序与预制体里主人摆的一致：普通 / 佣兵 / 装备 / 技能
+                AddSlot("BtnNormal", null);
+                AddSlot("BtnMerc", DraftCategory.Merc);
+                AddSlot("BtnEquip", DraftCategory.Equip);
+                AddSlot("BtnSkill", DraftCategory.Skill);
+            }
 
             // 【2026-10-13 #9】连抽提示（见 BuildComboText 注释）
             BuildComboText();
@@ -97,6 +110,13 @@ public partial class BattleEntryDraftPanel
         // 【2026-11-11 主人拍板 A】世界层 +0.85 抬升已删净，unitRoot 恒在 GROUND_Y。
         ApplyPanelState(defaultOpen ? 1f : 0f);
         ApplyMapState(1f);
+    }
+
+    /// <summary>B3：旧抽奖按钮不物理删，按开关隐藏；回退时由 AddSlot 重新接管。</summary>
+    void HideLegacySlot(string nodeName)
+    {
+        var t = FindDeep(_draftRoot, nodeName);
+        if (t != null) t.gameObject.SetActive(false);
     }
 
     /// <summary>

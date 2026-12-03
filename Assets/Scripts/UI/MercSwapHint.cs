@@ -31,9 +31,9 @@ public static class MercSwapHint
     /// <summary>③ 气泡停留时长（秒）。</summary>
     const float QueueHoldSeconds = 5f;
     /// <summary>② 文案（2026-11-16 主人拍板缩短，配合 250 宽气泡）。</summary>
-    const string CardText = "点这张卡\n替换上场";
+    const string CardText = "点这张卡\n上阵";
     /// <summary>④ 佣兵详情弹窗里指「替换」钮的文案。</summary>
-    public const string ReplaceText = "点这里替换上阵";
+    public const string ReplaceText = "点这里上阵";
     /// <summary>④ 气泡停留时长。</summary>
     const float ReplaceHoldSeconds = 6f;
     /// <summary>

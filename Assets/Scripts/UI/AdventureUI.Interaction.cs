@@ -703,6 +703,19 @@ public partial class AdventureUI
             return;
         }
 
+        // 【2026-12-02 主人拍板】新章节列表：主线点「开始冒险」进格子地图；
+        // 战斗往返复用既有 GridMapBattleSession（B5 单一桥接，不另造第二套）。
+        // 无限裂隙 / 活动副本走下面的 TryEnterBattle；引导局依赖战斗场景，不进格子地图。
+        bool gridTutorialRun = !StoryProgress.TutorialDone
+            && !StoryProgress.TutorialBattleCleared
+            && StoryProgress.TutorialIntroDone;
+        if (IsMainMode(_selectedMode) && !gridTutorialRun)
+        {
+            if (GridMapBattleSession.CurrentRun != null) GridMapUI.Instance?.Hide();
+            GridMapBattleSession.EnterChapter(_selectedChapter, unchecked(Environment.TickCount));
+            return;
+        }
+
         // 无限裂隙不播剧情（2026-10-18 主人拍板）：大厅开场剧情只挂在主线冒险入口
         // 活动副本同样不播（2026-10-23 活动一拆二：金币/徽记都是单场战斗，不该被剧情拦一道）
         if (StoryProgress.TutorialDone && !StoryProgress.Chapter1IntroDone

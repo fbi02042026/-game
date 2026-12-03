@@ -25,6 +25,7 @@ public partial class AdventureUI
         RefreshModeHighlight();
         RefreshDiffHighlight();
         RefreshChapterChrome();
+        RefreshNewStage();   // 【2026-12-02】新章节条：解锁灰态 + 选中高亮
         RefreshDetailPanel();
         RefreshContentLock();
         RefreshChestNodes();   // 章内 10 小关宝箱节点（2026-10-22 新增，见 AdventureUI.ChestNodes.cs）
@@ -607,7 +608,7 @@ public partial class AdventureUI
                 var bossDiamond = EnsureRiftBossDiamondBadge(riftChest);
                 if (bossDiamond != null)
                 {
-                    bool wantDiamond = (start + i) % GameConfig.ENDLESS_SAVE_INTERVAL == 0;
+                    bool wantDiamond = (start + i) % GameConfig.ENDLESS_DIFF_SECTION_INTERVAL == 0;
                     if (bossDiamond.gameObject.activeSelf != wantDiamond)
                         bossDiamond.gameObject.SetActive(wantDiamond);
                 }
@@ -624,7 +625,7 @@ public partial class AdventureUI
             // 层数无上限（三位数层号比烤死的「1-1」宽，牌面 125px 装不下会折行）→ 溢出展开防折行。
             // 只改文字展示属性，不动排版（铁律 20 例外口径：文案/字体类）。
             plate.horizontalOverflow = HorizontalWrapMode.Overflow;
-            plate.color = (start + i) % GameConfig.ENDLESS_SAVE_INTERVAL == 0
+            plate.color = (start + i) % GameConfig.ENDLESS_DIFF_SECTION_INTERVAL == 0
                 ? RiftSaveStageColor
                 : _riftPlateBaseColor.Value;
         }

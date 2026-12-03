@@ -132,6 +132,14 @@ public partial class WavePlanner
         StageType spawnType = elite ? StageType.Elite : StageType.Normal;
 
         bool formalMain = bm != null && bm.IsFormalMainRun;
+
+        // 【2026-12-02 · B5】主线遭遇战 1–2 波早退分支（方案 §2.4）：
+        // 只有「普通正式关 + 判据命中」才走新结构；精英关 / 强盗调味关 / 狗营救分镜关由
+        // EncounterWavePlan.ShouldUse 排除，其余模式（裂隙/竞技场/副本/羁绊本/引导）formalMain=false 天然不进。
+        // 判据不命中 → 下方旧铺波链路一字不改照常执行；把 EncounterWavePlan.Enabled 改 false 即整体回退。
+        if (formalMain && BuildEncounterWaves(stageIdx, elite, startX, usable))
+            return;
+
         // 【2026-10-22 主人拍板】正式关（主线 Normal 模式）波数口径：
         // v4.0「定死 9 波」已作废（v4.2）——改按「3 回合 × 每回合按章取数」累加
         // （2026-10-25 主人拍板：全章定表 ch1=1/2/3=6 波、ch2=2/3/4=9 波、ch3 起=2/3/4=9 波（与 ch2 同表）；
@@ -184,7 +192,8 @@ public partial class WavePlanner
             waveCount = formalMain
                 ? formalTotalWaves
                 : StageModeTable.RollWaveCount(mode, ComputeWaveBonus(mode), hardMax);
-            if (!formalMain) waveCount = Mathf.Min(waveCount, GameConfig.StageWaveCap(CurrentChapter));
+            int cap = bm != null && bm.IsEndlessRift ? GameConfig.ENDLESS_WAVE_CAP : GameConfig.StageWaveCap(CurrentChapter);
+            if (!formalMain) waveCount = Mathf.Min(waveCount, cap);
 
             // 逐波摇原型（受 maxRun 软约束），同一个模式也摇不出一模一样的序列
             archIds = new List<string>(waveCount);
@@ -222,7 +231,8 @@ public partial class WavePlanner
             // v4.0 原注释：不走 DistributeMonstersToWaves：它有「每波下限 2」的钳制，会把 10-15 抬到 ≥18 = 私自改总量。
             if (formalMain)
                 waveCount = formalTotalWaves;
-            if (!formalMain) waveCount = Mathf.Min(waveCount, GameConfig.StageWaveCap(CurrentChapter));
+            int cap = bm != null && bm.IsEndlessRift ? GameConfig.ENDLESS_WAVE_CAP : GameConfig.StageWaveCap(CurrentChapter);
+            if (!formalMain) waveCount = Mathf.Min(waveCount, cap);
             // 【2026-10-22 主人拍板 v4.1】DistributeMonstersKeepTotal（v4.0 均摊口径）对正式关停用、函数保留不删：
             // 正式关每波怪数改为「每波独立摇 10-15」，见下方统一覆盖段。
             if (formalMain)
@@ -880,7 +890,7 @@ public partial class WavePlanner
         int minionWaves = GameConfig.GetSuggestedWaveCount(minions, 0);
         minionWaves = Mathf.Clamp(minionWaves, 3, 7);
         // 【2026-11-12 主人拍板 / 路线B】Boss 波占 1 波，小怪波 = cap - 1；cap=2/3/4 → minionWaves=2/2/3（+末位 Boss 波）。
-        minionWaves = Mathf.Min(minionWaves, Mathf.Max(1, GameConfig.StageWaveCap(CurrentChapter) - 1));
+        minionWaves = Mathf.Min(minionWaves, (bm != null && bm.IsEndlessRift ? GameConfig.ENDLESS_WAVE_CAP - 1 : Mathf.Max(1, GameConfig.StageWaveCap(CurrentChapter) - 1)));
         int[] perWave;
         // 【路线 B】正式关 Boss 关小怪波数 = Max(2, StageWaveCap-1)：cap=2/3/4 → 2/2/3，+ 末位 1 Boss 波。
         // 历史「3 回合按章定表 ch1=6…ch3+=9 波、削减后 7 波」口径作废（定表/削减保留不删，下线≠删除）。

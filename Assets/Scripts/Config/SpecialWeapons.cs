@@ -348,6 +348,10 @@ public static class SpecialWeapons
         data.staffUpgradeTier = next;
         data.logMileageGrantedKeys ??= new HashSet<string>();
         data.logMileageGrantedKeys.Add(GrantKey);   // 兼容旧判定（开局重发等）
+        // 【2026-12-01 主人拍板方案 A】升阶发货同步回写局外仓库：同职业同模板旧档覆盖成新档，
+        // 否则下一局 ApplyForBattle 的持久装备注入会把旧档件穿上、把刚发的传奇件顶掉（战斗里还是绿框）。
+        PersistentEquipConverter.ReplacePoolSameTemplate(inst, (int)PlayerJobDefs.GetSelected(),
+            PersistentEquipConverter.RollQualityScore(inst.rarity, 0));
         SaveSystem.Instance.Save();
         RedDot.RefreshCommon();
         newTier = next;

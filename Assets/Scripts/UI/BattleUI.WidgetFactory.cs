@@ -154,6 +154,8 @@ public partial class BattleUI : MonoBehaviour
         if (t == null) return true;
         string n = t.name;
         if (string.IsNullOrEmpty(n)) return false;
+        // 【2026-12-02】BondSkillBar = 羁绊技两个槽（BondSkillBarUI 运行时建的），也不是技槽
+        if (n == "BondSkillBar") return true;
         return n == "\u81EA\u52A8"                                   // 自动
             || n.IndexOf("\u81EA\u52A8", System.StringComparison.Ordinal) >= 0;
     }

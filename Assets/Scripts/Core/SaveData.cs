@@ -436,7 +436,7 @@ public class SaveData
     /// <summary>钻石刷新日键（本地日历日，0 点清零）</summary>
     public string mercDiamondRefreshDayKey = "";
     // === 佣兵抽奖池第 5 格付费解锁（2026-10-23 主人拍板：第 4 格仍通关第 2 章开、第 5 格改 100 钻开）===
-    /// <summary>第 5 格是否已花 100 钻解锁（老档已通关第 3 章的视为已解锁，见 DrawPoolSlots）</summary>
+    /// <summary>【2026-12-02 B4】第 3 套配置槽是否已花 100 钻解锁（旧第 5 格付费位复用；老档已付费的直接继承）</summary>
     public bool drawPoolPaidUnlock = false;
 
     // === 玩家基础属性 ===
@@ -756,6 +756,10 @@ public class SaveData
     [NonSerialized] public HashSet<string> unlockedMercIds = new HashSet<string>();
     /// <summary>【2026-10-20 主人拍板】雇佣队列改为保序 List：玩家上架顺序即存储顺序，不再按稀有度重排。</summary>
     [NonSerialized] public List<string> mercDrawPool = new List<string>();
+    /// <summary>【2026-12-02 B4】配置槽2/3的落盘载体；运行时镜像 = squadQueue2 / squadQueue3，队列1 仍用 mercDrawPoolEntries。</summary>
+    public SquadPresetEntries squadPresetEntries = new SquadPresetEntries();
+    [NonSerialized] public List<string> squadQueue2 = new List<string>();
+    [NonSerialized] public List<string> squadQueue3 = new List<string>();
     /// <summary>【2026-10-26 主人拍板「信任交流」】信任运行时字典（mercTrustEntries 的内存态，旧档无记录 = 全员 0）。</summary>
     [NonSerialized] public Dictionary<string, int> mercTrust = new Dictionary<string, int>();
 
@@ -1280,6 +1284,14 @@ public class SaveData
         viewedMercIds = ToIdSet(viewedMercEntries);
         unlockedMercIds = ToIdSet(unlockedMercEntries);
         mercDrawPool = ToIdList(mercDrawPoolEntries);
+        squadQueue2 = ToIdList(squadPresetEntries?.queue2);
+        squadQueue3 = ToIdList(squadPresetEntries?.queue3);
+        // 【2026-12-02 B4】老档 5 格 → 每套 3 格：保留前 3 个，其余回仓库（佣兵本体不删）
+        if (mercDrawPool.Count > DrawPoolDefaultSlots)
+        {
+            mercDrawPool.RemoveRange(DrawPoolDefaultSlots, mercDrawPool.Count - DrawPoolDefaultSlots);
+            mercDrawPoolEntries = FromIdList(mercDrawPool);
+        }
         claimedCodexRewardIds = ToIdSet(claimedCodexRewardEntries);
         defeatedMonsterIds = ToIdSet(defeatedMonsterEntries);
         unlockedWorldIds = ToIdSet(unlockedWorldEntries);
@@ -1307,6 +1319,10 @@ public class SaveData
             shieldUpgradeTier = 3;
         if (bowUpgradeTier <= 0 && logMileageGrantedKeys.Contains(AdventureLogMileage.BowGrantKey))
             bowUpgradeTier = 3;
+
+        // 【2026-12-01 主人拍板选项 1】读档自愈：档位迁移完成后再清局外仓库里「比当前档位还低」的里程武器旧件。
+        // 只比对 rarity、不生成实例、幂等；角色页（CharacterEquipBar 优先读池）与战斗随即回落到按档位生成的实例。
+        MilestoneEquipPrune.Apply(this);
 
         logFragments = new Dictionary<string, int>();
         for (int i = 0; i < logFragmentEntries.Count; i++)
@@ -2087,36 +2103,28 @@ public class SaveData
         return true;
     }
 
-    /// <summary>
-    /// 抽奖池当前开放格数。【2026-11-27 定稿】第 4 格 = 通关全局第 16 关（第 2 章节下标 5）免费开；
-    /// 第 5 格 = 只花 <see cref="DrawPoolPaidUnlockCost"/> 钻石开，不再要求通关章节（老档通章白送口径作废）。
-    /// </summary>
+    /// <summary>【2026-12-02 B4】每套配置槽固定 3 格（= 上阵人数）。旧第 4/5 格解锁分支留注释备查。</summary>
     public int DrawPoolSlots
     {
         get
         {
-            int s = DrawPoolDefaultSlots;
-            // 【2026-11-27 定稿】第 4 格后移到第 16 关（账号级深度档，与换职业同批）。
-            if (HasStageCleared(2, 5)) s++;       // 第 4 格：全局第 16 关
-            if (drawPoolPaidUnlock) s++;          // 第 5 格：只认付费标记
-            // 本文件是纯数据层，不依赖 UnityEngine，故用 System.Math.Min 而非 Mathf.Min
-            s = System.Math.Min(s, DrawPoolMaxSlots);
-            return s;
+            // 旧路径（2026-11-27 口径）保留备查，确认新版稳定后再清：
+            // int s = DrawPoolDefaultSlots;
+            // if (HasStageCleared(2, 5)) s++;
+            // if (drawPoolPaidUnlock) s++;
+            // s = System.Math.Min(s, DrawPoolMaxSlots);
+            return DrawPoolDefaultSlots;
         }
     }
 
     /// <summary>第 5 格（最后一格）钻石解锁价格（2026-10-23 主人拍板）。</summary>
     public const int DrawPoolPaidUnlockCost = 100;
 
-    /// <summary>
-    /// 第 5 格是否还可花钻解锁：只需第 4 格已开（通关第 16 关，保证花钻开的是最后一格、不乱序）且未付费解锁。
-    /// 【2026-11-27】不再附加「老档未通第 3 章」条件——通章白送已作废。
-    /// </summary>
+    /// <summary>【2026-12-02 B4】第 3 套配置槽是否可花钻解锁：先通关第 1 章，且未解锁过（旧第 5 格付费位复用）。</summary>
     public bool CanPaidUnlockDrawPoolSlot
-        => DrawPoolSlots == DrawPoolMaxSlots - 1 && !drawPoolPaidUnlock
-           && HasStageCleared(2, 5);
+        => !drawPoolPaidUnlock && HasTrulyClearedChapter(1);
 
-    /// <summary>置位第 5 格付费解锁（扣钻由 UI 层负责，这里只管存档位）。幂等，返回是否发生了变化。</summary>
+    /// <summary>【2026-12-02 B4】置位第 3 套配置槽解锁（扣钻由 UI 层负责，这里只管存档位）。幂等，返回是否发生了变化。</summary>
     public bool MarkDrawPoolPaidUnlock()
     {
         if (drawPoolPaidUnlock) return false;
@@ -2670,6 +2678,8 @@ public class SaveData
         viewedMercIds ??= new HashSet<string>();
         unlockedMercIds ??= new HashSet<string>();
         mercDrawPool ??= new List<string>();
+        squadQueue2 ??= new List<string>();
+        squadQueue3 ??= new List<string>();
         clearedChapterIds ??= new HashSet<int>();
         seenAffixMonsterIds ??= new HashSet<string>();
         seenAffixKinds ??= new HashSet<string>();
@@ -2742,6 +2752,7 @@ public class SaveData
         viewedMercEntries = FromIdSet(viewedMercIds);
         unlockedMercEntries = FromIdSet(unlockedMercIds);
         mercDrawPoolEntries = FromIdList(mercDrawPool);
+        SyncSquadPresetEntries();
         clearedChapterEntries = FromIntIdSet(clearedChapterIds);            // ① 已解锁镜像
         trulyClearedChapterEntries = FromIntIdSet(trulyClearedChapterIds);  // ② 真通关镜像（2026-11-05 两套集合）
         clearedSideIslandEntries = FromIntIdSet(clearedSideIslandIds);   // 【2026-10-23 合并方案】岛存档双写
@@ -2860,6 +2871,15 @@ public class SaveData
         foreach (string id in set)
             list.Add(new StringIdEntry { id = id });
         return list;
+    }
+
+    /// <summary>【2026-12-02 B4】三套配置槽运行时 → 落盘镜像（唯一出口，供 SquadPresetSystem 写入后调用）。</summary>
+    public void SyncSquadPresetEntries()
+    {
+        mercDrawPoolEntries = FromIdList(mercDrawPool);
+        squadPresetEntries ??= new SquadPresetEntries();
+        squadPresetEntries.queue2 = FromIdList(squadQueue2);
+        squadPresetEntries.queue3 = FromIdList(squadQueue3);
     }
 
     /// <summary>带序版 FromIdSet：雇佣队列专用（2026-10-20 主人拍板），直接按列表顺序落盘，玩家上架顺序不丢。</summary>

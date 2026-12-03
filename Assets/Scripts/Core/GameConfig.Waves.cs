@@ -546,6 +546,23 @@ public static partial class GameConfig
 
     // ============================================================
     // 无限裂隙（2026-10-17 主人拍板）——难度与奖励数值唯一真源
+
+    /// <summary>
+    /// 【2026-12-01 T8】裂隙每层波数上限（1~2 波；Boss 层 = 1 小怪波 + 1 Boss 波）。
+    /// 裂隙专属唯一真源；主线 / 资源本 / 羁绊本 / 竞技场仍走 <see cref="StageWaveCap"/>，零变化。
+    /// </summary>
+    public const int ENDLESS_WAVE_CAP = 2;
+
+    /// <summary>
+    /// 【2026-12-01 T6】账号成长系数（纯函数，账号成长挂点）。
+    /// 当前恒 1：Monster.Init 已乘 AdaptiveDifficulty.GetScale()（内部含 BASE_MUL=1.10），
+    /// 若这里再返回 1.10 会重复乘一次静态基准；后续可换成账号等级档位表。
+    /// </summary>
+    public static float EndlessAccountMul() => 1f;
+
+    /// <summary>【2026-12-01 T6】裂隙难度唯一组合出口 = 层号基准 × 账号成长；消费点只调本出口。</summary>
+    public static float EndlessFinalMul(int riftStage) => EndlessDifficultyMul(riftStage) * EndlessAccountMul();
+
     // ============================================================
 
     /// <summary>
@@ -564,8 +581,8 @@ public static partial class GameConfig
     public static float EndlessDifficultyMul(int riftStage)
     {
         int stage = Mathf.Max(1, riftStage);
-        int section = (stage - 1) / ENDLESS_SAVE_INTERVAL;   // 节序（0 基，每 10 层一节）
-        int phase = (stage - 1) % ENDLESS_SAVE_INTERVAL;     // 节内相位 0..9（9 = 第 10 层小高潮）
+        int section = (stage - 1) / ENDLESS_DIFF_SECTION_INTERVAL;   // 节序（0 基，每 10 层一节）
+        int phase = (stage - 1) % ENDLESS_DIFF_SECTION_INTERVAL;     // 节内相位 0..9（9 = 第 10 层小高潮）
         float mul = EndlessSectionBase(section) * (1f + ENDLESS_DIFF_INTRA_STEP * phase);
         // 每逢第 6 关（相位 5）降一档，作为爬升途中的过渡
         if (phase == ENDLESS_DIFF_DIP_PHASE) mul *= ENDLESS_DIFF_DIP_MUL;
@@ -614,10 +631,10 @@ public static partial class GameConfig
 
     /// <summary>
     /// 【2026-11-14 主人拍板「整体再调高一档」】裂隙强度总倍率。
-    /// 层类型改固定排布 + 10 层一节后，这里统一抬 20% 作为整体档位。要调软/调硬只改这一个常量。
-    /// 锚点（乘后）：1 层 1.20、10 层 2.06、11 层 1.43、20 层 2.46；攻击侧按 45% 联动。
+    /// 层类型改固定排布 + 10 层一节后，这里统一抬 50%（2026-12-01 由 20% 抬高，第 1 层 ×1.20 → ×1.50）作为整体档位。要调软/调硬只改这一个常量。
+    /// 锚点（乘后）：1 层 1.50、10 层 2.58、11 层 1.79、20 层 3.07；攻击侧按 45% 联动。
     /// </summary>
-    public const float ENDLESS_DIFFICULTY_GLOBAL_MUL = 1.20f;
+    public const float ENDLESS_DIFFICULTY_GLOBAL_MUL = 1.5f;
 
     // ⚠【2026-10-29 已删除】旧线性常量 ENDLESS_DIFFICULTY_STEP_PER_STAGE(0.07) 与
     //   缓冲关折扣 ENDLESS_BUFFER_DISCOUNT(0.9) + IsEndlessBufferStage() —— 职责被锯齿曲线取代
@@ -643,7 +660,7 @@ public static partial class GameConfig
     /// 主线 / 副本不吃这条线（Monster.Init 里非裂隙分支 atkScale == scale，行为零变化）。
     /// </summary>
     public static float EndlessAttackMul(int riftStage)
-        => 1f + (EndlessDifficultyMul(riftStage) - 1f) * ENDLESS_ATK_SHARE;
+        => 1f + (EndlessFinalMul(riftStage) - 1f) * ENDLESS_ATK_SHARE;
 
     /// <summary>无限裂隙攻击侧吃难度曲线的比例（0 = 攻击不涨，1 = 跟满血量曲线）</summary>
     public const float ENDLESS_ATK_SHARE = 0.45f;
@@ -652,7 +669,7 @@ public static partial class GameConfig
     /// 一次 15 体力见 StaminaSystem.ENDLESS_RIFT_COST。</summary>
     public const int ENDLESS_DAILY_TRIES = 2;
 
-    /// <summary>层类型模数 / 每 5 层换景间隔。⚠ 难度锯齿周期已改用 ENDLESS_SAVE_INTERVAL(10)，别混</summary>
+    /// <summary>层类型模数 / 每 5 层换景间隔。⚠ 难度锯齿周期已改用 ENDLESS_DIFF_SECTION_INTERVAL(10)，别混</summary>
     public const int ENDLESS_CHECKPOINT_INTERVAL = 5;
 
     /// <summary>
@@ -665,7 +682,14 @@ public static partial class GameConfig
     /// </list>
     /// 主人原话：「每 10 层一个保存点」。
     /// </summary>
-    public const int ENDLESS_SAVE_INTERVAL = 10;
+    public const int ENDLESS_SAVE_INTERVAL = 10;   // 存档已改每层；此常量仅留兼容/视觉（IsEndlessSaveStage / 钻石层视觉等仍引用）
+
+    /// <summary>
+    /// 【2026-12-01 T1 拆分】难度分节 / 钻石层视觉 / 复刷金币 decade 专用间隔（恒 10 层）。
+    /// 从 ENDLESS_SAVE_INTERVAL 拆出：存档粒度已改每层，本常量保持上述三处 10 层口径不变。
+    /// </summary>
+    public const int ENDLESS_DIFF_SECTION_INTERVAL = 10;
+
 
     /// <summary>该层是否存档点（每 10 层，与大 BOSS 同层）</summary>
     public static bool IsEndlessSaveStage(int riftStage)
@@ -689,7 +713,7 @@ public static partial class GameConfig
     /// <summary>
     /// 该层是否 BOSS 层。【2026-11-14 主人拍板「只有 5 是精英、10 是 boss，其他都是普通」】
     /// 由「5 的倍数」收窄为「10 的倍数」；5/15/25 改判精英（见 <see cref="IsEndlessEliteStage"/>）。
-    /// ⚠ ENDLESS_CHECKPOINT_INTERVAL(5) 仍管每 5 层换景与层类型模数；难度锯齿周期用 ENDLESS_SAVE_INTERVAL(10)。
+    /// ⚠ ENDLESS_CHECKPOINT_INTERVAL(5) 仍管每 5 层换景与层类型模数；难度锯齿周期用 ENDLESS_DIFF_SECTION_INTERVAL(10)。
     /// </summary>
     public static bool IsEndlessBossStage(int riftStage)
         => Mathf.Max(1, riftStage) % (ENDLESS_CHECKPOINT_INTERVAL * 2) == 0;
@@ -893,7 +917,7 @@ public static partial class GameConfig
     /// BOSS 层按 11-14「boss层不给金币」口径本身不发通关金币，本系数作用于会发金币的层。
     /// </summary>
     public static float EndlessGoldDecadeMul(int riftStage)
-        => 1f + 0.1f * ((Mathf.Max(1, riftStage) - 1) / ENDLESS_SAVE_INTERVAL);
+        => 1f + 0.1f * ((Mathf.Max(1, riftStage) - 1) / ENDLESS_DIFF_SECTION_INTERVAL);
 
     // —— Boss 掉落卷轴（2026-10-17 主人拍板：Boss 有几率掉卷轴，高级卷轴几率很低）——
     /// <summary>Boss 击杀掉「普通卷轴」的几率（招募稀有佣兵用）</summary>

@@ -985,7 +985,7 @@ public static class EndlessRiftRules
     {
         if (_startStageOverride > 0) return _startStageOverride;
         var data = SaveSystem.Instance?.Data;
-        return CheckpointOf(data?.endlessRiftClearedStage ?? 0) + 1;
+        return Mathf.Max(1, data?.endlessRiftClearedStage ?? 0) + 1;
     }
 
     // ============================================================
@@ -1008,8 +1008,8 @@ public static class EndlessRiftRules
     /// <summary>清掉起始层覆盖（进本确认开头调，幂等：没点直达时就是空转）。</summary>
     public static void ClearStartStageOverride() => _startStageOverride = 0;
 
-    /// <summary>生涯最高层对应的出生点（向下取整到保存点间隔）。0 = 还没打过。</summary>
-    public static int BestCheckpoint(SaveData data) => CheckpointOf(BestStage(data));
+    /// <summary>生涯最高层（本轮新口径：直接返回已通关最高层）。0 = 还没打过。</summary>
+    public static int BestCheckpoint(SaveData data) => Mathf.Max(0, BestStage(data));
 
     /// <summary>待注入的跳层补偿抽数（进本第一层读一次后清零）。</summary>
     static int _catchUpDraws;
@@ -1064,11 +1064,11 @@ public static class EndlessRiftRules
     public static bool PulseMarkerOnDeathReturn;
 
     /// <summary>
-    /// 记录点 = 已通关层向下取整到**存档点间隔**（10）的倍数，只进不退。
-    /// 【2026-11-02 主人拍板「每 10 层一个保存点」】由 5 改 10（真源 <see cref="GameConfig.ENDLESS_SAVE_INTERVAL"/>）。
+    /// 存档改每层后此函数即恒等：返回已通关层本身（不再向下取整到 10 层存档点）。
+    /// 【2026-12-01 改版】保留本函数供兼容调用，语义 = 已通关层，负数钳 0。
     /// </summary>
     public static int CheckpointOf(int clearedStage)
-        => Mathf.Max(0, clearedStage) / GameConfig.ENDLESS_SAVE_INTERVAL * GameConfig.ENDLESS_SAVE_INTERVAL;
+        => Mathf.Max(0, clearedStage);
 
     /// <summary>标记该层通关并落盘；返回是否真的推进了**本轮**进度（重置后重新爬会再次返回 true）</summary>
     public static bool MarkCleared(int riftStage)

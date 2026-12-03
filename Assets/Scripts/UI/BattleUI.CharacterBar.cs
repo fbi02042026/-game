@@ -9,13 +9,11 @@ using System.Collections.Generic;
 public partial class BattleUI : MonoBehaviour
 {
     /// <summary>
-    /// 【2026-10-06 主人拍板】佣兵头像框右上角<b>不显示技能角标</b> ——
-    /// 佣兵技能由 <c>MercSkillCaster</c> <b>自动释放</b>（<c>MercSkillMigrate.IsMercSkillAutoCast() == true</c>），
-    /// 玩家既不需要看、也没有手动点击入口，图标一律隐藏。
-    ///
-    /// <para>旧口径（2026-09-26）只关 index 0 那一个槽，其余槽照旧显示 —— 现已作废，
-    /// <b>全部佣兵槽都不显示</b>。旧开关 <c>HideFirstMercSkillBadge</c> 一并删除
-    ///（铁律：不留 <c>xxxEnabled</c> 开关）—— 两处调用点直接写 <c>SetSkillBadge(null)</c>。</para>
+    /// 【2026-12-02 主人拍板】佣兵头像框右上角**恢复技能角标**：主动 + 被动各一格，
+    /// 有几个显示几个（有的佣兵只有主动、有的只有被动、有的两个都有）。
+    /// <para>历史：2026-10-06 曾因「技能自动释放、不用手点」把角标全部隐藏；
+    /// 现按主人要求作为**信息展示**恢复，点击行为不变（技能仍由 <c>MercSkillCaster</c> 自动释放）。</para>
+    /// <para>图标真源 = <see cref="MercSkillTable.LoadIcon"/>（佣兵技能图标唯一出口，缺图它会自己报错）。</para>
     /// </summary>
 
     /// <summary>
@@ -23,6 +21,18 @@ public partial class BattleUI : MonoBehaviour
     /// 击杀充能时由 HeroThunderUltimate 回调这里，避免动用完整的 UpdateCharacterSlots
     /// （那会连带刷新三名佣兵与布局，击杀频繁时没必要）。
     /// </summary>
+    /// <summary>佣兵技能角标图标缓存（id → Sprite）。SetupMercSlot 跟着血条刷新高频调用，别每次走 Resources.Load。</summary>
+    static readonly Dictionary<string, Sprite> _mercSkillIconCache = new Dictionary<string, Sprite>();
+
+    static Sprite MercSkillIconCached(string id)
+    {
+        if (string.IsNullOrEmpty(id)) return null;
+        if (_mercSkillIconCache.TryGetValue(id, out var sp) && sp != null) return sp;
+        sp = MercSkillTable.LoadIcon(id);
+        _mercSkillIconCache[id] = sp;
+        return sp;
+    }
+
     public void RefreshPlayerUltBar()
     {
         if (playerSlot == null) return;
@@ -400,6 +410,7 @@ public partial class BattleUI : MonoBehaviour
             slot.SetJobIcon(null);
             slot.ShowUnavailable(MercLockedHint);
             slot.SetBondBadge(null);   // 【2026-11-09】未解锁槽清掉复用残留的羁绊角标
+            slot.SetSkillBadge(null);  // 【2026-12-02】技能角标同理，两格一起清
             RefreshMercSlotStars(slot, null);
             return;
         }
@@ -446,8 +457,16 @@ public partial class BattleUI : MonoBehaviour
             slot.SetNameColor(RarityPalette.Get(ResolveMercRarity(id, hireId)));
             // 职业 icon：按佣兵职业名取四分类（防御/恢复/法术/物攻），唯一入口 JobIconResolver.CombatBadge
             slot.SetJobIcon(JobIconResolver.CombatBadge(job));
-            // 右上角小图标=该佣兵的技能：2026-10-06 主人拍板 → 佣兵技能角标全部隐藏（技能自动释放，不用手点）
-            slot.SetSkillBadge(null);
+            // 右上角技能角标（2026-12-02 恢复）：主动 + 被动各一格，有几个显示几个。
+            // 图标真源 = MercSkillTable.LoadIcon（佣兵技能图标唯一出口，缺图它会自己报错）。
+            string runSkillId = null, runPassiveId = null;
+            var runMercsForBadge = RunLoadout.Mercs();
+            if (runMercsForBadge != null && index < runMercsForBadge.Count && runMercsForBadge[index] != null)
+            {
+                runSkillId = runMercsForBadge[index].skillId;
+                runPassiveId = runMercsForBadge[index].passiveSkillId;
+            }
+            slot.SetSkillBadges(MercSkillIconCached(runSkillId), MercSkillIconCached(runPassiveId));
             // 【2026-11-09】左上角「羁绊」角标：与佣兵队列列表卡同款（共用 BondBadge 出口）
             slot.SetBondBadge(hireId);
             RefreshMercSlotStars(slot, hireId);

@@ -11,7 +11,11 @@ public partial class BattleEntryDraftPanel
     /// <summary>抽奖按钮容器 + 「继续」按钮的显隐。开战后彻底隐藏，战斗画面里不留抽奖入口。</summary>
     void SetDraftVisible(bool on)
     {
-        if (_draftRoot != null) _draftRoot.gameObject.SetActive(on);
+        // 【2026-12-02 · B3】竞技场连本场事件也没有（方案 §2.9.3①）：按钮容器恒隐藏；
+        // 「继续 / 开战」按钮不受影响，照常显示。旧抽奖模式下本判定不生效。
+        bool noEvent = BattleEventSystem.Enabled
+            && BattleManager.InstanceQuiet != null && BattleManager.InstanceQuiet.IsArena;
+        if (_draftRoot != null) _draftRoot.gameObject.SetActive(on && !noEvent);
         if (_continueBtn != null) _continueBtn.gameObject.SetActive(on);
     }
 
@@ -295,6 +299,8 @@ public partial class BattleEntryDraftPanel
 
     static string Name(DraftCategory? c)
     {
+        // 【2026-12-02 · B3】事件模式下唯一的那个按钮（cat=null）改叫「本场事件」
+        if (BattleEventSystem.Enabled && !c.HasValue) return "本场事件";
         if (!c.HasValue) return "普通";
         switch (c.Value)
         {

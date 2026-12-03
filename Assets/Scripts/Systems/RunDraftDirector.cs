@@ -141,12 +141,22 @@ public class RunDraftDirector : MonoBehaviour
         if (resumed) RestoreRunGoldPool();
 
         RebuildPlayerSkills();
+        // 【2026-12-02 · 新版战斗 B1】队列 → 本局上阵名单：进本直接以队列 3 人开打，
+        // 不再靠战斗内抽佣兵入队（新设计：佣兵队列 = 上阵名单）。整体回退见 SquadDeploy.Enabled。
+        SquadDeploy.SeedRunFromQueue(resumed);
+        // 【2026-12-02 · 新版战斗 B2】进本喊一次当前小队羁绊（只打日志，不做 UI；被动在伤害结算里生效）
+        SquadBondRuntime.Announce();
+        SquadBondActive.ResetForNewRun();
+        // 【2026-12-02 · 新版战斗 B3】本场事件：新局清零「本场已掷」（旧抽奖链路一字未删）
+        BattleEventSystem.ResetForNewRun();
         RestoreRunMercs();
         EnsureBondMercInLoadout();   // 【2026-10-27 主人拍板】羁绊副本：该佣兵强制进玩家队伍
         RunLoadout.Save();
 
         RunSkillBarUI.Ensure();
         RunSkillBarUI.Refresh();
+        // 【2026-12-02 · B2c】羁绊技两个槽：挂在玩家技能槽右边（野队自动隐藏）
+        BondSkillBarUI.Ensure();
 
         if (tutorial) return;
 

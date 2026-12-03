@@ -16,6 +16,53 @@ public partial class BattleEntryDraftPanel
     public void RefreshFreeLeft(long coins, int freeLeft)
         => Refresh(_lastRandomPrice, _lastFocusPrice, _lastCats, coins, freeLeft);
 
+    // B3 事件按钮的颜色懒缓存（与旧抽奖的 CostColorDefault 分开，两套模式互不污染）
+    Color _eventCostColorDefault;
+    bool _eventCostColorCached;
+
+    /// <summary>
+    /// 【2026-12-02 · B3】单个「本场事件」按钮的刷新：只认本场额度与局内金币，
+    /// 不管旧抽奖的免费次数 / 定向限额 / 保底 / 再来一次。名额用完显示「已掷」并置灰。
+    /// </summary>
+    void RefreshBattleEvent(long coins)
+    {
+        if (_slots.Count == 0) return;
+        var s = _slots[0];
+        if (s == null || s.Btn == null) return;
+
+        bool used = BattleEventSystem.UsedThisStage >= BattleEventSystem.MaxPerStage;
+        bool eligible = BattleEventSystem.CanRoll;
+        bool affordable = coins >= BattleEventSystem.Price;
+        s.Btn.interactable = eligible && affordable && !_drawLocked && !_cdActive;
+
+        if (s.NameText != null) s.NameText.text = Name(s.Cat);   // → 「本场事件」（TwoState.Name 唯一出口）
+        if (s.CostText != null)
+        {
+            s.CostText.text = used ? "已掷" : BattleEventSystem.Price.ToString();
+            if (!_eventCostColorCached)
+            {
+                _eventCostColorCached = true;
+                _eventCostColorDefault = s.CostText.color;
+            }
+            s.CostText.color = used || (eligible && affordable)
+                ? _eventCostColorDefault : new Color(1f, 0.42f, 0.42f);
+            if (!s.CostAlignDefault.HasValue) s.CostAlignDefault = s.CostText.alignment;
+            s.CostText.alignment = s.CostAlignDefault.Value;
+            PurchasePriceStyle.Apply(s.CostText);
+        }
+        if (s.ShortfallText != null)
+        {
+            bool show = !used && eligible && !affordable;
+            s.ShortfallText.gameObject.SetActive(show);
+            if (show) s.ShortfallText.text = $"还差 {BattleEventSystem.Price - coins}";
+        }
+        if (s.CoinIcon != null)
+        {
+            bool show = !used && affordable && s.CoinIcon.sprite != null;
+            if (s.CoinIcon.gameObject.activeSelf != show) s.CoinIcon.gameObject.SetActive(show);
+        }
+    }
+
     /// <summary>
     /// 刷新价格与可用状态：池子空或币不够 → 置灰，绝不自动扣钱。
     /// <para>⚠ <paramref name="focusPrice"/> <b>已不再使用</b>（2026-10-07）：定向价改由循环里按
@@ -24,6 +71,14 @@ public partial class BattleEntryDraftPanel
     /// </summary>
     void Refresh(int randomPrice, int focusPrice, List<DraftCategory> cats, long coins, int freeLeft = 0)
     {
+        // 【2026-12-02 · B3】本场事件模式：面板只剩一个按钮，走独立的价格/额度/置灰口径，
+        // 不掺旧抽奖的免费次数、定向限额、保底与「再来一次」（那些整条留在下面旧路径里可回退）。
+        if (BattleEventSystem.Enabled)
+        {
+            RefreshBattleEvent(coins);
+            return;
+        }
+
         // 记下这一组参数：抽完锁按钮时要按同一组重刷，绝不另算一套（2026-10-06）
         _lastRandomPrice = randomPrice;
         _lastFocusPrice = focusPrice;
@@ -117,6 +172,23 @@ public partial class BattleEntryDraftPanel
 
     void OnDraftClicked(int idx)
     {
+        // 【2026-12-02 · B3】事件模式：唯一按钮直接掷事件，不走旧 _onPick 回调链。
+        // 顺手把「币够了没抽」引导与 idle 计时收掉（与旧抽完的口径一致，别让玩家被手指追着点）。
+        if (BattleEventSystem.Enabled)
+        {
+            _liveDrawnThisStage = true;
+            _liveDrawHintTimer = 0f;
+            if (_liveDrawHintShown)
+            {
+                _liveDrawHintShown = false;
+                TutorialHintUI.Instance?.Hide();
+            }
+            _hasDrawnThisPanel = true;
+            RestartIdleTimerKeepState();
+            BattleManager.Instance?.TryBattleEvent();
+            return;
+        }
+
         // 🔴【2026-10-29 主人拍板·实时抽改版】LiveMode 下按钮直连 BattleManager.TryLiveDraw：
         // 点抽即抽、不冻结、立即生效（防连点 CD / 扣币 / 保底全在 BattleManager 侧统一管）。
         // 不走旧面板的 _onPick 回调链（那是 Begin/倒计时/继续那套，裂隙与引导局还在用）。

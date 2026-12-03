@@ -55,6 +55,8 @@ public class CharacterSlotUI
     static bool _emptyMaskMissingLogged;
     /// <summary>右上角技能小图标：佣兵技能的标识，自动释放。</summary>
     public Image skillBadge;
+    /// <summary>【2026-12-02】第二格角标（被动技能），排在主动格左侧一格；没有被动技就不显示。</summary>
+    public Image skillBadgePassive;
 
     // ============================================================
     // 常驻战力（玩家头像下面的「战斗力」节点）
@@ -493,7 +495,7 @@ public class CharacterSlotUI
         go.SetActive(false);
     }
 
-    /// <summary>设置/清除右上角技能图标；给 null 就隐藏。</summary>
+    /// <summary>设置/清除右上角技能图标；给 null 就隐藏（连第二格一起清）。</summary>
     public void SetSkillBadge(Sprite icon)
     {
         if (skillBadge == null) EnsureSkillBadge();
@@ -502,6 +504,53 @@ public class CharacterSlotUI
         skillBadge.sprite = icon;
         skillBadge.color = icon != null ? Color.white : new Color(1f, 1f, 1f, 0f);
         skillBadge.gameObject.SetActive(icon != null);
+        // 【2026-12-02】清第一格时第二格（被动）必须一起清，否则复用槽会留上一个佣兵的图标
+        if (icon == null && skillBadgePassive != null)
+            skillBadgePassive.gameObject.SetActive(false);
+    }
+
+    /// <summary>
+    /// 【2026-12-02 主人拍板】佣兵技能的角标：**有几个显示几个**（主动 + 被动），
+    /// 主动放最右（原位），被动往左排一格。任一为 null 就只显示另一个。
+    /// </summary>
+    public void SetSkillBadges(Sprite active, Sprite passive)
+    {
+        SetSkillBadge(active);
+        if (skillBadge == null) return;
+
+        if (passive == null)
+        {
+            if (skillBadgePassive != null) skillBadgePassive.gameObject.SetActive(false);
+            return;
+        }
+        EnsurePassiveSkillBadge();
+        if (skillBadgePassive == null) return;
+        skillBadgePassive.preserveAspect = true;
+        skillBadgePassive.sprite = passive;
+        skillBadgePassive.color = Color.white;
+        skillBadgePassive.gameObject.SetActive(true);
+    }
+
+    /// <summary>第二格（被动）：复制主动格的挂点/尺寸，往左挪一格，只建一次。</summary>
+    void EnsurePassiveSkillBadge()
+    {
+        if (skillBadgePassive != null || skillBadge == null) return;
+        var src = skillBadge.rectTransform;
+        var go = new GameObject("SkillBadgePassive", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        go.transform.SetParent(skillBadge.transform.parent, false);
+        var rt = go.GetComponent<RectTransform>();
+        rt.anchorMin = src.anchorMin;
+        rt.anchorMax = src.anchorMax;
+        rt.pivot = src.pivot;
+        rt.sizeDelta = src.sizeDelta;
+        rt.anchoredPosition = src.anchoredPosition + new Vector2(-(src.sizeDelta.x + 4f), 0f);
+        var img = go.GetComponent<Image>();
+        img.raycastTarget = false;
+        img.preserveAspect = true;
+        img.color = Color.white;
+        skillBadgePassive = img;
+        go.transform.SetAsLastSibling();
+        go.SetActive(false);
     }
 
     /// <summary>

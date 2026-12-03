@@ -1,0 +1,51 @@
+using UnityEngine;
+
+/// <summary>
+/// 格子地图的分层容器：地面 / 装饰 / 图标 / 迷雾各挂独立 RectTransform，
+/// 层间用固定兄弟顺序（层内仍按 col+row 深度排序），
+/// 使装饰整层压在地面之上——前排地面不再截断后排装饰的根部（2026-12-02 主人示例图口径）。
+/// <para>🔴 点击热区 Ground 仍留在 GridTile 节点下（父级是 LayerGround），
+/// 这样 PointerClick 仍能冒泡到 GridMapTile；装饰 / 图标 / 迷雾移到各自层后 raycastTarget=false，不拦点击。</para>
+/// <para>🔴 角色层（LayerActor）在 Icon 与 Fog 之间：玩家棋子 / 目标指示器挂这里；装饰格玩家到不了，故不必跨装饰排序。</para>
+/// </summary>
+public partial class GridMapUI
+{
+    RectTransform _groundLayer;
+    RectTransform _blockLayer;
+    RectTransform _iconLayer;
+    RectTransform _actorLayer;
+    RectTransform _fogLayer;
+
+    /// <summary>在 _content 下按 地面→装饰→图标→角色→迷雾 的顺序建五层；Arrows 随后置最上。</summary>
+    void BuildLayerContainers()
+    {
+        _groundLayer = MakeLayer("LayerGround");
+        _blockLayer = MakeLayer("LayerBlock");
+        _iconLayer = MakeLayer("LayerIcon");
+        _actorLayer = MakeLayer("LayerActor");
+        _fogLayer = MakeLayer("LayerFog");
+    }
+
+    RectTransform MakeLayer(string name)
+    {
+        var go = new GameObject(name, typeof(RectTransform));
+        go.transform.SetParent(_content, false);
+        var rt = go.GetComponent<RectTransform>();
+        rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.sizeDelta = Vector2.zero;
+        rt.anchoredPosition = Vector2.zero;
+        return rt;
+    }
+
+    /// <summary>层内按 (col+row) 升序排：同层内前排压后排；层间顺序由建层顺序固定，不再混排。</summary>
+    void SortTilesByLayer()
+    {
+        _active.Sort(SortByDepth);
+        for (int i = 0; i < _active.Count; i++) _active[i].SiblingLastGround();
+        for (int i = 0; i < _active.Count; i++) _active[i].SiblingLastBlock();
+        for (int i = 0; i < _active.Count; i++) _active[i].SiblingLastIcon();
+        for (int i = 0; i < _active.Count; i++) _active[i].SiblingLastFog();
+        if (_arrows != null) _arrows.SetAsLastSibling();
+    }
+}

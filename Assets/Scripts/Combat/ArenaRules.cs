@@ -235,10 +235,8 @@ public static class ArenaRules
             data.arenaLowPityLeft = 0;
             EnsureValveTargets(data);   // 保底/熔断目标开局各掷一次（真战斗版阀门，2026-10-30 晚）
         }
-        else if (!ArenaSeasonClock.IsFrozen())   // 结算冻结期：榜单一动不动，连每日漂移也跳过（2026-11-11 主人拍板）
-        {
-            DriftBots(data);
-        }
+        // 【2026-12-03 主人拍板】机器人积分只在玩家离线期间变化（唯一入口 ArenaLadderDrift.SettleIfDue）：
+        // 在线跨天只清次数、不改机器人分。原 DriftBots 调用停用（方法体保留，不做更大范围删除）。
     }
 
     /// <summary>

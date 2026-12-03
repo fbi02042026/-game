@@ -150,7 +150,7 @@ public partial class MercObtainPopupUI : MonoBehaviour
         if (ui == null || !card.IsValid) { onClosed?.Invoke(); yield break; }
         ui.ExitRecruitMode();           // 防串味：任何非招募入口先退出招募模式（还原按钮/标题文案）
         ui._onClosed = onClosed;
-        if (!ui.Fill(card)) { ui.Close(); yield break; }
+        if (!ui.Fill(card, showSquadMates: false)) { ui.Close(); yield break; }
         ui._onReplace = null;
         ui.ApplyReplaceButton(false);   // 抽中路径永远不带替换钮（替换只在佣兵池详情入口）
         // 【2026-10-18 主人拍板】获得类弹窗互斥：本弹窗要开了，先关掉开着的技能弹窗
@@ -171,7 +171,7 @@ public partial class MercObtainPopupUI : MonoBehaviour
     /// </summary>
     public static void ShowFromEntry(string hireId, string assetId, int level, int star,
         bool showReplace = false, System.Action onReplace = null, bool owned = true,
-        System.Action onLeave = null)
+        System.Action onLeave = null, string replaceLabel = null)
     {
         var ui = Ensure();
         if (ui == null) return;
@@ -188,6 +188,8 @@ public partial class MercObtainPopupUI : MonoBehaviour
         if (!ui.Fill(card, owned)) { ui.Close(); return; }
         ui._onReplace = onReplace;
         ui.ApplyReplaceButton(showReplace);
+        // 【2026-12-02 B4】佣兵队列详情复用同一枚按钮，文案改「上阵」；关窗 SetReplaceLabel(null) 自动还原
+        if (showReplace) ui.SetReplaceLabel(replaceLabel);
         // 【2026-11-24 主人拍板】战斗头像详情加「离开」：复用同一枚预制体按钮（Panel/tihaunButton），
         // 只改文案、不新增节点、不动排版。与佣兵池的「替换」入口互斥（showReplace 优先），
         // 两条入口不会抢同一枚按钮的回调。
@@ -239,7 +241,7 @@ public partial class MercObtainPopupUI : MonoBehaviour
             MercLevel = Mathf.Max(1, level),
             Star = Mathf.Clamp(star < 1 ? 1 : star, 1, 5)
         };
-        if (!ui.Fill(card)) { ui.Close(); return; }
+        if (!ui.Fill(card, showSquadMates: false)) { ui.Close(); return; }
         ui._fallenMode = true;
         ui._tryRevive = tryRevive;
         // 复用招募模式的全套切换：双钮并排 + KeepButton→「复活」/ tihaunButton→「取消」+ 标题「佣兵信息」

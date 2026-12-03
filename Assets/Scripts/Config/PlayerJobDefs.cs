@@ -547,6 +547,10 @@ public static class PlayerJobDefs
         if (job == PlayerJobId.Mage && SpecialWeapons.HasTwilightStaffOwned())
             return SpecialWeapons.CreateTwilightStaff(lv);
 
+        // 【2026-12-01 方案 B 配套】角色页与开战同口径：里程弓优先于竞技场商店弓
+        if (job == PlayerJobId.Ranger && AdventureLogMileage.HasBowMilestoneOwned())
+            return AdventureLogMileage.CreateBowBattleInstance(lv);
+
         if (job == PlayerJobId.Ranger && ArenaShopGoods.HasBowOwned(data))
         {
             var bowTpl = ArenaShopGoods.BowTemplate();
@@ -624,6 +628,18 @@ public static class PlayerJobDefs
             else
                 Debug.LogError("[PlayerJobDefs] 稀有·暮火之杖开局装备失败，本局主手为空（不回退旧初始武器）");
         }
+        // 【2026-12-01 方案 B 配套】里程·猎手长弓：档位真源在 bowUpgradeTier，开局按当前档位重发
+        // （与钢骨盾/暮火之杖同款）；位置在冠军武器之后、竞技场商店稀有弓之前——
+        // 与原"局末进池 → 下局注入"的实际生效顺序一致，不改变谁最终占主手。
+        else if (!arenaStartReplaced && job == PlayerJobId.Ranger && AdventureLogMileage.HasBowMilestoneOwned())
+        {
+            int mileageBowLv = Hero.Instance != null ? Hero.Instance.level : 1;
+            var mileageBowInst = AdventureLogMileage.CreateBowBattleInstance(mileageBowLv);
+            if (mileageBowInst != null && bag.TryEquipDirect(mileageBowInst, countsAsObtain: false))
+                granted = true;
+            else
+                Debug.LogError("[PlayerJobDefs] 稀有·猎手长弓开局装备失败，本局主手为空（不回退初始武器）");
+        }
         // 【2026-10-30 竞技场商店】限定稀有弓「逐风长弓」：购买记录在档（arenaShopBowId）→
         // 游侠开局发稀有品质实例替换初始主手（随机词条随局重掷，照暮火之杖口径）；
         // 冠军武器优先（传奇档优先于商店稀有档）。装备失败只报错不回退初始武器（不兜底，出错要看得见）。
@@ -682,11 +698,21 @@ public static class PlayerJobDefs
         {
             int persistentLv = Hero.Instance != null ? Hero.Instance.level : 1;
             int injectedCount = 0;
+            // 【2026-12-01 方案 B】里程武器跳过计数（日志留痕可查）
+            int skippedMilestoneCount = 0;
             var persistentPool = data.legacyEquipPool;
             for (int pi = 0; pi < persistentPool.Count; pi++)
             {
                 var rec = persistentPool[pi];
                 if (rec == null || rec.job != (int)job || rec.job < 0) continue;
+                // 【2026-12-01 主人拍板方案 B】里程三把进化武器（钢骨盾/猎手长弓/暮火之杖）属性真源是存档档位：
+                // 开局已按当前档位重发实例，池里「更低档」的旧记录不再覆盖（否则旧绿盾会顶掉传奇盾并被分解）；
+                // 同等/更高稀有度的同名件仍按 T3 口径注入（那是玩家自己掉的，不能丢）。
+                if (AdventureLogMileage.ShouldYieldToMilestoneTier(rec))
+                {
+                    skippedMilestoneCount++;
+                    continue;
+                }
                 var inst = PersistentEquipConverter.FromPersistent(rec);
                 if (inst == null)
                 {
@@ -702,6 +728,8 @@ public static class PlayerJobDefs
             }
             if (injectedCount > 0)
                 Debug.Log($"[PlayerJobDefs] 持久装备进战注入完成: job={job}, 件数={injectedCount}");
+            if (skippedMilestoneCount > 0)
+                Debug.Log($"[PlayerJobDefs] 持久装备进战注入跳过旧低档里程武器: job={job}, 件数={skippedMilestoneCount}（以存档档位发货为准）");
         }
 
         Hero.Instance?.RecalcAttr();

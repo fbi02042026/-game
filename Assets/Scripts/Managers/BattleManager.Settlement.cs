@@ -99,6 +99,9 @@ public partial class BattleManager
     /// <summary>清怪后：宝箱 → 掉落 → 三选一 → chuansongmen</summary>
     void StartStageClearRewardSequence()
     {
+        // 【2026-12-02 · B5】格子地图遭遇战胜利：清完 2 波即回传地图结果，不走宝箱/三选一/传送门/
+        // 剧情/主线奖励。非格子战 TryFinish 恒 false，下面一字不改照旧执行；开关关掉即回退。
+        if (GridMapBattleSession.TryFinish(true)) return;
         if (_rewardSequenceStarted || _stageCleared) return;
         if (CountAliveMonsters() > 0) return;
         // 【2026-10-31 主人报「竞技场打完怎么出现宝箱和传送门，这个不是都取消了吗，直接出战斗结果」】
@@ -572,11 +575,11 @@ public partial class BattleManager
         // 这里恒续层；ConsumeStageClear 只保留作链路与回退闸门。
         bool canContinue = EndlessRiftRules.ConsumeStageClear();
 
-        // 【2026-11-02 主人拍板「每 10 层一个保存点」】存档点 = 大 BOSS 层（10 的倍数）；
-        // 精英层（5 的倍数非 10，2026-11-14 固定排布）只当节奏爆点、不存。条件用 IsEndlessSaveStage，不是 isBoss。
+        // 【2026-12-01 改版：每层都存】savedHere 只标记 10 层里程碑（金光 + 通关提示），不再是「存不存」的闸门；
+        // 精英层（5 的倍数非 10，2026-11-14 固定排布）只当节奏爆点。条件用 IsEndlessSaveStage，不是 isBoss。
         // 先存再播提示：提示说「已保存」就必须真的已经写盘。
         bool savedHere = GameConfig.IsEndlessSaveStage(stage);
-        if (savedHere) EndlessRiftCheckpoint.Save(stage);
+        EndlessRiftCheckpoint.Save(stage);   // 2026-12-01 改版：每层都存，savedHere 只标记 10 层里程碑
 
         // ===== 本层奖励收集（唯一真源）=====
         // 【2026-11-02 晚·主人原话】「每10层 的宝箱奖励获得弹获得弹窗 并把奖励都放到战斗背包里
@@ -692,27 +695,27 @@ public partial class BattleManager
         if (totalTalent > 0)
             entries.Add(new RewardPopupUI.Entry(CommonIconSprites.Load("icon_talent_stone"), $"天赋石 ×{totalTalent}"));
 
-        // ===== 收尾：保存点层走弹窗链（金光 + 出生点已保存），精英层只弹获得弹窗，其余层走 toast =====
+        // ===== 收尾：每层都弹结算窗，点确定才续层（10 层里程碑多金光 + 通关保存提示）=====
         // 【2026-11-14 主人拍板「每隔5关有大奖励」】精英层（5/15/25…）也走获得弹窗强化大奖励仪式感：
-        // 不金光、不弹「出生点已保存」，点确定关掉直接续层。
+        // 不金光、不插通关保存提示，点确定关掉直接续层。
         if (savedHere || isElite)
         {
             if (savedHere)
             {
-                // 【2026-11-02 晚·主人拍板「都可以」】保存点里程碑金光：获得弹窗底下全屏亮一下（0.7s），
-                // 强化「每 10 层存一次档」的节奏感。金光不挡点击、低于获得弹窗，弹窗弹出时正好是亮峰。
+                // 【2026-11-02 晚·主人拍板「都可以」】10 层里程碑金光：获得弹窗底下全屏亮一下（0.7s），
+                // 强化 10 层里程碑的节奏感。金光不挡点击、低于获得弹窗，弹窗弹出时正好是亮峰。
                 StartCoroutine(CoCheckpointFlash());
 
-                // 主人原话「每10层 的宝箱奖励获得弹获得弹窗 … 然后再弹出生点已保存」
-                // → 顺序严格：① 获得弹窗（点确定关掉）② 出生点已保存（点继续）③ 续层。
+                // 【2026-12-01 改版】10 层里程碑仍保持「获得弹窗 → 通关保存提示 → 续层」顺序；
+                // 顺序严格：① 获得弹窗（点确定关掉）② 第 N 层已通关并保存（点继续）③ 续层。
                 // 弹窗链全靠关窗回调往下走；RewardPopupUI / ShowNotice 在面板建不出来时都会兜底放行，
                 // 不会把「继续下一层」卡死。
                 int nextStage = stage + 1;
                 System.Action afterChest = () =>
                 {
                     StaminaConfirmPopup.ShowNotice(
-                        title: "出生点已保存",
-                        body: $"已记录第 {stage} 层\n下次进入无限裂隙可从第 {nextStage} 层继续"
+                        title: $"第 {stage} 层已通关并保存",
+                        body: $"第 {stage} 层已通关并保存，可从第 {nextStage} 层继续"
                             + (canContinue ? "" : "\n今日挑战次数已用完"),
                         okLabel: canContinue ? "继续深入" : "返回城镇",
                         onClose: () => { if (canContinue) AdvanceEndlessRiftStage(); else TriggerEvacuation(); });
@@ -720,11 +723,11 @@ public partial class BattleManager
                 if (entries.Count > 0)
                     RewardPopupUI.Show(entries, afterChest);
                 else
-                    afterChest();   // 极端情况（宝箱金币为 0 且非首通）：直接弹保存点提示
+                    afterChest();   // 极端情况（宝箱金币为 0 且非首通）：直接弹通关保存提示
             }
             else
             {
-                // 精英层：获得弹窗关掉直接续层（不插「出生点已保存」那一拍）
+                // 精英层：获得弹窗关掉直接续层（不插通关保存提示那一拍）
                 System.Action afterElite = () =>
                 {
                     if (canContinue) AdvanceEndlessRiftStage();
@@ -743,15 +746,15 @@ public partial class BattleManager
             return;
         }
 
-        // 【2026-11-15 主人口径】每层打通只播一条「获得奖励金币 +N」，
-        // 不拆成宝箱金币 / 首通金币 / 复刷金币 / 装备折金。
-        GlobalToastUI.Show($"获得奖励金币 +{totalGold}"
-            + (canContinue ? "" : "\n今日挑战次数已用完，返回城镇"), true);
+        // 【2026-12-01 主人拍板「每层都弹结算窗」】普通层也弹确认窗，点确定才续层（与精英层同款获得弹窗）。
+        // 奖励不拆条目：金币合并一条；无获得条目时退化为「第 N 层通关」确认窗（body 带金币 + 奖励 lines）。
+        System.Action afterNormal = () => { if (canContinue) AdvanceEndlessRiftStage(); else TriggerEvacuation(); };
+        string normalBody = $"获得奖励金币 +{totalGold}" + (lines.Count > 1 ? "\n" + string.Join("\n", lines.GetRange(1, lines.Count - 1)) : "");
 
-        // —— 直接续层（2026-10-19：BOSS 层也自动进下一层，无双选）——
-        // 次数用尽 → 按撤离结算收局回城，不再续层
-        if (canContinue) AdvanceEndlessRiftStage();
-        else TriggerEvacuation();
+        // 有条目走获得弹窗（与精英层同款），无条目走通关确认窗；两个弹窗建不出来都会兜底放行。
+        if (entries.Count > 0) RewardPopupUI.Show(entries, afterNormal);
+        else StaminaConfirmPopup.ShowNotice(
+            title: $"第 {stage} 层通关", body: normalBody, okLabel: "继续深入", onClose: afterNormal);
     }
 
     /// <summary>

@@ -748,6 +748,18 @@ public sealed class SkillCastService
     /// <summary>攻速增益倍率，过期返回 1（无增益）。</summary>
     public static float GetTeamAttackSpeedMul() => IsTeamAttackSpeedBuffActive ? _teamAtkSpdMul : 1f;
 
+    /// <summary>
+    /// 【2026-12-02 · B3】本场事件「狂热」的攻速入口。只写同一组计时倍率字段，
+    /// 让 <c>UnitBase.GetAttackCooldown</c> 照旧读 <see cref="GetTeamAttackSpeedMul"/> ——
+    /// 不另造一套攻速状态，也不改既有技能 ApplyTeamBuff 的任何行为。
+    /// </summary>
+    public static void ApplyTeamAttackSpeedBuffForEvent(float mul, float duration)
+    {
+        _teamAtkSpdMul = Mathf.Max(1f, mul);
+        _teamAtkSpdBuffUntil = Time.time + Mathf.Max(0f, duration);
+        GamePerf.Log($"[SkillCast] 本场事件狂热 {_teamAtkSpdMul:0.##}x，持续 {duration}s");
+    }
+
     void ApplyTeamBuff(SkillSystem.ActiveSkill skill, SkillConfig cfg)
     {
         // 数值以本局构筑为准（含星级/流派/亲和），SkillConfig 只作缺省兜底。

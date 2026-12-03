@@ -57,6 +57,8 @@ public partial class MercDrawPoolUI : MonoBehaviour
     /// 第 5 格（最后一格）花钻解锁（2026-10-23 主人拍板：100 钻）：
     /// 通用确认弹窗（StaminaConfirmPopup，硬规则：双按钮确认框一律走它）→ 确认后扣钻 + 置位存档 + 刷新。
     /// </summary>
+    // 【2026-12-02 B4】废弃路径（第 5 格付费开格）：已迁到 MercDrawPoolUI.Presets.cs TryUnlockQueue3；
+    // 方法体保留备查，确认新版稳定后再清，当前零调用。
     void TryPaidUnlockLastSlot(SaveData data)
     {
         int cost = SaveData.DrawPoolPaidUnlockCost;
@@ -78,19 +80,21 @@ public partial class MercDrawPoolUI : MonoBehaviour
 
     /// <summary>
     /// 【2026-10-18 主人拍板】点已获得卡 = 直接弹「获得佣兵」详情弹窗：
-    /// 未入队的佣兵 = 「替换雇佣队列」场景，弹窗右下带「替换」钮（回调 <see cref="OnCardSwap"/>：
+    /// 未入队的佣兵 = 「上阵到雇佣队列」场景，弹窗右下带「上阵」钮（回调 <see cref="OnCardSwap"/>：
     /// 池有空位直接入队，池满进入点选态点队列格子换下谁）；已上阵（在队列）的只看详情，只带确认钮。
     /// </summary>
     void ShowOwnedDetail(string hireId)
     {
         if (!MercRosterDefs.TryGetByHireId(hireId, out var def)) return;
-        bool inQueue = _picked.Contains(hireId);
-        ShowMercDetail(hireId, def, !inQueue, inQueue ? null : (System.Action)(() => OnCardSwap(hireId)));
+        var data = SaveSystem.Instance?.Data;
+        bool inQueue = SquadPresetSystem.QueueIndexOf(data, hireId) >= 0;
+        ShowMercDetail(hireId, def, !inQueue, inQueue ? null : (System.Action)(() => OnCardSwap(hireId)),
+            "上阵");   // 【2026-12-02 B4】复用详情弹窗同一枚按钮，文案统一改「上阵」
     }
 
     /// <summary>
-    /// 卡上「替换」钮：池有空位直接入队；池满【2026-10-17 二次拍板】不弹替换面板——进入点选态，
-    /// 上方队列已上阵格子亮「换下」，直接点要换下的那个（同一张卡再点「替换」= 取消）。
+    /// 卡上「上阵」钮（2026-12-02 文案统一）：当前配置槽有空位直接上阵；满位不弹替换面板——进入点选态，
+    /// 上方队列已上阵格子亮「换下」，直接点要换下的那个（同一张卡再点「上阵」= 取消）。
     /// </summary>
     void OnCardSwap(string hireId)
     {
@@ -98,19 +102,26 @@ public partial class MercDrawPoolUI : MonoBehaviour
         var data = SaveSystem.Instance?.Data;
         if (data == null)
         {
-            Debug.LogError("[MercDrawPoolUI] 点替换时存档为空，未处理");
+            Debug.LogError("[MercDrawPoolUI] 点上阵时存档为空，未处理");
             return;
         }
 
-        // 点选态中再点同一张「替换」= 取消本次替换
+        // 点选态中再点同一张「上阵」= 取消本次上阵
         if (_swapSelecting && _replacingInId == hireId)
         {
             ExitSwapSelecting();
-            UIManager.Instance?.ShowToast("已取消替换");
+            UIManager.Instance?.ShowToast("已取消上阵");
             return;
         }
 
-        if (data.AddToDrawPool(hireId))
+        // 【2026-12-02 B4】「上阵」= 当前页签对应配置槽：有空位直接上阵，满位才进换下点选态
+        int heldBy = SquadPresetSystem.QueueIndexOf(data, hireId);
+        if (heldBy >= 0 && !_picked.Contains(hireId))
+        {
+            UIManager.Instance?.ShowToast("该佣兵已在队列" + (heldBy + 1) + "，不能重复上阵", true);
+            return;
+        }
+        if (SquadPresetSystem.TryDeploy(data, _activeQueue, hireId))
         {
             // 【2026-11-24 主人拍板】上阵台词从 toast 改战斗剧情气泡：Commit 后按 hireId 找刚上阵的队列格做锚点
             string line = MercRosterDefs.GetDeployLine(hireId);
@@ -122,7 +133,7 @@ public partial class MercDrawPoolUI : MonoBehaviour
         if (_picked.Count < data.DrawPoolSlots)
         {
             Debug.LogError("[MercDrawPoolUI] 入队未成且池未满：hireId=" + hireId
-                + "（查 AddToDrawPool 返回 false 的原因）");
+                + "（查 SquadPresetSystem.TryDeploy 返回 false 的原因）");
             // 【2026-11-04 主人拍板】静默失败要给玩家可见提示，不许点了没反应
             UIManager.Instance?.ShowToast("入队失败，请重开界面再试");
             return;
@@ -153,7 +164,7 @@ public partial class MercDrawPoolUI : MonoBehaviour
             return;
         }
         string outId = ordered[index];
-        if (data != null && data.SwapInDrawPool(_replacingInId, outId))
+        if (data != null && SquadPresetSystem.TryReplace(data, _activeQueue, index, _replacingInId))
         {
             // 【2026-11-24 主人拍板】上阵台词从 toast 改战斗剧情气泡：先存 id 和台词（_replacingInId 即将置空），
             // Commit 刷新出最新队列后再按 id 找刚上阵的队列格做锚点

@@ -433,17 +433,18 @@ public class ArenaRulesTests
     }
 
     [Test]
-    public void DriftBots_KeepsRank()
+    public void EnsureDay_OnlineCrossDay_BotPointsUnchanged()
     {
+        // 【2026-12-03 主人拍板】机器人积分只在玩家离线期间变化；在线跨天只清次数、不动分。
         var data = NewSave();
         int posBefore = data.arenaPlayerPos;
-        data.arenaDayKey = "1970-01-01";   // 改成昨天（旧值）以触发跨天漂移
+        var before = new Dictionary<string, int>();
+        foreach (var b in data.arenaBots) before[b.name] = b.points;
+        data.arenaDayKey = "1970-01-01";   // 改成昨天（旧值）以触发跨天
         ArenaRules.EnsureDay(data);
-        Assert.AreEqual(posBefore, data.arenaPlayerPos, "跨天漂移后玩家名次不变");
-        int atOrAbove = 0;
+        Assert.AreEqual(posBefore, data.arenaPlayerPos, "在线跨天玩家名次不变");
         foreach (var b in data.arenaBots)
-            if (b != null && b.points >= data.arenaPoints) atOrAbove++;
-        Assert.AreEqual(atOrAbove, data.arenaPlayerPos, "漂移后积分序与 arenaPlayerPos 一致");
+            Assert.AreEqual(before[b.name], b.points, $"在线跨天机器人 {b.name} 积分不应变化");
     }
 
     [Test]

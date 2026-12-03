@@ -70,10 +70,10 @@ public class EndlessRiftRulesTests
     public void CheckpointOf_FloorToInterval()
     {
         Assert.AreEqual(0, EndlessRiftRules.CheckpointOf(0));
-        Assert.AreEqual(0, EndlessRiftRules.CheckpointOf(9), "9 层未到保存点 → 0");
+        Assert.AreEqual(9, EndlessRiftRules.CheckpointOf(9), "每层存档后 9 层即第 9 层");
         Assert.AreEqual(10, EndlessRiftRules.CheckpointOf(10));
-        Assert.AreEqual(10, EndlessRiftRules.CheckpointOf(12), "本轮通 12 层 → 出生点保存层 10（不重打保存层口径）");
-        Assert.AreEqual(40, EndlessRiftRules.CheckpointOf(47));
+        Assert.AreEqual(12, EndlessRiftRules.CheckpointOf(12), "每层存档后通 12 层 → 12（下次从 13 层起）");
+        Assert.AreEqual(47, EndlessRiftRules.CheckpointOf(47));
         Assert.AreEqual(0, EndlessRiftRules.CheckpointOf(-3), "负数钳 0");
     }
 

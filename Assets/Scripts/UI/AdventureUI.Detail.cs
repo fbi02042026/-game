@@ -75,8 +75,8 @@ public partial class AdventureUI
                 int left = EndlessRiftRules.TriesLeft(data);
                 int checkpoint = EndlessRiftRules.CheckpointOf(data?.endlessRiftClearedStage ?? 0);
                 stageDescLabel.text =
-                    $"今日剩余 {left}/{GameConfig.ENDLESS_DAILY_TRIES} 次，每 {GameConfig.ENDLESS_SAVE_INTERVAL} 层存档。\n" +
-                    $"保存点第 {checkpoint} 层，下次从第 {checkpoint + 1} 层开始。";
+                    $"今日剩余 {left}/{GameConfig.ENDLESS_DAILY_TRIES} 次，每层存档。\n" +
+                    $"已通关第 {checkpoint} 层，下次从第 {checkpoint + 1} 层开始。";
             }
             else if (main)
             {

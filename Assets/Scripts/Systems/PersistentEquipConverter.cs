@@ -166,4 +166,67 @@ public static class PersistentEquipConverter
         SaveSystem.Instance.Save();
         return gold;
     }
+
+    /// <summary>
+    /// 【2026-12-01 主人拍板方案 A】升阶发货后回写局外仓库：把 legacyEquipPool 里
+    /// 同 job + 同 equipId 的旧档记录覆盖成这一件（多余同模板旧档一并移除，只留一条）。
+    /// 起因：里程武器档位真源在 SaveData.staffUpgradeTier / shieldUpgradeTier / bowUpgradeTier，
+    /// 升阶只写档位、不回写本池；下一局 PlayerJobDefs.ApplyForBattle 的「持久装备进战注入」
+    /// 按槽位把池里的旧档件重新穿上，把刚按档位生成的传奇件顶掉 —— 表现就是「升到传奇、战斗里还是绿框」。
+    /// <para>池里没有该件（玩家还没带出过）时<b>不追加</b>：升阶不等于「带出」，
+    /// legacyEquipPool 的写入语义仍只有 ItemGrantSystem / 局末快照两处。</para>
+    /// 返回被覆盖的旧记录条数（0 = 池中无此件、未改动；-1 = 入参/存档异常，已 LogError）。
+    /// 不落盘：由升阶出口与档位写入共用同一次 Save。
+    /// </summary>
+    public static int ReplacePoolSameTemplate(EquipInstance eq, int job, int qualityScore)
+    {
+        if (eq == null || string.IsNullOrEmpty(eq.templateId))
+        {
+            Debug.LogError(LogTag + " ReplacePoolSameTemplate 入参异常：装备或 templateId 为空");
+            return -1;
+        }
+        var data = SaveSystem.Instance != null ? SaveSystem.Instance.Data : null;
+        if (data == null)
+        {
+            Debug.LogError(LogTag + " ReplacePoolSameTemplate 存档未就绪：" + eq.templateId);
+            return -1;
+        }
+        var rec = ToPersistent(eq, job, qualityScore);
+        if (rec == null)
+        {
+            Debug.LogError(LogTag + " ReplacePoolSameTemplate 转换返回 null：" + eq.templateId);
+            return -1;
+        }
+
+        var pool = data.legacyEquipPool;
+        if (pool == null || pool.Count == 0)
+        {
+            Debug.Log(LogTag + " 升阶回写跳过：局外仓库为空，未新增 " + eq.templateId);
+            return 0;
+        }
+
+        // 倒序扫：保留最后一条命中位承载新记录（池顺序 = 进战注入顺序，后进覆盖前进），
+        // 其余同模板旧档移除 —— 留着任何一条，下一局仍会把它顶上来。
+        int keepAt = -1;
+        int replaced = 0;
+        for (int i = pool.Count - 1; i >= 0; i--)
+        {
+            var d = pool[i];
+            if (d == null || d.job != job || d.equipId != eq.templateId) continue;
+            if (keepAt < 0) keepAt = i;
+            else
+            {
+                pool.RemoveAt(i);
+                replaced++;
+            }
+        }
+
+        if (keepAt < 0)
+        {
+            Debug.Log(LogTag + " 升阶回写跳过：池中无 " + eq.templateId + "（job=" + job + "），未新增记录");
+            return 0;
+        }
+        pool[keepAt] = rec;
+        return replaced + 1;
+    }
 }

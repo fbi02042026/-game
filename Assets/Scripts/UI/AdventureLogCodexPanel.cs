@@ -61,7 +61,6 @@ public class AdventureLogCodexPanel
     bool _selectedIsMerc;
     bool _selectedBossOrLegend;
 
-    static readonly string[] MercPageNames = { "普通", "稀有", "传奇" };
 
     public GameObject Root => _root;
 
@@ -416,6 +415,11 @@ public class AdventureLogCodexPanel
         return y - SectionGap;
     }
 
+    /// <summary>
+    /// 【2026-12-02 主人需求】佣兵图鉴改成按羁绊小队排列：一支小队一段（段头 = 队名），
+    /// 越厉害的小队越靠后 —— 顺序真源是 <see cref="MercSquadDefs.All"/>，本页不自己排序。
+    /// 未编队的条目（剧情 NPC）收在最后的「其他人物」段；玩家不算佣兵，不在任何队里。
+    /// </summary>
     void RebuildMerc()
     {
         SetPageTitle("佣兵图鉴");
@@ -423,32 +427,65 @@ public class AdventureLogCodexPanel
 
         // 2026-10-24 主人拍板：页签贴顶后章节头直接跟在页签下方，不再对横幅二次让位
         float y = -PagePad;
-        for (int r = 0; r < MercPageNames.Length; r++)
-            y = SpawnMercSection((MercRosterDefs.MercRarity)r, MercPageNames[r], y);
+        var list = new List<AdventureLogCatalog.MercEntry>();
+        var squads = MercSquadDefs.All;
+        for (int s = 0; s < squads.Count; s++)
+        {
+            var squad = squads[s];
+            list.Clear();
+            if (squad?.Members != null)
+            {
+                for (int m = 0; m < squad.Members.Length; m++)
+                {
+                    if (AdventureLogCatalog.TryFindMerc(squad.Members[m], out var entry))
+                        list.Add(entry);
+                    else
+                        Debug.LogError("[Codex] 小队「" + squad.Name + "」的成员 " + squad.Members[m]
+                            + " 在图鉴花名册里查不到 —— 把 MercSquadDefs 的名单和 AdventureLogCatalog 对齐");
+                }
+            }
+            if (list.Count == 0) continue;
+            y = SpawnMercGrid(list, squad.Name, y);
+        }
+
+        // 未编队条目（剧情 NPC 等）：不占小队位，单独一段收在最后
+        list.Clear();
+        var mercs = AdventureLogCatalog.Mercs;
+        for (int i = 0; i < mercs.Length; i++)
+        {
+            if (mercs[i].HideInCodex) continue;                 // 酒馆 NPC（独眼）不是佣兵，不进图鉴
+            if (MercSquadDefs.Of(mercs[i].Id) != null) continue; // 已经在上面某一队里
+            list.Add(mercs[i]);
+        }
+        if (list.Count > 0) y = SpawnMercGrid(list, "其他人物", y);
+
         y -= BottomBarReserve;
         SetContentHeight(-y + PagePad);
     }
 
-    float SpawnMercSection(MercRosterDefs.MercRarity rarity, string title, float y)
+    /// <summary>
+    /// 按给定名单摊一段佣兵格子（段头 + 每行最多 <see cref="Cols"/> 个）。
+    /// 【2026-12-02】一队只有 3 人，不满一行时整行居中（旧版按稀有度分段、段里人多，左对齐不明显）。
+    /// </summary>
+    float SpawnMercGrid(List<AdventureLogCatalog.MercEntry> list, string title, float y)
     {
         float cellW, cellH;
         GetCellSize(out cellW, out cellH);
-        float gridW = Cols * cellW + (Cols - 1) * CellGapX;
-        y = SpawnSectionBanner(title, y, gridW);
+
+        // 一队只有 3 人：段头宽度跟这一行格子同宽（不再用 4 列满宽，否则横条比内容宽出一截）
+        int perRow = Mathf.Max(1, Mathf.Min(Cols, list.Count));
+        float rowW = perRow * cellW + (perRow - 1) * CellGapX;
+        y = SpawnSectionBanner(title, y, Mathf.Max(rowW, 200f));
+
+        float originX = -rowW * 0.5f;
 
         int col = 0;
         float rowTop = y;
-        float originX = -gridW * 0.5f;
-
-        var list = AdventureLogCatalog.Mercs;
-        for (int i = 0; i < list.Length; i++)
+        for (int i = 0; i < list.Count; i++)
         {
-            var e = list[i];
-            if (e.HideInCodex) continue; // 酒馆 NPC（独眼）不是佣兵，不进图鉴
-            if (AdventureCodex.GetMercRarity(e) != rarity) continue;
             if (col == 0) rowTop = y;
             float x = originX + col * (cellW + CellGapX) + cellW * 0.5f;
-            SpawnMercCell(e, new Vector2(x, rowTop - cellH * 0.5f), cellW, cellH);
+            SpawnMercCell(list[i], new Vector2(x, rowTop - cellH * 0.5f), cellW, cellH);
             col++;
             if (col >= Cols)
             {

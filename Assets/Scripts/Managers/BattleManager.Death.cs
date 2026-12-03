@@ -253,6 +253,9 @@ public partial class BattleManager
     /// </summary>
     void FinalizeHeroDeath()
     {
+        // 【2026-12-02 · B5】格子地图遭遇战失败：短路主线结算（不写冒险日志/不回城走默认链），只回传地图结果。
+        // 非格子战 TryFinish 恒 false，下面一字不改照旧执行；开关关掉即回退。
+        if (GridMapBattleSession.TryFinish(false)) return;
         // 【2026-11-07】确认框是 DDOL，玩家不点「取消」直接按【返回】不会收它 → 回到主界面还挂着。
         // 死亡收尾是「放弃复活」唯一出口，在这里统一收掉（Close 幂等，已关时无副作用）。
         StaminaConfirmPopup.Close();

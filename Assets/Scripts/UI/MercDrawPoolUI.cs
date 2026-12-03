@@ -53,6 +53,8 @@ public partial class MercDrawPoolUI : MonoBehaviour
     /// <summary>本地编辑态（每次操作后从存档重读，改动即时写盘）。
     /// 【2026-10-20 主人拍板】保序 List：队列按玩家放置顺序展示，不再按稀有度自动排序。</summary>
     readonly List<string> _picked = new List<string>();
+    /// <summary>【2026-12-02 B4】当前页签对应的配置槽下标（0/1/2）；切页签只换显示内容，共用同一组 3 格。</summary>
+    int _activeQueue;
 
     const int GridCols = 5;
     const float CardW = 200f;
@@ -172,7 +174,9 @@ public partial class MercDrawPoolUI : MonoBehaviour
         _picked.Clear();
         var data = SaveSystem.Instance?.Data;
         if (data?.mercDrawPool == null) return;
-        foreach (string hireId in data.mercDrawPool)
+        var queue = SquadPresetSystem.QueueOf(data, _activeQueue);
+        if (queue == null) return;
+        foreach (string hireId in queue)
             if (!string.IsNullOrEmpty(hireId) && !_picked.Contains(hireId)) _picked.Add(hireId);
     }
 
@@ -240,6 +244,7 @@ public partial class MercDrawPoolUI : MonoBehaviour
             for (int i = 0; i < poolGrid.childCount; i++)
                 _poolSlots.Add(poolGrid.GetChild(i).gameObject);
         }
+        BindQueueTabs(panel);   // 【2026-12-02 B4】top/duilie1~3 页签接线
 
         _ownedContent = panel != null ? panel.Find("center/OwnedScroll/Content")?.GetComponent<RectTransform>() : null;
 
@@ -391,6 +396,7 @@ public partial class MercDrawPoolUI : MonoBehaviour
             string hireId = i < ordered.Count ? ordered[i] : null;
             RefreshPoolSlot(_poolSlots[i], i, open, hireId);
         }
+        RefreshQueueTabs();   // 【2026-12-02 B4】页签选中/锁定状态跟着当前配置槽走
 
         // 替换点选态：队列已上阵格子盖黄底高亮，点谁换谁（2026-10-17 二次拍板：不弹替换面板）
         if (_swapSelecting) ApplySwapSelectMarks();
