@@ -27,6 +27,9 @@ public class GridMapHud : MonoBehaviour
 
     Text _level;
     Text _quest;
+    GridMapChapterLabel _chapterLabel;
+    GridMapSquadBar _squadBar;
+    GridMapLegendBtn _legendBtn;
     float _nextRefresh;
 
     public static GridMapHud Create(Transform parent)
@@ -87,6 +90,15 @@ public class GridMapHud : MonoBehaviour
             new Vector2(LeftInset, -TopInset - AvatarBox - 8f), new Vector2(BarW, 60f), 19,
             new Color(0.98f, 0.96f, 0.88f));
 
+        // 章节名（2026-12-04 主人要求）：顶条居中，只显示「第X章」
+        h._chapterLabel = GridMapChapterLabel.Create(go.transform);
+
+        // 右侧佣兵队伍卡（2026-12-04 主人要求）：三张竖排，头像+名字+血条
+        h._squadBar = GridMapSquadBar.Create(go.transform);
+
+        // 左下角事件图标图例（2026-12-04 主人要求）：问号按钮 + 弹出面板
+        h._legendBtn = GridMapLegendBtn.Create(go.transform);
+
         // 设置按钮（2026-12-03 主人要求）：复用 SettingsPopupUI（DDOL 弹窗自带 Canvas，自会盖在地图之上）。
         var btnGo = new GameObject("SettingsButton", typeof(RectTransform), typeof(Image), typeof(Button));
         btnGo.transform.SetParent(go.transform, false);
@@ -113,6 +125,32 @@ public class GridMapHud : MonoBehaviour
         btnTxt.color = Color.white;
         btnTxt.raycastTarget = false;
         btnTxt.text = "设置";
+
+        // 节日/活动入口（2026-12-04 主人要求）：资源条下方小图标，暂用文字按钮占位
+        var festGo = new GameObject("FestivalBtn", typeof(RectTransform), typeof(Image), typeof(Button));
+        festGo.transform.SetParent(go.transform, false);
+        var festRt = festGo.GetComponent<RectTransform>();
+        festRt.anchorMin = festRt.anchorMax = new Vector2(1f, 1f);
+        festRt.pivot = new Vector2(1f, 1f);
+        festRt.anchoredPosition = new Vector2(-SettingsBtnRight, -SettingsBtnTop - SettingsBtnH - 8f);
+        festRt.sizeDelta = new Vector2(SettingsBtnW, SettingsBtnH);
+        var festImg = festGo.GetComponent<Image>();
+        festImg.color = new Color(0f, 0f, 0f, 0.5f);
+        var festBtn = festGo.GetComponent<Button>();
+        var festTxtGo = new GameObject("Text", typeof(RectTransform), typeof(Text));
+        festTxtGo.transform.SetParent(festGo.transform, false);
+        var festTxt = festTxtGo.GetComponent<Text>();
+        var festTxtRt = festTxt.rectTransform;
+        festTxtRt.anchorMin = Vector2.zero;
+        festTxtRt.anchorMax = Vector2.one;
+        festTxtRt.offsetMin = Vector2.zero;
+        festTxtRt.offsetMax = Vector2.zero;
+        festTxt.font = GameFonts.GetChinese();
+        festTxt.fontSize = 18;
+        festTxt.alignment = TextAnchor.MiddleCenter;
+        festTxt.color = new Color(1f, 0.85f, 0.4f);
+        festTxt.raycastTarget = false;
+        festTxt.text = "活动";
 
         go.SetActive(false);
         return h;
@@ -147,8 +185,19 @@ public class GridMapHud : MonoBehaviour
         return t;
     }
 
-    public void Show() { gameObject.SetActive(true); Refresh(); }
-    public void Hide() { gameObject.SetActive(false); }
+    public void Show() { gameObject.SetActive(true); Refresh();
+        if (_chapterLabel != null) _chapterLabel.Show();
+        if (_squadBar != null) _squadBar.Show();
+        if (_legendBtn != null) _legendBtn.Show();
+        Debug.Log("[GridMapHud] Show active=" + gameObject.activeSelf + " avatar=" + (transform.Find("Avatar") != null) + " quest=" + (_quest != null) + " chapter=" + (_chapterLabel != null) + " squad=" + (_squadBar != null) + " legend=" + (_legendBtn != null));
+    }
+    public void Hide()
+    {
+        if (_chapterLabel != null) _chapterLabel.Hide();
+        if (_squadBar != null) _squadBar.Hide();
+        if (_legendBtn != null) _legendBtn.Hide();
+        gameObject.SetActive(false);
+    }
 
     void Update()
     {

@@ -47,7 +47,7 @@ public static class GridMapEntryLoading
     /// <para><paramref name="bgResource"/>：背景图资源路径；null/空 = 进图默认 loading02，
     /// 战斗出来回图传 <see cref="ReturnBgResource"/>（loading03）。只换背景，预制体其余节点不动。</para>
     /// </summary>
-    public static void RunWithLoading(Action heavy, string bgResource = null)
+    public static void RunWithLoading(Action heavy, string bgResource = null, Action onComplete = null)
     {
         if (heavy == null) return;
         if (string.IsNullOrEmpty(bgResource)) bgResource = EnterResource;
@@ -60,6 +60,7 @@ public static class GridMapEntryLoading
             Debug.LogError("[GridMapEntryLoading] 缺少 LoadingUI 预制体 Resources/" + LoadingUI.ResourcePath +
                            " —— 本次不盖 loading 直接开图");
             heavy();
+            onComplete?.Invoke();
             return;
         }
 
@@ -77,10 +78,10 @@ public static class GridMapEntryLoading
         group.blocksRaycasts = true;              // 遮罩期挡住一切点击，防连点穿透到底下正在建的地图
 
         var host = go.AddComponent<Host>();
-        host.Run(Routine(host, group, heavy));
+        host.Run(Routine(host, group, heavy, onComplete));
     }
 
-    static IEnumerator Routine(Host host, CanvasGroup group, Action heavy)
+    static IEnumerator Routine(Host host, CanvasGroup group, Action heavy, Action onComplete)
     {
         yield return null;   // 让 loading 真渲染一帧，再干重活
         try { heavy(); }
@@ -100,6 +101,7 @@ public static class GridMapEntryLoading
         }
         if (host != null) UnityEngine.Object.Destroy(host.gameObject);
         if (_current == host.gameObject) _current = null;
+        onComplete?.Invoke();   // 【2026-12-04】遮罩收完后回调（章末剧情补播用）
     }
 
     // ─────────────────────────────────────────────────────────────

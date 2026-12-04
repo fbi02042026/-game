@@ -205,6 +205,22 @@ public static class MainQuestSystem
     }
 
     /// <summary>
+    /// 【2026-12-04 主人拍板】章节进度（单一出口）：该章已完成主线任务数 / 该章主线任务总数。
+    /// 分母取 quest.csv 的 chapter 归属（不写死，后期加任务只改表）；分子与任务面板页头「本章 X/Y」同源。
+    /// <para>回访任务按它自己的 chapter 列归属计数，与「去哪张地图做」无关：
+    /// 第二章任务链里要求回第一章森林做的那条，chapter=2 → 算第二章 +1；配成 chapter=1 则算第一章。
+    /// 机制不预设「任务必须在当前章地图上完成」，策划改表即可。</para>
+    /// </summary>
+    public static void ChapterMainQuestProgress(int chapter, out int done, out int total)
+    {
+        var views = ChapterViews(chapter);
+        total = views.Count;
+        done = 0;
+        for (int i = 0; i < views.Count; i++)
+            if (views[i].done) done++;
+    }
+
+    /// <summary>
     /// 当前这一条挑战（线性链：困难 1→8）。
     /// 「当前」= 链上第一条**还没结算过**的（mainQuestDone 里没有它），**不是**「进度未达成」——
     /// 否则玩家刚打完、Tick 还没发奖时就会被跳过，直接漏发一条。
@@ -377,9 +393,12 @@ public static class MainQuestSystem
             case MainQuestType.ClearStages:
             {
                 // 密度行（2026-10-26）：基线 = 首次评估时本章已通关数，之后每多通一关 +1。
-                // 不新增存档字段，复用 mainQuestBase 基线机制（Tick 轮询达标即结算）。
+                // 【2026-12-04 格子地图任务触发】横版进度与格子进度取 max，基线机制沿用 mainQuestBase。
                 int cur = d.ClearedStageCountInChapter(def.chapter);
-                return Math.Max(0, cur - Baseline(def.id, cur));
+                int gridWins = (d.gridBattleWinsByChapter != null && def.chapter >= 0 && def.chapter < d.gridBattleWinsByChapter.Length)
+                    ? d.gridBattleWinsByChapter[def.chapter] : 0;
+                int effective = Math.Max(cur, gridWins);
+                return Math.Max(0, effective - Baseline(def.id, effective));
             }
 
             case MainQuestType.TalkNpc:
@@ -438,6 +457,49 @@ public static class MainQuestSystem
     public static void NotifyTalk(string npcId)
     {
         BumpCount(def => def.type == MainQuestType.TalkNpc && def.param == npcId);
+    }
+
+    /// <summary>
+    /// 【2026-12-04 格子地图任务触发·主人拍板口径】到达第 nodeIndex 个任务节点时调用：
+    /// 🔴 clear_stage（战斗类）**不在节点到达时完成**——必须打赢对应战斗才算（走 NotifyGridBattleWon）；
+    /// 🔴 talk_npc / recruit_merc / upgrade_talent / guide_log（寻找类）在城镇完成，格子图内不触发。
+    /// 本方法保留为空操作（未来若有「到达即完成」的寻找类任务再接入）。
+    /// </summary>
+    public static void NotifyNodePassed(int chapter, int nodeIndex)
+    {
+        // 2026-12-04 主人拍板：战斗类打赢才算，寻找类找到即完成（城镇触发）。
+        // 格子图内节点到达不自动完成任何任务。
+    }
+
+    /// <summary>
+    /// 【2026-12-04 格子地图任务触发】格子图内打赢一场 → 本章格子胜利数 +1 → 落盘。
+    /// 🔴 主人拍板口径：clear_stage（战斗类）打赢才算完成——每打赢一场完成下一条未完成的 clear_stage。
+    /// density 行（clear_stages）进度取 max(横版, 格子) - 基线，由 Tick 自动结算。
+    /// 横版结算路径不经过此处，零污染。
+    /// </summary>
+    public static void NotifyGridBattleWon(int chapter)
+    {
+        EnsureMigrated();
+        var d = Data;
+        if (d == null) return;
+        if (d.gridBattleWinsByChapter == null || chapter < 0 || chapter >= d.gridBattleWinsByChapter.Length)
+        {
+            Debug.LogError("[MainQuest] NotifyGridBattleWon 章节越界或数组未初始化：chapter=" + chapter);
+            return;
+        }
+        d.gridBattleWinsByChapter[chapter]++;
+        Persist();
+
+        // 🔴 打赢一场 → 完成下一条未完成的 clear_stage（战斗类打赢才算）
+        var defs = MainQuestDefs.QuestsOf(chapter);
+        for (int i = 0; i < defs.Count; i++)
+        {
+            var def = defs[i];
+            if (def.type != MainQuestType.ClearStage) continue;
+            if (IsDone(def)) continue;             // 已完成跳过
+            Complete(def);
+            return;                                // 一次只完成一条
+        }
     }
 
     /// <summary>引导游标到达日志页时推进「第一份委托」：唯一公开出口，内部仍走 BumpCount。</summary>

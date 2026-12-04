@@ -366,7 +366,7 @@ public static partial class GridMapDefs
         // 【2026-12-03 主人拍板】出生点周边 2 格范围必须开放：
         // 菱形半径 2 内的 Blocked 岩壁全部挖成 Walkable（只挖阻挡格，不覆盖任务/战斗/事件格），
         // 并清掉阻挡装饰与坏天气 —— 出生就能看见、能走开，不被岩壁围死。
-        OpenSpawnArea(map, map.startCol, map.startRow, 2);
+        OpenSpawnArea(map, map.startCol, map.startRow, 3);
         ForceKind(map, map.bossCol, map.bossRow, GridCellKind.Boss);
         if (!map.questIndices.Contains(map.Index(map.bossCol, map.bossRow)))
             map.questIndices.Add(map.Index(map.bossCol, map.bossRow));
@@ -991,6 +991,7 @@ public static partial class GridMapDefs
     /// <summary>
     /// 【2026-12-03 主人拍板】出生点周边开放：菱形半径 radius 内只把 Blocked 挖成 Walkable，
     /// 不覆盖任务/战斗/商店/事件等已有玩法格；阻挡装饰与坏天气一并清掉，让出生区视觉开阔。
+    /// 【2026-12-04 主人反馈「不要只有这么一小点」】半径 2→3。
     /// </summary>
     static void OpenSpawnArea(GridMapData map, int col, int row, int radius)
     {

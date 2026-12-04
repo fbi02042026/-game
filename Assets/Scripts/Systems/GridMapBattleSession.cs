@@ -37,6 +37,8 @@ public static class GridMapBattleSession
     static bool _arenaIsBoss;
     /// <summary>胜利待发装备：回城 UI 恢复后再弹（避免被 loading03 遮罩盖住），弹完即清。</summary>
     static EquipInstance _pendingArenaEquip;
+    /// <summary>【2026-12-04 章末剧情补播】Boss 胜利后待播的章号（0 = 无待播）。RestoreOnTown 遮罩收完后播一次。</summary>
+    static int _pendingPostBossStory;
 
     /// <summary>当前地图棋子应使用的穿戴快照（首次进图为开局套，回城为上一场战斗的穿戴）。</summary>
     public static GridMapCostumeSnapshot CostumeSnapshot => _costumeSnapshot;
@@ -253,6 +255,8 @@ public static class GridMapBattleSession
         // 战斗里没抓到装备（异常/空背包）就回退职业开局套，别让棋子裸着回来。
         // 【2026-12-03 主人拍板「出来也要加载 用 loading03」】回图也走一遍 loading 遮罩
         //（图用 loading03，与进图的 loading02 区分），盖住回城后的地图重建重活。
+        int storyChapter = _pendingPostBossStory;
+        _pendingPostBossStory = 0;   // 先取后清，防重入
         GridMapEntryLoading.RunWithLoading(
             () =>
             {
@@ -266,7 +270,19 @@ public static class GridMapBattleSession
                     GlobalToastUI.Show($"恭喜获得【{eq.equipName}】，实力大增！", true);
                 }
             },
-            GridMapEntryLoading.ReturnBgResource);
+            GridMapEntryLoading.ReturnBgResource,
+            // 【2026-12-04 章末剧情补播】遮罩收完后播章末剧情（GridMapUI.MonoBehaviour 可起协程）
+            () =>
+            {
+                if (storyChapter > 0)
+                {
+                    var ui = GridMapUI.Instance;
+                    if (ui != null)
+                        ui.PlayPostBossStory(storyChapter);
+                    else
+                        Debug.LogWarning("[GridMapSession] 章末剧情补播：GridMapUI 未就绪，跳过");
+                }
+            });
     }
 
     static void WireOnce()
@@ -312,6 +328,8 @@ public static class GridMapBattleSession
         }
         data.MarkChapterCleared(_chapterId);
         SaveSystem.Instance?.Save();
+        // 【2026-12-04 章末剧情补播】置待播旗：RestoreOnTown 遮罩收完后播一次
+        _pendingPostBossStory = _chapterId;
         Debug.Log($"[GridMapSession] 第 {_chapterId} 章通关，已写解锁档");
     }
 }

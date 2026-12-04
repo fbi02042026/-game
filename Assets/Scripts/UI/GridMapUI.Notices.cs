@@ -23,9 +23,46 @@ public partial class GridMapUI
         if (cell.kind == GridCellKind.Spot) { GrantSpotReward(idx); return; }   // 【2026-12-03 探索层】采集点：踩上即得，不弹窗
         if (cell.kind == GridCellKind.Rest) { GrantRestReward(idx); return; }   // 【2026-12-03】歇脚地真回体力（一次性）
         if (cell.kind == GridCellKind.Chest) { GrantChestReward(idx); return; }
+        // 【2026-12-04 任务触发】Story 格 = 任务节点：弹当前主线任务卡（标题/描述/奖励）
+        if (cell.kind == GridCellKind.Story && _run != null)
+        {
+            ShowQuestNodeCard(idx);
+            return;
+        }
         // 剧情 / 事件的具体文案与图标走 grid_map_event.csv（按 contentId 取）；没绑内容回退类型默认图与文案
         Sprite icon = GetIconByName(GridMapEventNotice.IconNameOf(cell.contentId));
         if (icon == null) icon = GetIcon(cell.kind);
         GridMapEventNotice.Show(cell.kind, icon, cell.contentId);
+    }
+
+    /// <summary>
+    /// 【2026-12-04 任务触发】Story 格到达时弹当前主线任务卡：
+    /// 标题 = 当前第一条未完成任务的 title；正文 = AutoDesc + 奖励行；
+    /// 全章任务完成 → 回退通用告知文案（「这一格和任务有关…」），不弹空卡。
+    /// </summary>
+    void ShowQuestNodeCard(int idx)
+    {
+        int chapter = _run.ChapterId;
+        var views = MainQuestSystem.ChapterViews(chapter);
+        // 找第一条未完成任务
+        MainQuestDef? cur = null;
+        for (int i = 0; i < views.Count; i++)
+        {
+            if (!views[i].done) { cur = views[i].def; break; }
+        }
+        if (cur == null)
+        {
+            // 全章任务完成 → 回退通用告知
+            GridMapEventNotice.Show(GridCellKind.Story, GetIcon(GridCellKind.Story), 0);
+            return;
+        }
+        // 奖励行口径照 QuestPanelUI.RefreshMain
+        string reward = cur.Value.rewardStones > 0
+            ? "奖励：天赋石 ×" + cur.Value.rewardStones
+            : "奖励：随章节里程碑里程序释放";
+        if (cur.Value.rewardGold > 0)
+            reward += "　奖励：金币 ×" + cur.Value.rewardGold;
+        string body = MainQuestDefs.AutoDesc(cur.Value) + "　" + reward;
+        StaminaConfirmPopup.ShowNotice(cur.Value.title, body, "知道了", null, GetIcon(GridCellKind.Story));
     }
 }

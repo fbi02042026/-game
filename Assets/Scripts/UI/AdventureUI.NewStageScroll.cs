@@ -143,14 +143,19 @@ public partial class AdventureUI
 
         // ---- 内容包围盒（相对视口中心）：先算再建父节点，搬完不用再挪 ----
         float minX = float.MaxValue, maxX = float.MinValue, minY = float.MaxValue, maxY = float.MinValue;
-        float rowHVp = 0f;   // 单行在视口局部的高（上下加余量用）
+        // 【17:0x 修单位 bug】单行在「视口局部」的高。血教训：旧写法 r.height * rt.lossyScale.y
+        // 是世界单位（lossyScale 含整块 localScale 放大），而 minY/maxY 是 vp.InverseTransformPoint
+        // 的视口局部单位——整块被 FitNewStageToContainer 放大 ~1.6 倍后 pad 被放大倍数污染，
+        // 首行/尾行永远到不了视口中心 → 开局 SnapNow 被钳住停在默认中位（正好第 4/5 章之间），
+        // 主人看到的就是「一上来第四章、第一章看不到」。必须用同一套局部单位算。
+        float rowHVp = 0f;
         for (int i = 0; i < _newStageRows.Length; i++)
         {
             var img = _newStageRows[i];
             if (img == null) continue;
             var rt = (RectTransform)img.transform;
             var r = rt.rect;
-            rowHVp = Mathf.Max(rowHVp, r.height * rt.lossyScale.y);
+            float rowMinY = float.MaxValue, rowMaxY = float.MinValue;
             for (int c = 0; c < 4; c++)
             {
                 float cx = (c == 0 || c == 2) ? r.xMin : r.xMax;
@@ -158,12 +163,16 @@ public partial class AdventureUI
                 Vector2 p = vp.InverseTransformPoint(rt.TransformPoint(new Vector3(cx, cy, 0f)));
                 minX = Mathf.Min(minX, p.x); maxX = Mathf.Max(maxX, p.x);
                 minY = Mathf.Min(minY, p.y); maxY = Mathf.Max(maxY, p.y);
+                rowMinY = Mathf.Min(rowMinY, p.y); rowMaxY = Mathf.Max(rowMaxY, p.y);
             }
+            rowHVp = Mathf.Max(rowHVp, rowMaxY - rowMinY);
         }
 
         // 【2026-12-04 修复「滑不到第一章」】上下各加半屏余量：首行/尾行也能吸附到视口正中。
         // 否则 ClampContentY 只允许 ±(内容高-视口高)/2，第 1 章永远到不了中心、贴在视口顶看不全。
-        float pad = Mathf.Max(0f, (top - bottom - rowHVp) * 0.5f);
+        // （17:0x 修正：vpH 直接取视口局部 rect.height，与 minY/maxY/rowHVp 同单位。）
+        float vpH = vp.rect.height;
+        float pad = Mathf.Max(0f, (vpH - rowHVp) * 0.5f);
         minY -= pad;
         maxY += pad;
 

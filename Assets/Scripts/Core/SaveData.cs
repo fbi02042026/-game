@@ -870,6 +870,10 @@ public class SaveData
     public List<StringIntEntry> mainQuestBaseEntries = new List<StringIntEntry>();
     [NonSerialized] public Dictionary<string, int> mainQuestBase = new Dictionary<string, int>();
 
+    /// <summary>【2026-12-04 格子地图任务触发】每章在格子图内打赢的战斗数（density 行 clear_stages 进度源）。
+    /// 横版 clearedStages 不经过此处，两渠道进度取 max，基线机制沿用 mainQuestBase。</summary>
+    public int[] gridBattleWinsByChapter = new int[9];
+
     /// <summary>洗点次数（天赋系统只读，本文件只负责加字段）。</summary>
     public int respecCount = 0;
     /// <summary>背包已解锁行数，默认 3（与 GameConfig 默认值保持一致）。</summary>

@@ -155,12 +155,16 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         ui.gameObject.SetActive(true);
         ui.transform.SetAsLastSibling();
         if (ui._hud != null) ui._hud.Show();
+        ui.ApplyChapterBg();   // 换章 / 首次进图都按当前章节重取一张
         // 顶条资源（金币/钻石/体力）走项目唯一资源条，借到本页；Hide 时归还（成对）。
         // 【2026-12-03 主人拍板「要有金币 钻石和体力 方便玩家直接获取体力」】
         // 用 GoldDiaStamina 三列一排（体力列临时迁进条根，否则被本页全屏遮罩盖住）；
         // 体力加号随列一起搬进来，点它 = 顶条同一条购买链 ResourceAdRewards.TryClaimStamina。
-        ResourceStrip.Show(ui.transform, ResourceStrip.Mode.GoldDiaStamina);
-        ui.ApplyChapterBg();   // 换章 / 首次进图都按当前章节重取一张
+        // 【2026-12-04 修复】必须在 ApplyChapterBg 之后调：ChapterBg 铺满整屏，
+        // 先调 Show 会被 ChapterBg 盖住（Show 里 SetAsLastSibling 虽在 ChapterBg 之后建，
+        // 但 ApplyChapterBg 可能改 ChapterBg 属性覆盖条）。
+        bool stripOk = ResourceStrip.Show(ui.transform, ResourceStrip.Mode.GoldDiaStamina);
+        Debug.Log("[GridMapUI] ResourceStrip.Show=" + stripOk + " hud=" + (ui._hud != null));
         // 云层按章开关：chapter_theme_map 表 clouds 列驱动（off=无云，其余=有云），换章即生效（2026-12-03 主人要求）
         int cloudChapter = ChapterManager.Instance != null ? ChapterManager.Instance.currentChapter : 1;
         GridMapCloudLayer.SetEnabled(ChapterThemeMapTable.CloudsEnabled(cloudChapter));
@@ -170,9 +174,10 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         // 否则按 scale=1 算出来的落点会把玩家顶出屏幕（CenterOnPlayer/ClampContent 现已按 scale 反算）。
         ui._content.localScale = Vector3.one * DefaultContentScale;
         ui.CenterOnPlayer();
-        // 【2026-12-03 主人拍板】出生点周边固定揭开 2 格（不走天气/夜晚减半径），
-        // 配合 GridMapDefs.OpenSpawnArea 挖开的 2 格可走区，出生即看得见、走得开。
-        ui._fog.RefreshVisible(ui._run.CurCol, ui._run.CurRow, 2);
+        // 【2026-12-03 主人拍板】出生点周边固定揭开 3 格（不走天气/夜晚减半径），
+        // 配合 GridMapDefs.OpenSpawnArea 挖开的 3 格可走区，出生即看得见、走得开。
+        // 【2026-12-04 主人反馈「不要只有这么一小点」】半径 2→3。
+        ui._fog.RefreshVisible(ui._run.CurCol, ui._run.CurRow, 3);
         // 【2026-12-04 诊断】出生点迷雾揭开后抽查：中心格 + 半径2边缘格
         Debug.Log("[GridMapUI] 迷雾揭开: 中心(" + ui._run.CurCol + "," + ui._run.CurRow + ") 中心可见=" + ui._fog.VisibilityOfIndex(ui._run.Data.Index(ui._run.CurCol, ui._run.CurRow)));
         ui.RefreshAll();
@@ -821,6 +826,13 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
 
     void OnQuestNodeCompleted(int cellIndex)
     {
+        // 【2026-12-04 任务触发】到达新任务节点 → 推进 clear_stage 类主线任务（第 i 节点完成第 i-1 条）
+        if (_run != null)
+        {
+            int nodeIdx = _run.QuestOrderIndexOf(cellIndex);
+            if (nodeIdx > 0)   // 节点 0 不完成任何任务（第一条由节点 1 完成）
+                MainQuestSystem.NotifyNodePassed(_run.ChapterId, nodeIdx);
+        }
         UIManager.Instance?.ShowToast("任务节点完成，已推进任务链。");
         // 【2026-12-04 区域锁】任务节点推进即解锁下一区；新解锁区刷新云/图标并提示
         if (_regionLock != null && _run != null)

@@ -333,6 +333,9 @@ public partial class GridMapRun
             CompleteChapter();
         }
 
+        // 【2026-12-04 格子地图任务触发】打赢一场 → 密度行 clear_stages 进度 +1（横版不经过此处）
+        MainQuestSystem.NotifyGridBattleWon(_chapterId);
+
         var h = OnBattleResolved;
         if (h != null) h(cellIndex, true);
     }
@@ -562,6 +565,13 @@ public partial class GridMapRun
     public bool IsConsumed(int col, int row) { return _data.Get(col, row).consumed; }
     public bool IsBattleCleared(int cellIndex) { return _battleCleared.Contains(cellIndex); }
     public bool IsQuestCell(int cellIndex) { return _data.questIndices.Contains(cellIndex); }
+    /// <summary>该格是第几个任务节点（0 起，按 questIndices 顺序）；不是节点返回 -1。</summary>
+    public int QuestOrderIndexOf(int cellIndex)
+    {
+        for (int i = 0; i < _data.questIndices.Count; i++)
+            if (_data.questIndices[i] == cellIndex) return i;
+        return -1;
+    }
     public bool IsCompletedQuestCell(int cellIndex)
     {
         for (int i = 0; i < _questIndex && i < _data.questIndices.Count; i++)

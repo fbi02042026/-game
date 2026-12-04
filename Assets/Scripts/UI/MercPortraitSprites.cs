@@ -6,8 +6,9 @@ using UnityEditor;
 #endif
 
 /// <summary>
-/// 佣兵头像/立绘统一加载：H001~H023、C001~C004、player，以及剧情 NPC（前台/会长）。
-/// 优先 Resources/Icons/MercHead|MercStand；Editor 可直读 Art 目录。
+/// 佣兵头像/立绘统一加载：H001~H024、C001~C004、player，以及剧情 NPC（前台/会长）。
+/// 头像唯一加载点 Resources/Icons/MercHead、立绘唯一加载点 Resources/Icons/MercStand
+///（2026-12-04 去重，两处 Art 暂存区均已删，编辑器回退一并去掉）。
 /// </summary>
 public static class MercPortraitSprites
 {
@@ -24,18 +25,9 @@ public static class MercPortraitSprites
         if (HeadCache.TryGetValue(hireId, out var cached) && cached != null)
             return cached;
 
-        Sprite sp = null;
-#if UNITY_EDITOR
-        // 2026-09-28 主人拍板：编辑器不再优先读美术源目录，改走 Resources，缺图露白框。
-        if (DeviceParity.EditorFallbackEnabled)
-            sp = LoadEditorHead(hireId);
-#endif
-        if (sp == null)
-            sp = LoadFromResources(ContentPaths.Icons.MercHead, hireId);
-#if UNITY_EDITOR
-        if (sp == null && DeviceParity.EditorFallbackEnabled)
-            sp = LoadEditorHead(hireId);
-#endif
+        // 【2026-12-04 头像去重】头像唯一加载点 = Resources/UI/Icons/MercHead（原 Art/UI/Icons/佣兵头像
+        // 暂存区已删，编辑器回退一并去掉）。缺图露白框报错，不回退美术源。
+        Sprite sp = LoadFromResources(ContentPaths.Icons.MercHead, hireId);
         if (sp == null)
             DeviceParity.ReportMissing(ContentPaths.Icons.MercHead + "/" + hireId, "佣兵头像");
         if (sp != null)
@@ -50,12 +42,9 @@ public static class MercPortraitSprites
         if (StandCache.TryGetValue(hireId, out var cached) && cached != null)
             return cached;
 
-        // 2026-09-28 主人拍板：编辑器不再优先读美术源目录，改走 Resources，缺图露白框。
+        // 【2026-12-04 立绘去重】立绘唯一加载点 = Resources/UI/Icons/MercStand（原 Art/UI/Icons/佣兵立绘
+        // 暂存区已删，编辑器回退一并去掉）。缺图露白框报错，不回退美术源。
         Sprite sp = null;
-#if UNITY_EDITOR
-        if (DeviceParity.EditorFallbackEnabled)
-            sp = LoadEditorStand(hireId);
-#endif
         // 老板娘专属立绘在 Resources/Art/UI/Tavern/，不在 MercStand 目录（2026-10-15 接上）
         if (sp == null && hireId == "landlady")
             sp = LoadFromResources("UI/Art/Tavern", "酒吧老板娘");
@@ -96,42 +85,4 @@ public static class MercPortraitSprites
         return made;
     }
 
-#if UNITY_EDITOR
-    const string ArtHeadDir = "Assets/Art/UI/Icons/佣兵头像";
-    const string ArtStandDir = "Assets/Art/UI/Icons/佣兵立绘";
-
-    static Sprite LoadEditorHead(string hireId)
-    {
-        if (hireId == "player")
-            return LoadEditorSprite(ArtHeadDir + "/玩家.png");
-        return LoadEditorSprite(ArtHeadDir + "/" + hireId + ".png");
-    }
-
-    static Sprite LoadEditorStand(string hireId)
-    {
-        if (hireId == "player")
-            return LoadEditorSprite(ArtStandDir + "/佣兵立绘_玩家.png");
-        // 老板娘专属立绘（2026-10-15）：只在 Resources/Art/UI/Tavern/，不复制进美术源目录
-        if (hireId == "landlady")
-            return LoadEditorSprite("Assets/Resources/UI/Art/Tavern/酒吧老板娘.png");
-        if (hireId == "receptionist_sitting")   // 【2026-11-04 站姿改造】坐姿源图挂 sitting；站姿(receptionist)走 Resources 本名
-            return LoadEditorSprite(ArtStandDir + "/前台小姐.png");
-        if (hireId == "guildmaster_sitting")    // 【2026-11-04 站姿改造】同上
-            return LoadEditorSprite(ArtStandDir + "/会长——大众.png");
-        if (hireId == "guildmaster_hidden")
-            return LoadEditorSprite(ArtStandDir + "/会长——阴暗.png");
-        return LoadEditorSprite(ArtStandDir + "/佣兵立绘_" + hireId + ".png");
-    }
-
-    static Sprite LoadEditorSprite(string assetPath)
-    {
-        var sp = AssetDatabase.LoadAssetAtPath<Sprite>(assetPath);
-        if (sp != null) return sp;
-        var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
-        return SpriteFromTexture(tex, System.IO.Path.GetFileNameWithoutExtension(assetPath));
-    }
-#else
-    static Sprite LoadEditorHead(string hireId) => null;
-    static Sprite LoadEditorStand(string hireId) => null;
-#endif
 }

@@ -7,7 +7,7 @@ using UnityEngine.UI;
 /// <para>· 未解锁区域：不画事件图标/底框（由 GridMapTile 侧藏），只留地块 + 阻挡，再叠一层云雾；</para>
 /// <para>· 云按格心放置，用主人调好尺寸的整张图（256×256 图幅），alpha×0.8（80% 不透，透出地形轮廓）；</para>
 /// <para>· 🔴 无缝：图四边全透明、云团只占 64%，单格放会露缝 → 每格云放大到 &gt; 格距(2×StepX=238 / 2×StepY=130)
-///   让相邻云团重叠盖缝；实测放大倍数 CloudScale 取 1.15（图幅 256 → 294 &gt; 238）。</para>
+///   让相邻云团重叠盖缝；【2026-12-04 主人反馈「云太大了」】CloudScale 1.15→1.0，用原始尺寸。</para>
 /// <para>· 动态 A「缓漂 + 错落」（主人 12-04 选）：整层缓慢右移 + 逐行正弦上下浮动，云不死板；</para>
 /// <para>· 挂 _content 下独立层容器，只实例化视口内的锁区格，滚出即回池；raycastTarget=false 不拦点击。</para>
 /// </summary>
@@ -15,8 +15,8 @@ public class GridMapRegionCloud : MonoBehaviour
 {
     const string SpritePath = "UI/Art/格子地图/grid_fog_cloud";
 
-    /// <summary>云图放大倍数：让相邻云团重叠无缝（256×1.15≈294 &gt; 横向格距 238）。</summary>
-    const float CloudScale = 1.15f;
+    /// <summary>云图放大倍数：1.0 = 用主人调好尺寸的原始大小（278×282），不再放大。</summary>
+    const float CloudScale = 1.0f;
     /// <summary>云整体显示不透明度：80% 不透（主人拍板），透出下层地形轮廓。</summary>
     const float CloudAlpha = 0.8f;
 

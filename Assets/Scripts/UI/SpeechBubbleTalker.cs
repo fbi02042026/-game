@@ -87,11 +87,11 @@ public class SpeechBubbleTalker : MonoBehaviour
     Coroutine _loop;
     bool _busy;
 
-    // —— 前台表情立绘（2026-10-18 主人补图：Resources/UI/Icons/佣兵立绘/前台小姐害羞/生气.png）——
+    // —— 前台表情立绘（2026-10-18 主人补图；2026-12-04 立绘去重迁至 MercStand）——
     // 显示节点是 GuildHallUI 的看板（看板/show 的 Image）；仅当看板还是默认前台图时生效，
     // 玩家点 Turn 换成佣兵立绘后不套前台表情（防止张冠李戴）。
-    const string FaceShyPath = "UI/Icons/佣兵立绘/前台小姐害羞";
-    const string FaceAngryPath = "UI/Icons/佣兵立绘/前台小姐生气";
+    const string FaceShyPath = "UI/Icons/MercStand/前台小姐害羞";
+    const string FaceAngryPath = "UI/Icons/MercStand/前台小姐生气";
     const float FaceHoldSeconds = 1.2f;
     const int PokeAngryClicks = 5;          // 5 秒内连点 5 次 → 生气脸 + 专属台词
     const float PokeWindowSeconds = 5f;

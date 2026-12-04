@@ -26,7 +26,9 @@ public class NewStageBackdrop : MonoBehaviour
     {
         if (_front != null) return;
         _front = CreateLayer("BackA");
-        _back = CreateLayer("BackB");
+        _back  = CreateLayer("BackB");
+        _frontCg = _front.GetComponent<CanvasGroup>();
+        _backCg  = _back.GetComponent<CanvasGroup>();
     }
 
     Image CreateLayer(string layerName)

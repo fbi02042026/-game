@@ -43,7 +43,7 @@ public partial class AdventureUI
     Image _newStageFocusArt;
     Text _newStageFocusLabel;
     Text _newStageFocusState;
-    /// <summary>焦点卡底条：通关进度（X/Y 动态）与「点击探索 ▸ / 先通关上一章」提示。</summary>
+    /// <summary>焦点卡底条：章节进度（X/Y 动态）与「点击探索 ▸ / 先通关上一章」提示。</summary>
     Text _newStageFocusProgress;
     Text _newStageFocusGoHint;
     /// <summary>列表上方「选择章节」提示文字（prefab 节点，运行时只定位）。</summary>
@@ -108,14 +108,17 @@ public partial class AdventureUI
 
         var art = go.GetComponent<Image>();
         art.raycastTarget = false;
+        // 【17:0x 与 prefab 版同口径】底图半透（上下黑条不再死黑）；Art 区上下对称 30.5，
+        // 图 354x89 正好铺满 Art 区，自带金框线贴边完整可见（prefab 版焦点卡正常时走不到这）。
+        art.color = new Color(0.04f, 0.07f, 0.06f, 0.55f);
         // Art 子节点：图限制在上下黑条之间、保比例，图自带的金色边框完整可见。
         var artGo = new GameObject("Art", typeof(RectTransform), typeof(Image));
         var artRt = (RectTransform)artGo.transform;
         artRt.SetParent(rt, false);
         artRt.anchorMin = Vector2.zero;
         artRt.anchorMax = Vector2.one;
-        artRt.offsetMin = new Vector2(0f, 28f);
-        artRt.offsetMax = new Vector2(0f, -32f);
+        artRt.offsetMin = new Vector2(0f, 30.5f);
+        artRt.offsetMax = new Vector2(0f, -30.5f);
         var artImg = artGo.GetComponent<Image>();
         artImg.raycastTarget = false;
         artImg.preserveAspect = true;
@@ -139,7 +142,7 @@ public partial class AdventureUI
         _newStageFocusState = CreateNewStageRightText(topBar, baseText.font, 18f,
             new Color(0.81f, 0.88f, 0.77f, 1f), TextAnchor.MiddleRight);
 
-        // 底条：通关进度 + 进入提示（与 prefab 版同构）。
+        // 底条：章节进度 + 进入提示（与 prefab 版同构）。
         var bottomGo = new GameObject("BottomBar", typeof(RectTransform), typeof(Image));
         var bottom = (RectTransform)bottomGo.transform;
         bottom.SetParent(rt, false);
@@ -382,9 +385,12 @@ public partial class AdventureUI
             _newStageFocusState.text = unlocked ? "已解锁 · 进入" : "未开放";
         if (_newStageFocusProgress != null)
         {
-            int total = ActProgressionDefs.StageCountOf(chapter);
-            int cleared = SaveSystem.Instance?.Data?.ClearedStageCountInChapter(chapter) ?? 0;
-            _newStageFocusProgress.text = "通关进度 " + Mathf.Min(cleared, total) + "/" + total;
+            // 【2026-12-04 主人拍板】「通关进度 X/10」→「章节进度 X/Y」：
+            // 分母 = 该章主线任务条数（quest.csv，不写死）；分子 = 已完成条数，与任务面板「本章 X/Y」同源。
+            // 回访任务按 chapter 归属计数（去哪张地图做不影响），后期加任务只改表。
+            int done, total;
+            MainQuestSystem.ChapterMainQuestProgress(chapter, out done, out total);
+            _newStageFocusProgress.text = "章节进度 " + done + "/" + total;
         }
         if (_newStageFocusGoHint != null)
             _newStageFocusGoHint.text = unlocked ? "点击探索 ▸" : "先通关上一章";
@@ -420,8 +426,6 @@ public class NewStageSnapAgent : MonoBehaviour
     readonly Vector3[] _corners = new Vector3[4];
     float[] _dy;
     float[] _sortBuf;
-    int _center = -1;
-    int _settled = -1;
     int _clickTarget = -1;
     int _pendingSnap = -1;       // 【12-04 修复】延迟对中：等布局落定（倒数帧数）再 SnapNow
     int _pendingSnapFrames = -1;
@@ -461,8 +465,6 @@ public class NewStageSnapAgent : MonoBehaviour
         float dy = RowCenterY(_rows[i]);
         var p = _content.anchoredPosition;
         _content.anchoredPosition = new Vector2(p.x, ClampContentY(p.y - dy));
-        _center = i;
-        _settled = i;
         _clickTarget = -1;
     }
 
@@ -502,7 +504,6 @@ public class NewStageSnapAgent : MonoBehaviour
         if (best < 0) return;
 
         float pitch = CurrentPitch();
-
         // 【12-04 主人口径】缩放/金框以「选中章」为锚：选中恒最大，向上下按列表距离依次缩小。
         int sel = _owner.NewStageSelectedIndex0;
         float lerpT = 1f - Mathf.Pow(0.85f, Time.unscaledDeltaTime * 60f);
@@ -539,12 +540,8 @@ public class NewStageSnapAgent : MonoBehaviour
                 _borders[i].gameObject.SetActive(isSel);
         }
 
-        if (best != _center)
-        {
-            _center = best;
-            _owner.NewStageTick();
-            _owner.OnNewStageCenterChanged(best + 1);
-        }
+        // 【17:0x 主人口径「最上面那个显示当前选择的」】焦点卡只跟选中章（点击才变，默认=打到的章），
+        // 不再跟视口中心滚动刷新（原 if (best != _center) 段已删）——自由滚动时不抢焦点卡。
 
         if (!_owner.NewStageDragNow && _clickTarget >= 0)
         {
@@ -562,16 +559,9 @@ public class NewStageSnapAgent : MonoBehaviour
             return;
         }
 
-        if (!_owner.NewStageDragNow && _scroll.velocity.magnitude < AdventureUI.NewStageSnapVelocity)
-        {
-            float target = ClampContentY(_content.anchoredPosition.y - _dy[best]);
-            float t = 1f - Mathf.Pow(0.75f, Time.unscaledDeltaTime * 60f);
-            float y = Mathf.Lerp(_content.anchoredPosition.y, target, t);
-            _content.anchoredPosition = new Vector2(_content.anchoredPosition.x, y);
-            _scroll.StopMovement();
-            // 【12-04 四轮主人口径】「下面只是滑动列表，点击一下才选中」：
-            // 滚动停稳不再自动改选中（原 OnNewStageSnapSettled 已删），选中只由点击行触发。
-        }
+        // 【17:0x 主人口径「下面的滑动列表不要写死」】松手吸附最近行的逻辑整段删除：
+        // 列表就是普通自由滚动（弹性 + 惯性），拖到哪停哪；只有点击行才平滑滚到中心。
+        // 旧逻辑会在松手后把列表拉回最近行——主人实测「一滑动就回到现在为止了」就是它。
     }
 
     /// <summary>行中心在视口局部系的 y（视口中心 = 0）。</summary>

@@ -233,6 +233,9 @@ public partial class AdventureUI
         }
         if (_selectedChapter == chapter) return;
         _selectedChapter = chapter;
+        // 【17:0x 主人口径「最上面那个显示当前选择的」】焦点卡/标题跟选中章走，点选立即刷，
+        // 不等滚动（自由滚动不再有「中心行变化」回调，原来焦点卡是跟视口中心的，已改）。
+        OnNewStageCenterChanged(chapter);
         RefreshAll();
         // 【2026-12-04 聚焦轮播】点选后把该章平滑滚到视口中心（吸附由代理接管；弹跳仍归 NewStageRowPop）。
         if (_newStageSnap != null) _newStageSnap.ScrollRowToCenter(chapter);

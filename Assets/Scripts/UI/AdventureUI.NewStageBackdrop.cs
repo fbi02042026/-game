@@ -55,7 +55,12 @@ public partial class AdventureUI
             var go = new GameObject("BackdropRoot", typeof(RectTransform), typeof(RectMask2D), typeof(NewStageBackdrop));
             var rt = (RectTransform)go.transform;
             rt.SetParent(stage, false);
-            rt.SetAsFirstSibling();   // UGUI 后画的盖前面的：放第 0 位才能垫在标题/焦点卡/列表底下
+            rt.SetAsFirstSibling();
+            // 【16:5x 修复「背景没显示」】SetAsFirstSibling 会排到 Newstage 自带底图 di (1) 的
+            // 前面（先画=垫底），整块被底图盖住 = 主人看到「跟没变一样」。垫底要垫在 di 之上：
+            // 把 di 找出来，排到它后面一格（di 不存在则维持第 0 位）。
+            var ownBg = stage.Find("di (1)") ?? stage.Find("di");
+            if (ownBg != null) rt.SetSiblingIndex(ownBg.GetSiblingIndex() + 1);
             rt.anchorMin = Vector2.zero;
             rt.anchorMax = Vector2.one;
             rt.offsetMin = Vector2.zero;
