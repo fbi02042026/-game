@@ -14,6 +14,17 @@
 - `gitee`（原主）、`origin`（GitHub 安卓版）**保留作历史备份**，不再作为日常跟踪。
 - 项目已转向微信小游戏：无内购、无后端、TapTap 端放弃（见 `Docs/微信小游戏移植方案_2026-11-01.md`）。
 
+## 🔴 每日签到奖励口径（2026-12-04 主人拍板）
+- **每格只发一份奖励**。11-30 留存加码的第二份（D2 卷轴 / D3 天赋石 / D4 守夜战盔 / D5 卷轴 / D6 远征胸甲 / D7 高级卷轴，及 cycle/streak/accum 第二份）全部撤销。
+- 真源 `Assets/Data/Source/Tables/daily_login.csv` 的 `name2~amount2` 全表留空；改表必跑 `python Tools/sync_table_bytes.py daily_login` 同步 `.bytes`（GameDataCooker 不 Cook 这张表）。
+- `DailyLoginDefs.Reward.HasSecond` / `Pack` / `DailyLoginSystem.Grant` 第二份分支 / UI 双条目分支**保留休眠不删**，便于回退；硬编码兜底也已改单份，缺表回退不会又发两份。
+- 【2026-12-04 最终拍板，覆盖上面所有旧清单】每格一份：D1 塔克本体 / D2 头盔 / D3 钻石200 / D4 胸甲 / D5 金币1000 / D6 披风 / D7 天赋石50 / D8 传说法师莫娜 H013。**装备与货币交替给，不送剑**。碎片/徽记因「玩家不知道干嘛用」全部下线。
+- 「远征」套装只 **3 件防具**（头/胸/披风，统一「远征·」前缀，每件主+最多2副属性），**集齐全部3件才触发**（`RequiredPieces=3`），只给2条属性：生命+150 / 减伤+5%；集齐总收益生命+390、防+28、减伤20%，过渡前4章。
+- 🔴 套装效果实现：项目无套装系统。**配置真源 = `equip_set.csv`（加载器 `Assets/Scripts/Config/EquipSetTable.cs`，member 行=成员+前缀、bonus 行=集齐件数+加成，支持多套装）**；`Assets/Scripts/Systems/EquipSetBonus.cs` 表优先、缺表回退硬编码兜底，识别 = templateId 白名单 + 「套装名·」前缀双条件（三个套装模板同时在普通掉落池里，只认 templateId 会把野掉同模板装备误算进套装）。只接 `EquipStatRollup.BuildBonusList` 与 `BuildBonusListForSet` 两个入口（必须同源）。改套装配置改 equip_set.csv + `sync_table_bytes.py equip_set`；不动 EquipTemplate/EquipInstance/存档。
+- 🔴 登录装备属性口径：`LoginEquipTable.BuildInstance` 已改为**属性整段重建**（清空 `GenerateFromTemplate` 按模板随机滚出的属性，严格按表写主+副属性）——「配置即成品」，实例属性与 login_equip.csv 1:1。改这张表=改玩家拿到手的真实属性。
+- 装备配置真源 `login_equip.csv` 的 `set_helm/set_chest/set_cape` 三行（改完必跑 `sync_table_bytes.py login_equip`）；旧 6 件套其余行 + d8_legend_sword 253 攻行注释休眠保留供回退。
+- D8 莫娜 H013 非默认解锁、非广告/竞技场独占；补开局 2剑盾+牧师+游侠的法系输出缺口。
+
 ## 会话工作习惯
 - 主人短指令常指「继续/重试」＝上次会话中断的活接着收尾：先查代码现状，改完的要核对落盘，文档/记忆补齐。
 - 每日工作日志追加到 `.workbuddy-ai/memory/YYYY-MM-DD.md`（append-only）。

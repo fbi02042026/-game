@@ -267,19 +267,76 @@ public static partial class GridMapDefs
             waterLeft--;
         }
 
-        // 内部：零星树石簇。第一章树 65%/水 15%/石 20%，其余章石头略多。
+        // 【2026-12-04 主人拍板】树石只做区域边界：装饰只画在可走区外 2 格边界带内，
+        // 更深处一律 blockKind=None（安静暗地，不放装饰）——「里面不要全是树」。
+        var band = ComputeBlockBand(map);
         for (int i = 0; i < n; i++)
         {
-            if (done[i] || IsEdgeCell(map, i) || map.cells[i].kind != GridCellKind.Blocked) continue;
+            if (done[i] || IsEdgeCell(map, i)) continue;
+            if (map.cells[i].kind != GridCellKind.Blocked) continue;
+            if (band[i] == 0) map.cells[i].blockKind = GridBlockKind.None;   // 深处留白
+        }
+
+        // 边界带内撒树石水簇（第一章树多，其余章石头略多）
+        for (int i = 0; i < n; i++)
+        {
+            if (done[i] || IsEdgeCell(map, i) || band[i] == 0) continue;
+            if (map.cells[i].kind != GridCellKind.Blocked) continue;
             int roll = rnd.Next(100);
             GridBlockKind kind = map.chapterId <= 2
-                ? (roll < 15 ? GridBlockKind.Water : roll < 80 ? GridBlockKind.Tree : GridBlockKind.Rock)
-                : (roll < 28 ? GridBlockKind.Water : roll < 65 ? GridBlockKind.Tree : GridBlockKind.Rock);
-            int size = kind == GridBlockKind.Water ? 4 + rnd.Next(3)
-                     : kind == GridBlockKind.Tree ? 3 + rnd.Next(4) : 1 + rnd.Next(2);
+                ? (roll < 10 ? GridBlockKind.Water : roll < 70 ? GridBlockKind.Tree : GridBlockKind.Rock)
+                : (roll < 10 ? GridBlockKind.Water : roll < 50 ? GridBlockKind.Tree : GridBlockKind.Rock);
+            int size = kind == GridBlockKind.Water ? 2 + rnd.Next(2)
+                     : kind == GridBlockKind.Tree ? 2 + rnd.Next(3) : 1 + rnd.Next(2);
             GrowBlock(map, rnd, i, kind, size, done);
         }
         NormalizeBlocks(map);
+    }
+
+    /// <summary>
+    /// 【2026-12-04 边界带】多源 BFS：凡邻可走格的 Blocked 格 = 第 1 圈，再向外扩 1 圈。
+    /// 返回 dist 数组：1~2 = 边界带（该撒树石），0 = 边界带外深处（留白不撒装饰）。
+    /// 🔴 只影响选图，绝不进 CanEnter；同 seed 同结果。
+    /// </summary>
+    static int[] ComputeBlockBand(GridMapData map)
+    {
+        int n = map.cells.Length;
+        var dist = new int[n];
+        var queue = new Queue<int>();
+        for (int i = 0; i < n; i++)
+        {
+            if (map.cells[i].kind != GridCellKind.Blocked) continue;
+            if (HasWalkableNeighbour(map, i)) { dist[i] = 1; queue.Enqueue(i); }
+        }
+        while (queue.Count > 0)
+        {
+            int cur = queue.Dequeue();
+            if (dist[cur] >= 2) continue;
+            int c = cur % map.cols, r = cur / map.cols;
+            for (int d = 0; d < 4; d++)
+            {
+                int nc = c + DirCol[d], nr = r + DirRow[d];
+                if (!map.InBounds(nc, nr)) continue;
+                int ni = map.Index(nc, nr);
+                if (map.cells[ni].kind != GridCellKind.Blocked || dist[ni] != 0) continue;
+                dist[ni] = dist[cur] + 1;
+                queue.Enqueue(ni);
+            }
+        }
+        return dist;
+    }
+
+    /// <summary>四邻有没有可走格（边界带第 1 圈的判据）。</summary>
+    static bool HasWalkableNeighbour(GridMapData map, int idx)
+    {
+        int c = idx % map.cols, r = idx / map.cols;
+        for (int d = 0; d < 4; d++)
+        {
+            int nc = c + DirCol[d], nr = r + DirRow[d];
+            if (!map.InBounds(nc, nr)) continue;
+            if (map.cells[map.Index(nc, nr)].kind != GridCellKind.Blocked) return true;
+        }
+        return false;
     }
 
     /// <summary>从种子沿四邻长一块同类遮挡，frontier 每次随机取，guard 保证终止。</summary>
@@ -433,12 +490,13 @@ public static partial class GridMapDefs
     // ─────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// 每个 Blocked 格必须有 blockKind；每个非 Blocked 格 groundKind 必须合法；
+    /// 【2026-12-04 口径放宽】深处留白合法：blockKind=None 的 Blocked 格 = 边界带外的安静暗地，
+    /// 只有边缘段必须有人工切好的遮挡（§3.1 留空档除外）；非 Blocked 格 groundKind 必须合法；
     /// 草地占比（含 Blocked 格底图，铺图规范 §2.9.1 的 70% 口径）&lt;65% 打 Warning。
     /// </summary>
     static void ValidateTerrain(GridMapData map)
     {
-        int blocked = 0, blockedWithKind = 0, grass = 0, badGround = 0;
+        int blocked = 0, badEdge = 0, grass = 0, badGround = 0;
         for (int i = 0; i < map.cells.Length; i++)
         {
             var cell = map.cells[i];
@@ -447,8 +505,8 @@ public static partial class GridMapDefs
                 blocked++;
                 int c = i % map.cols, r = i / map.cols;
                 bool isEdge = c == 0 || c == map.cols - 1 || r == 0 || r == map.rows - 1;
-                // None 只在边缘"留空档"合法（§3.1）；内部 Blocked 必须有树/石/水/崖图
-                if (cell.blockKind != GridBlockKind.None || isEdge) blockedWithKind++;
+                // 深处 None 是主人拍板的留白；只有边缘段缺遮挡才算失败
+                if (isEdge && cell.blockKind == GridBlockKind.None) badEdge++;
             }
             else
             {
@@ -457,9 +515,8 @@ public static partial class GridMapDefs
             }
             if (cell.groundKind == GridGroundKind.Grass) grass++;
         }
-        // §3.1 允许边缘"留空档"：那种 Blocked 格 blockKind=None，只铺暗化地表、无遮挡。
-        if (blockedWithKind != blocked)
-            Debug.LogError("[GridMapDefs] 地形自检失败：Blocked 格缺遮挡种类 " + (blocked - blockedWithKind) + "/" + blocked);
+        if (badEdge > 0)
+            Debug.LogError("[GridMapDefs] 地形自检失败：边缘段缺遮挡种类 " + badEdge + "/" + blocked);
         if (badGround > 0)
             Debug.LogError("[GridMapDefs] 地形自检失败：非法地面种类 " + badGround + " 格");
         int pct = map.cells.Length > 0 ? grass * 100 / map.cells.Length : 0;

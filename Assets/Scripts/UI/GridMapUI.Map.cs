@@ -52,6 +52,9 @@ public partial class GridMapUI
         "grid_block_forest_water_01", "grid_block_forest_water_02",
     };
 
+    // 【2026-12-04】云雾贴图（未探索迷雾用）：grid_cloud_01~06
+    Sprite[] _fogClouds;
+
     // ─────────────────────────────────────────────────────────────
     // 资源加载（全 Resources.Load 路径；缺图 LogError，不兜底）
     // ─────────────────────────────────────────────────────────────
@@ -69,6 +72,9 @@ public partial class GridMapUI
         for (int i = 0; i < TileNames.Length; i++) _tiles[i] = Load(TileDir + TileNames[i]);
         _blocks = new Sprite[BlockNames.Length];
         for (int i = 0; i < BlockNames.Length; i++) _blocks[i] = Load(TileDir + BlockNames[i]);
+        // 【2026-12-04】云雾贴图 6 张（另一个 AI 已备好 Resources/UI/Art/格子地图/cloud/）：未探索整格盖云
+        _fogClouds = new Sprite[6];
+        for (int i = 0; i < _fogClouds.Length; i++) _fogClouds[i] = Load(TileDir + "cloud/grid_cloud_0" + (i + 1));
 
         // 🔴 普通遭遇战不在地图上预告（规则册 §4）：这两种格不绑图标，踩上去才掷点。
         //    剑图标只在「战斗确认弹窗」里用，单独加载，不进 _icons 字典。
@@ -151,15 +157,28 @@ public partial class GridMapUI
             case GridGroundKind.Stone:     return _tiles[11 + cell.variant % 2];             // stone_01/02
             case GridGroundKind.BareEdge:  return _tiles[cell.variant % 2 == 0 ? 8 : 10];    // bare_03/05
             case GridGroundKind.StoneEdge: return _tiles[13];                                // stone_03
-            case GridGroundKind.Entry:     return _tiles[14];                                // entry_01
-            case GridGroundKind.BossGate:  return _tiles[15];                                // bossgate_01
+            // 【2026-12-04 主人二次拍板】门图从地面层挪到装饰层画（跟树石一样上移 BlockLift）。
+            // 地面层改垫普通草地（填门洞/台阶底部缝隙），门图本体只画一次、不双影。
+            case GridGroundKind.Entry:     return _tiles[cell.variant % 6];                  // 门下垫草地
+            case GridGroundKind.BossGate:  return _tiles[cell.variant % 6];                  // 门下垫草地
             default:                       return _tiles[cell.variant % 6];                  // grass_01~06
         }
     }
 
-    /// <summary>遮挡按 blockKind 选图；None 不叠层。</summary>
+    /// <summary>
+    /// 遮挡按 blockKind 选图；None 不叠层。
+    /// 【2026-12-04 主人拍板「拱门被地块盖住，要跟装饰一样」】entry/bossgate 自带拱门的地面图
+    /// 在装饰层再叠一份同图（对齐地面、0 上移），这样整张门压在所有地面之上，相邻草地按
+    /// col+row 排序时不再截断台阶/拱门。门图从 _tiles 取（与 GroundSpriteOf 同源）。
+    /// </summary>
     Sprite BlockSpriteOf(GridCell cell)
     {
+        if (cell.groundKind == GridGroundKind.Entry || cell.groundKind == GridGroundKind.BossGate)
+        {
+            // 门格：装饰层叠一份门图本体（对齐地面），不再叠普通装饰
+            if (cell.groundKind == GridGroundKind.Entry) return _tiles != null ? _tiles[14] : null;
+            return _tiles != null ? _tiles[15] : null;
+        }
         if (_blocks == null || _blocks.Length == 0) return null;
         switch (cell.blockKind)
         {
@@ -171,14 +190,25 @@ public partial class GridMapUI
         }
     }
 
+    /// <summary>【2026-12-04】云雾贴图按 variant 取 6 张之一；未加载完返回 null（该格退回纯 tint 云色）。</summary>
+    Sprite FogSpriteOf(GridCell cell)
+    {
+        if (_fogClouds == null || _fogClouds.Length == 0) return null;
+        return _fogClouds[cell.variant % _fogClouds.Length];
+    }
+
     /// <summary>
-    /// 遮挡缩放。🔴 2026-12-02 定稿：一律 1（不缩放），与预览图口径一致。
-    /// <para>旧的树 0.80 / 石 0.86 是配「按下角对齐」写的补偿，换成同图幅零位移后
-    /// 再缩会让人树石底部离地悬空；要统一调大小只改这个返回值（1 = 原尺寸）。</para>
-    /// <para>cell 参数保留：将来若要按 blockKind 差异化（例如水面压平）从这里分叉，不要另开出口。</para>
+    /// 遮挡缩放。🔴 2026-12-02 定稿：树/石/崖一律 1（不缩放）。
+    /// <para>【2026-12-04 主人反馈】水面和石门需单独缩放：
+    ///   · Water → 0.78：水块 256×256 全尺寸画会溢出菱形（242×200）压住相邻土块，缩到 200×200 收进菱形。
+    ///   · Entry/BossGate → 0.5：门图素材画的是跨两格的宽拱门，全尺寸画占了一个多地块，缩半收进一格。
+    /// </para>
     /// </summary>
     static float BlockScaleOf(GridCell cell)
     {
+        if (cell.blockKind == GridBlockKind.Water) return 0.78f;
+        if (cell.groundKind == GridGroundKind.Entry || cell.groundKind == GridGroundKind.BossGate)
+            return 0.5f;
         return 1f;
     }
 
@@ -292,13 +322,30 @@ public partial class GridMapUI
             // 【2026-12-03 主人拍板】值钱死胡同的路口借现有事件图当"里面有东西"暗示，不新增美术
             // 【2026-12-03 探索层】游荡怪蹲的格画精英图标（IconKindOf 统一出口）
             GridCellKind iconKind = IconKindOf(i);
+            // 【2026-12-04 区域锁】锁区不画事件图标/底框（只留地块 + 阻挡）；解锁后重绑即恢复。
+            if (_regionLock != null && _regionLock.IsCellLocked(i)) iconKind = GridCellKind.Walkable;
             tile.Bind(i % data.cols, i / data.cols, c, data.cells[i],
                 GroundSpriteOf(data.cells[i]), BlockSpriteOf(data.cells[i]), BlockScaleOf(data.cells[i]),
                 GetIcon(iconKind), GetIconSize(iconKind),
+                FogSpriteOf(data.cells[i]),
                 _fog.VisibilityOfIndex(i));
+            // 【2026-12-04 入图涟漪】波前推进途中新绑定的格子按当前波前显现度缩放在场，避免"突然满显"露馅
+            tile.SetAppear(RevealForBoundTile(i % data.cols, i / data.cols));
             _activeIndices.Add(i);
         }
 
+        // 【2026-12-04 区域锁云】只对视口内锁区格铺云：先回收失效节点，再逐格 ensure。
+        if (_regionLock != null && _regionCloud != null)
+        {
+            _regionCloud.Sweep(_regionLock.IsCellLocked, data.cells.Length, data.cols);
+            for (int i = 0; i < data.cells.Length; i++)
+            {
+                Vector2 cc = TileCenter(i % data.cols, i / data.cols);
+                if (cc.x < bounds.xMin || cc.x > bounds.xMax || cc.y < bounds.yMin || cc.y > bounds.yMax) continue;
+                if (!_regionLock.IsCellLocked(i)) continue;
+                _regionCloud.EnsureForCell(i % data.cols, i / data.cols, i, cc);
+            }
+        }
         // 🔴 2026-12-02 分层：层间顺序固定、层内前排压后排；排序与置顶统一在 SortTilesByLayer。
         SortTilesByLayer();
 

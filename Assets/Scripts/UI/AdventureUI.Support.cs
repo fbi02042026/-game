@@ -308,7 +308,11 @@ public partial class AdventureUI
         // 历史 +30 位移是给旧布局「标题超出左边」的，新版不让代码再挪，先置守卫跳过。
         if (detail.Find("youshang") != null) _stageNameShiftedRight10 = true;
         ApplyDetailTextStyle();
-        enemyIconContainer = detail.Find("zuo/EnemyIcons") ?? detail.Find("EnemyIcons");
+        // 【2026-12-04 主人新结构】敌人块改名「敌人信息」并提到 DetailPanel 顶层（旧 zuo 已删）：
+        // EnemyIcons 现在在 敌人信息/ 下；旧路径保留兜底。
+        enemyIconContainer = detail.Find("敌人信息/EnemyIcons") ?? detail.Find("zuo/EnemyIcons") ?? detail.Find("EnemyIcons");
+        // 【2026-12-04 主人新结构】玩家信息 = 当前玩家队伍：佣兵Icons/Icon0..N（图在子节点 Icon 上）。
+        teamIconContainer = detail.Find("玩家信息/佣兵Icons");
         dropIconContainer = detail.Find("youshang/DropIcons") ?? detail.Find("zuo/DropIcons") ?? detail.Find("DropIcons");
         staminaCostLabel = (detail.Find("youxia/StaminaCost") ?? detail.Find("you/StaminaCost") ?? detail.Find("StaminaCost"))?.GetComponent<Text>();
         remainChancesLabel = (detail.Find("youxia/Chances") ?? detail.Find("you/Chances") ?? detail.Find("Chances"))?.GetComponent<Text>();

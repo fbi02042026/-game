@@ -38,6 +38,7 @@ public partial class GridMapUI
         public float timer;
         public bool flipX;           // false = 图源朝左；true = 镜像朝右
         public bool fleeing;
+        public float appear = 1f;    // 【2026-12-04】入图涟漪显现度 0~1，随所在格地块一起"出现"
         public Vector2[] fleePath;   // 屏幕坐标序列（含起点）；null = 无路可逃（原地缩没）
         public int fleeStep;
         public float stepT;
@@ -52,6 +53,7 @@ public partial class GridMapUI
         public Sprite[] closedF;
         public Sprite[] shakeF;
         public Sprite[] openF;
+        public float appear = 1f;    // 【2026-12-04】入图涟漪显现度 0~1，随所在格地块一起"出现"
         public int mode;            // 0 静立 / 1 摇晃 / 2 开启
         public int frame;
         public float timer;
@@ -148,7 +150,8 @@ public partial class GridMapUI
     {
         float py = v.hover ? 0.5f : -1f;   // -1 = 落地类按画布底 8px 动态算
         ApplyFramePivot(v.img, s, v.heightPx, py);
-        v.rt.localScale = new Vector3(v.flipX ? -1f : 1f, 1f, 1f);
+        // 【2026-12-04】乘上入图涟漪显现度：换帧每帧重写 scale，这里必须带 appear 才不被冲掉
+        v.rt.localScale = new Vector3((v.flipX ? -1f : 1f) * v.appear, v.appear, 1f);
     }
 
     /// <summary>
@@ -171,6 +174,53 @@ public partial class GridMapUI
             : Mathf.Clamp01(CritterGroundPivotPx / Mathf.Max(1f, s.rect.height));
         img.rectTransform.pivot = new Vector2(0.5f, py);
         img.enabled = true;
+    }
+
+    /// <summary>
+    /// 【2026-12-04 入图涟漪】按格坐标算生物/宝箱的显现度并写进 localScale，随地块一起"出现"。
+    /// 由 GridMapUI.UpdateRipple 每帧调用；🐛 之前它们挂独立 Critter 层满显浮在空地上（地块还在从 0 长）。
+    /// 🔴 critter 的 flipX 靠 localScale.x 取负实现，这里要保留符号；宝箱 scale 恒正。
+    /// </summary>
+    void ApplyCritterAppear(float t)
+    {
+        int cols = _run != null && _run.Data != null ? _run.Data.cols : 0;
+        for (int i = 0; i < _critterViews.Count; i++)
+        {
+            var v = _critterViews[i];
+            if (v.rt == null || v.fleeing) continue;   // 逃跑中的不参与（scale 由逃跑逻辑接管）
+            int col = cols > 0 ? v.cellIndex % cols : 0;
+            int row = cols > 0 ? v.cellIndex / cols : 0;
+            v.appear = AppearAtDistance(RippleDistanceOf(col, row), t);
+            float sign = v.flipX ? -1f : 1f;
+            v.rt.localScale = new Vector3(sign * v.appear, v.appear, 1f);
+        }
+        for (int i = 0; i < _chestViews.Count; i++)
+        {
+            var c = _chestViews[i];
+            if (c.rt == null) continue;
+            int col = cols > 0 ? c.cellIndex % cols : 0;
+            int row = cols > 0 ? c.cellIndex / cols : 0;
+            c.appear = AppearAtDistance(RippleDistanceOf(col, row), t);
+            c.rt.localScale = new Vector3(c.appear, c.appear, 1f);
+        }
+    }
+
+    /// <summary>收波兜底：所有生物/宝箱显现度归 1（keep flipX 符号）。</summary>
+    void ResetCritterAppear()
+    {
+        for (int i = 0; i < _critterViews.Count; i++)
+        {
+            var v = _critterViews[i];
+            v.appear = 1f;
+            if (v.rt != null && !v.fleeing)
+                v.rt.localScale = new Vector3(v.flipX ? -1f : 1f, 1f, 1f);
+        }
+        for (int i = 0; i < _chestViews.Count; i++)
+        {
+            var c = _chestViews[i];
+            c.appear = 1f;
+            if (c.rt != null) c.rt.localScale = Vector3.one;
+        }
     }
 
     void SortCritterDepth()

@@ -165,6 +165,9 @@ public class GridMapData
     public List<int> questIndices = new List<int>();
     /// <summary>【2026-12-03】主路格索引（起点→Boss 有序）：必经门卫 / 铺土路 / 树石封路都读它。</summary>
     public List<int> mainPathIndices = new List<int>();
+    /// <summary>【2026-12-04 B 方案】每格所属区号（-1 = 阻挡格）：按最近主路锚点的推进进度切五区，
+    /// 盆地 / 小路 / 死胡同一律有区号；BuildRouteRegions 填格，任务配额等全读它。</summary>
+    public int[] regionOfCell;
     /// <summary>【2026-12-03】岔路口暗示：路口格 → 进去能到的死胡同奖励格（平行表，保持数据可序列化）。</summary>
     public List<int> forkHintCells = new List<int>();
     public List<int> forkHintGoals = new List<int>();
@@ -210,11 +213,18 @@ public class GridMapData
         cells[row * cols + col] = cell;
     }
 
+    /// <summary>
+    /// 🔴 区域锁定判定钩子（由 GridMapRegionLock 注入）。生成期不注入=null，不影响生成；运行期注入后走位/A* 自动绕开锁区。</summary>
+    public Func<int, int, bool> IsLocked { get; set; }
+
     /// <summary>能不能站上去。🔴 只认格子类型，不读迷雾/天气/遇敌概率。</summary>
     public bool CanEnter(int col, int row)
     {
         var k = Get(col, row).kind;
-        return k != GridCellKind.Blocked;
+        if (k == GridCellKind.Blocked) return false;
+        // 🔴 区域锁：生成期钩子为 null 不影响；运行期锁区不放行。
+        if (IsLocked != null && IsLocked(col, row)) return false;
+        return true;
     }
 }
 
@@ -304,9 +314,11 @@ public static partial class GridMapDefs
         map.mainPathIndices.Clear();
         map.mainPathIndices.AddRange(mainPath);
 
-        // ── 3. 支路：只从已有路长细支路，不挖孤立平台、不接已有路（不成环）──
-        // 【2026-12-03 主人拍板】"只留能走的路"：可走占比 55% → 24%，主路在开阔地里被淹没的问题从根上解决。
+        // ── 3. 支路 + 林间空地交替：只从已有路长，不挖孤立平台、不接已有路（不成环）──
+        // 【2026-12-04 主人拍板】"留出一块块可探索的区域"：可走占比 24% → 42%，空地恢复上线。
         CarveToTarget(map, rnd, mainPath, spec.cols * spec.rows * spec.walkablePercent / 100);
+        // 【2026-12-04 B 方案】切区：按主路路线分区（盆地、小路、死胡同都有区号）
+        BuildRouteRegions(map);
 
         // ── 4. 把挖出来的格子先统一成 Walkable ──
         for (int i = 0; i < map.cells.Length; i++)
@@ -414,8 +426,9 @@ public static partial class GridMapDefs
     }
 
     /// <summary>
-    /// 反复"挖一条分支 / 挖一块平台"，直到可走格数达到目标（全图 45%）。
-    /// 交替挖是为了让地图既有细长岔路又有 2×2 的落脚平台，不至于全是单格宽细线。
+    /// 反复"挖一条细支路 / 挖一块林间空地"，直到可走格数达到目标（全图 42%）。
+    /// 【2026-12-04 主人拍板】空地恢复上线（旧 CarveOnePocket 孤立平台口径弃用）：
+    /// 支路与空地交替挖，既有细长岔路又有 3×3~4×4 的可探索空地，不至于全是单格宽细线。
     /// 🔴 guard 上限保证一定终止，不会死循环。
     /// </summary>
     static void CarveToTarget(GridMapData map, System.Random rnd, List<int> mainPath, int wantWalkable)
@@ -424,8 +437,8 @@ public static partial class GridMapDefs
         int maxGuard = map.cols * map.rows * 2;
         while (CountWalkable(map) < wantWalkable && guard < maxGuard)
         {
-            // 【2026-12-03 主人拍板】小平台下线（方法保留不删）：只长细支路，不留开阔地
-            CarveOneBranch(map, rnd, mainPath);
+            if ((guard & 1) == 0) CarveOneClearing(map, rnd);
+            else CarveOneBranch(map, rnd, mainPath);
             guard++;
         }
     }
@@ -520,8 +533,25 @@ public static partial class GridMapDefs
     /// <summary>按行号判断所属区（主通路大致自下而上，行号即可代表推进进度）。</summary>
     internal static int RegionOfRow(GridMapData map, int row)
     {
+        // 【2026-12-04 B 方案】优先读每格区号（该行第一个可走格的区），旧按行公式仅作无区号时兜底
+        if (map != null && map.regionOfCell != null && row >= 0 && row < map.rows)
+        {
+            for (int c = 0; c < map.cols; c++)
+            {
+                int r = map.regionOfCell[c + row * map.cols];
+                if (r >= 0) return r;
+            }
+        }
         float t = (map.rows - 1 - row) / (float)Math.Max(1, map.rows - 1);
         return RegionOfProgress(t);
+    }
+
+    /// <summary>【2026-12-04 B 方案】按格索引查区号（唯一出口）：阻挡格/未初始化回 0。</summary>
+    internal static int RegionOf(GridMapData map, int idx)
+    {
+        if (map == null || map.regionOfCell == null || idx < 0 || idx >= map.regionOfCell.Length) return 0;
+        int r = map.regionOfCell[idx];
+        return r < 0 ? 0 : r;
     }
 
     /// <summary>把 total 个配额尽量均分给 5 个区，余数给靠前的区。</summary>
@@ -705,7 +735,7 @@ public static partial class GridMapDefs
         // 精英又挤在遗迹区。分区定配额，区间密度才可预期；区内仍随机。
         for (int i = 0; i < candidates.Count; i++)
         {
-            int reg = Clamp(RegionOfRow(map, candidates[i] / map.cols), 0, groups.Length - 1);
+            int reg = Clamp(RegionOf(map, candidates[i]), 0, groups.Length - 1);
             groups[reg].Add(candidates[i]);
         }
         for (int r = 0; r < groups.Length; r++) Shuffle(groups[r], rnd);
@@ -731,14 +761,14 @@ public static partial class GridMapDefs
         }
         for (int i = 0; i < leftover.Count && made < target; i++)
         {
-            int reg = RegionOfRow(map, leftover[i] / map.cols);
+            int reg = RegionOf(map, leftover[i]);
             MakeBattleCell(map, leftover[i], rnd, eliteChance[Clamp(reg, 0, eliteChance.Length - 1)]);
             made++;
         }
 
         // 【2026-12-03 主人拍板】必要战斗落主路上任务节点的"前一格"，沿罗盘走必踩、不打赢走不出。
         // 旧版放"任务节点下方邻格"：玩家可以从支路绕过去，门卫形同虚设。
-        PlaceMainPathGateGuards(map);
+        PlaceMainPathGateGuards(map, rnd);
     }
 
     /// <summary>
@@ -805,7 +835,7 @@ public static partial class GridMapDefs
                 {
                     int idx = pool[i];
                     if (map.cells[idx].kind != GridCellKind.Walkable) continue;
-                    if (RegionOfRow(map, idx / map.cols) != region) continue;
+                    if (RegionOf(map, idx) != region) continue;
                     if (pass == 0 && TooCloseToSameKind(map, idx, used, spacing)) continue;
                     PutPoint(map, idx, kind);
                     used.Add(idx);
@@ -847,7 +877,7 @@ public static partial class GridMapDefs
         {
             var kind = map.cells[i].kind;
             if (kind != GridCellKind.Story && kind != GridCellKind.Event) continue;
-            int region = RegionOfRow(map, i / map.cols);
+            int region = RegionOf(map, i);
             var def = GridMapEventTable.Pick(kind, map.chapterId, region, rnd);
             if (def == null || def.slot <= 0 || def.slot > 255) continue;
             var cell = map.cells[i];

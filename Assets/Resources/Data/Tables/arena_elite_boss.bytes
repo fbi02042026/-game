@@ -1,0 +1,17 @@
+# arena_elite_boss：精英竞技场（格子地图精英格俯视战斗）专用怪物表
+# 【2026-12-03 主人拍板「可以再用一个表来单独给这类战斗 怪物先用该章的精英BOSS」】
+# 【2026-12-04 主人澄清「不是一个boss有两个形态 而是有两种形态的BOSS 有的是这种 有的是那种 精英也是这种」】
+# 每章一行：chapter=格子地图所在章（1~8），monsterId=该场 Boss 的 monster_stats id，form=该 Boss 的种类形态。
+# form=charger=冲锋型（来回冲锋撞人）；form=caster=施法型（站桩以技能为主）。
+# 形态是怪种类自带的（2026-12-04 拍板：不是同一只随机切换，是两种 Boss 种类）；
+# 精英怪以后进本也按本表 form 列配（按 monsterId 查 GetFormById）。
+# 先用该章 Boss 段 12 号真 Boss；换怪/换形态只改本表，代码一行不动。
+chapter,monsterId,form
+1,forest_112,caster
+2,undead_212,charger
+3,jungle_312,caster
+4,field_412,charger
+5,sea_512,caster
+6,cave_612,charger
+7,devil_712,caster
+8,ice_812,charger

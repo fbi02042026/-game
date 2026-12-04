@@ -219,6 +219,15 @@ public partial class DailyLoginUI
             case DailyLoginDefs.Grant.Item:
                 sp = ItemDefs.LoadIcon(r.hireId);   // hireId 承载 item_defs defId（遗忘药水）
                 break;
+            case DailyLoginDefs.Grant.Equip:
+                // 【2026-12-04】远征 6 件套走统一装备图标出口：hireId = login_equip 配置 id。
+                // 模板缺失时 Get 返回 null，SetIcon 已有首字兜底，不会崩。
+                sp = LoginEquipTable.TryGetById(r.hireId, out var equipRow)
+                    ? EquipIcons.Get(ConfigManager.Instance != null
+                        ? ConfigManager.Instance.GetEquipTemplate(equipRow.templateId)?.iconFileName
+                        : null)
+                    : null;
+                break;
             default:
                 sp = null;
                 break;
@@ -273,6 +282,8 @@ public partial class DailyLoginUI
                 return "Frag_" + r.hireId + "_" + MercRosterDefs.MercRarity.Legendary.ToString();
             case DailyLoginDefs.Grant.Item:
                 return "Item_" + r.hireId;
+            case DailyLoginDefs.Grant.Equip:
+                return "Equip_" + r.hireId;   // 2026-12-04：远征套装格图标缓存
             case DailyLoginDefs.Grant.Resource:
                 return "Res_" + r.type.ToString();
             default:

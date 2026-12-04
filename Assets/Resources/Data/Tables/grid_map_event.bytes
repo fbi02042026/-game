@@ -1,0 +1,28 @@
+# 格子地图「事件 / 剧情」内容表
+# 加载器：Assets/Scripts/Config/GridMapEventTable.cs
+# 一行 = 一条能落到格子上的内容。加剧情点 / 加随机事件 = 表里加一行，不改代码。
+#
+# id          唯一 id（后续接 StoryDirector 时按它派剧情）
+# kind        落在哪种格子（story 剧情点 / event 随机事件）
+# chapterMin  生效起始章（含）
+# chapterMax  生效结束章（含）
+# regions     允许出现区，分号分隔（0 起始营地 / 1 中段林地 / 2 支线裂谷 / 3 深层遗迹 / 4 Boss 门；空 = 全区）
+# weight      同章同区里的抽取权重
+# title       弹窗标题
+# body        弹窗正文（一句话；正文里别写英文逗号，或用双引号把整列包起来）
+# icon        图标文件名（UI/Art/格子地图/ 下，不含扩展名；空 = 用格子类型默认图）
+id,kind,chapterMin,chapterMax,regions,weight,title,body,icon
+story_altar_early,story,1,2,1;2,10,林间祭坛,石台上的苔痕还是新的。有人刚在这儿放过东西。,grid_icon_altar
+story_altar_mid,story,3,4,1;2;3,10,塌了半边的神龛,供桌被翻过。剩下那半截香，还温着。,grid_icon_altar
+story_altar_deep,story,5,6,2;3,10,刻满字的石柱,字被凿掉了一半。剩下那半句，像是给人留的口信。,grid_icon_altar
+story_altar_final,story,7,8,3,10,无名的碑,碑上没名字，只刻着一个方向。指向上头。,grid_icon_altar
+story_camp_trace,story,1,8,0;1,6,有人扎过营,灰堆还热，绳子断在地上。走得急。,grid_icon_altar
+story_boss_gate,story,1,8,4,8,王座前的空地,地上没有草。风到这儿就停了。,grid_icon_altar
+event_rustle,event,1,8,0;1;2;3;4,14,有动静,草丛那边一直在响。是宝还是坑，得走过去才知道。,grid_icon_event
+event_cart,event,1,8,1;2;3,10,翻倒的货车,轮子还在转。货撒了一地，主家不见人。,grid_icon_event
+event_whisper,event,3,8,2;3;4,10,风里有话,听不清说的是什么，但听着像在叫你名字。,grid_icon_event
+event_bones,event,4,8,2;3,9,一堆骨头,摆得整整齐齐。不是野兽干的。,grid_icon_event
+event_rain,event,1,8,0;1;2;3,8,躲雨的痕迹,地上有一圈干的地方，像有人在这儿坐了很久。,grid_icon_event
+event_dice,event,2,8,2;3,7,刻着骰子的石头,有人在这儿赌过。赌注还压在石头底下。,grid_icon_event
+event_bell,event,5,8,3;4,6,半截铜铃,摇一下，声音闷得像从地底下传上来的。,grid_icon_event
+event_mirror,event,6,8,3,5,碎掉的镜子,每一片里都照出同一个方向。不是你站的方向。,grid_icon_event

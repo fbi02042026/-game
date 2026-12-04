@@ -59,7 +59,7 @@ public partial class GridMapUI
     {
         if (_run == null) return;
         GridMapData data = _run.Data;
-        int region = ClampRegion(GridMapDefs.RegionOfRow(data, idx / data.cols));
+        int region = ClampRegion(GridMapDefs.RegionOf(data, idx));
         var roll = new System.Random(unchecked(idx * 397 ^ _run.Seed ^ _run.ChapterId * 7919));
         if (roll.Next(100) < 65)
         {

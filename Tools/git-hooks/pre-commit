@@ -1,5 +1,5 @@
 #!/bin/sh
-# git pre-commit：拦截「56 字符 guid」的 .meta 被提交（2026-10-08 新增）
+# git pre-commit：56 字符 guid 检测【仅警告不拦截】（2026-10-23 主人拍板口径，2026-12-03 由拦截改警告）
 #
 # 为什么要有这道钩子：
 #   团结引擎"重新导入"时会把部分 .meta 的 guid 写成 56 字符长串（引擎自有标识，
@@ -32,18 +32,14 @@ $FILES
 EOF
 
 if [ -n "$HITS" ]; then
+    # 2026-10-23 主人拍板：56 字符 guid 一律不管，全部走路径加载（覆盖 10-08 拦截政策）。
+    # 引擎重导写出的 56 字符是引擎自有标识，本项目已不再修/换发，代码也不依赖 prefab sprite guid 引用。
+    # 因此这里只【警告不拦截】，保留输出便于人工留意。
     echo ""
-    echo "❌ 提交被拦截：下面这些 .meta 的 guid 是 56 字符长串（重导写坏），推上去别人 pull 完就断链："
+    echo "⚠️  本次提交含 56 字符 guid 的 .meta（按 2026-10-23 口径一律不管、走路径加载，仅提醒不拦截）："
     echo ""
     printf '%s' "$HITS"
     echo ""
-    echo "   修法（写回旧 hex32，改完必须重启引擎才生效）："
-    echo "     python Tools/FixGuid56.py --apply"
-    echo "   先看看是哪些 / 影响多大："
-    echo "     python Tools/Guid56Guard.py --fast"
-    echo "     python Tools/CheckDanglingRefs.py --strict"
-    echo ""
-    exit 1
 fi
 
 exit 0

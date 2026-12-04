@@ -27,6 +27,9 @@ public static class EquipStatRollup
             AppendSkillPassives(list, equip);
         }
 
+        // 【2026-12-04 主人拍板】新手套装「远征」穿齐加成：同一条 AttrBonusData 通路。
+        EquipSetBonus.AppendBonuses(list, bag.GetEquippedItems());
+
         return list;
     }
 
@@ -52,6 +55,9 @@ public static class EquipStatRollup
             AppendEquipBonuses(list, equip, capOffAttack, mainAttack);
             AppendSkillPassives(list, equip);
         }
+
+        // 与 BuildBonusList 同源：换装模拟也必须算进套装加成，否则战力预览失真。
+        EquipSetBonus.AppendBonuses(list, equipped);
 
         return list;
     }

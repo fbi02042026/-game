@@ -16,11 +16,9 @@ public static class GridArena
     /// <summary>精英竞技场模式开关。</summary>
     public static bool Active;
 
-    /// <summary>
-    /// Boss 两种形式（主人拍板）：true=施法型（很少移动，站桩以技能为主，够不着目标也不追）；
-    /// false=游走型（来回冲锋：冲过玩家线再冲回 Boss 线，撞人按普攻管线结算）。进本时由 presenter 随机定，退出清 false。
-    /// </summary>
-    public static bool BossCasterMode;
+    // 【2026-12-04 主人澄清】Boss 两种形态 = 两种怪种类（施法型/冲锋型），形态由怪种类自带：
+    // 写进 Monster.arenaIsCaster（arena_elite_boss 表 form 列），不再全局随机切换。
+    // 精英怪同口径（冲锋型/施法型都有）。
 
     /// <summary>场上人物缩放（主人 12-03：比例不协调可以放大人物；0.8→1.0 恢复原尺寸，仍≈7-8 个人物宽）。</summary>
     public const float UnitScaleMul = 1.0f;

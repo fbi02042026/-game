@@ -128,6 +128,14 @@ public partial class WavePlanner
             BuildBondDungeonWaves(startX, usable);
             return;
         }
+        // 【2026-12-03 主人拍板「可以再用一个表来单独给这类战斗 怪物先用该章的精英BOSS」】
+        // 精英竞技场（格子地图精英格俯视战斗）：单波 Boss，模板走 arena_elite_boss 表。
+        // 判据用 IsGridEliteArena；只动精英竞技场自己的波表，别的模式一行不碰。
+        if (bm != null && bm.IsGridEliteArena)
+        {
+            BuildGridEliteArenaWaves();
+            return;
+        }
 
         StageType spawnType = elite ? StageType.Elite : StageType.Normal;
 
@@ -562,6 +570,79 @@ public partial class WavePlanner
         PlanStageEvents();   // 候选波 = 非 Boss 且非首波，羁绊本 2 波天然无候选 → 不挂事件
         _totalWaves = _waves.Count;
         GamePerf.Log("[BattleManager] 羁绊副本定死波次：1 波小怪 + 1 波 Boss（章节池），共 " + _totalWaves + " 波");
+    }
+
+    /// <summary>
+    /// 【2026-12-03 主人拍板「可以再用一个表来单独给这类战斗 怪物先用该章的精英BOSS」】
+    /// 精英竞技场（格子地图精英格俯视战斗）波次骨架：单波 1 只 Boss。
+    /// Boss 模板走 arena_elite_boss 表（每章一行 monsterId → ConfigManager.GetMonster），
+    /// 写进 wave.arenaBossTemplate 由 CoSpawnWaveMonsters 直接当模板——
+    /// 绕开常规 GetWaveMonsterPool 的「非 Boss 关排除 isBoss 行」过滤
+    ///（单场 Elite 关 stageInChapter=0 永远滤掉 isBoss 行 = 入口审计发现的「精英格没有 Boss」真问题）。
+    /// 缺表 / id 查不到 → 回落该章 Boss 段随机（TryPickWaveMonster wantBoss 同款路径，取池按本关末节）；
+    /// 再取不到 LogError，不静默吞场。判据 IsGridEliteArena，别的模式一行不碰。
+    /// </summary>
+    void BuildGridEliteArenaWaves()
+    {
+        MonsterConfig template = null;
+        string source = "表 arena_elite_boss";
+        // 【2026-12-04 主人提醒「其他挑战类的boss或精英也会出现在格子地图上」】
+        // 优先用挑战格自带的怪 id（BattleAsk.eliteMonsterId 透传），读后即清；
+        // 空 / 解析失败才回落本章表。挑战类 Boss/精英各有各的怪，生成侧按格填。
+        string explicitId = AdventureUI.PendingGridEliteArenaMonsterId;
+        AdventureUI.PendingGridEliteArenaMonsterId = null;
+        if (!string.IsNullOrEmpty(explicitId) && ConfigManager.Instance != null)
+        {
+            template = ConfigManager.Instance.GetMonster(explicitId);
+            if (template != null) source = "挑战格指定怪 " + explicitId;
+        }
+        if (template == null)
+        {
+            string id = ArenaEliteBossTable.GetMonsterId(CurrentChapter);
+            if (!string.IsNullOrEmpty(id) && ConfigManager.Instance != null)
+                template = ConfigManager.Instance.GetMonster(id);
+        }
+        if (template == null)
+        {
+            // 缺表 / id 查不到：回落该章 Boss 段随机（Boss 波取池按本关末节，isBoss 行必入池）
+            if (TryPickWaveMonster(0, 0, true, new System.Collections.Generic.HashSet<int>(),
+                    out template, out int spriteIndexOverride))
+                source = "该章 Boss 段随机";
+        }
+
+        // 俯视竞技场前进轴=世界 Y：Boss 线=endPoint（屏幕上方），交战点取 Boss 线略下方；
+        // 横版回落（endPoint 未摆位时）triggerX 无效 → SpawnWave 回落「英雄前方 engage 距离」。
+        float triggerX = -999f;
+        if (bm != null && bm.endPoint != null)
+            triggerX = GridArena.Active ? bm.endPoint.position.y - 3f : bm.endPoint.position.x - 3f;
+
+        // 【2026-12-04 主人拍板】种类形态按 arena_elite_boss 表 form 列定死（施法型/冲锋型是两种怪种类）；
+        // 模板优先按 monsterId 查（精英怪行同表可配），模板为空再按本章查，都查不到默认施法型。
+        bool isCaster = template != null
+            ? ArenaEliteBossTable.GetFormById(template.id)
+            : ArenaEliteBossTable.GetForm(CurrentChapter);
+
+        var wave = new WaveData
+        {
+            triggerX = triggerX,
+            spawnAnchor = null,
+            monsterCount = 1,
+            isBossWave = true,
+            isRoundEnd = false,
+            spawned = false,
+            aliveCount = 0,
+            arenaBossTemplate = template,
+            arenaFormIsCaster = isCaster
+        };
+        _waves.Add(wave);
+        PlanStageEvents();   // 候选波=非 Boss 且非首波：单波 Boss 天然无候选，不挂事件
+        _totalWaves = _waves.Count;
+        if (template != null)
+            GamePerf.Log("[BattleManager] 精英竞技场定死波次：1 波 Boss（" + source
+                + "）id=" + template.id + " sprite=" + template.spriteIndex
+                + (isCaster ? " 施法型" : " 冲锋型"));
+        else
+            Debug.LogError("[WavePlanner] 精英竞技场 Boss 模板取不到（arena_elite_boss 表与章 Boss 段均空），本场不出 Boss");
     }
 
     void BuildActivityDungeonWaves(float startX, List<Transform> usable)

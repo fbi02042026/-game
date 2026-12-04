@@ -27,6 +27,12 @@ public partial class GridMapRun
         public int waves;
         public GridWeather weather;
         public int seed;
+        /// <summary>
+        /// 【2026-12-04 主人提醒「其他挑战类的boss或精英也会出现在格子地图上」】
+        /// 本格挑战怪的 monster_stats id（精英竞技场用）；空 = 用 arena_elite_boss 本章表默认。
+        /// 挑战类 Boss/精英各有各的怪，生成侧按格填它，波表优先解析它。
+        /// </summary>
+        public string eliteMonsterId;
     }
 
     /// <summary>每走多少格推进一个时段（🔴 只有 Day/Dusk/Night 三值，没有 Dawn）。</summary>

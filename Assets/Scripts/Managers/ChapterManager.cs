@@ -219,6 +219,30 @@ public class ChapterManager : Singleton<ChapterManager>
     }
 
     /// <summary>
+    /// 精英竞技场（2026-12-03 主人拍板「可以再用一个表来单独给这类战斗 怪物先用该章的精英BOSS」）：
+    /// 格子地图精英格进入的俯视单场 Boss 战。场景/怪池章 = 格子地图所在章（入参章号），
+    /// Boss 由 arena_elite_boss 表按章指定（先用该章 12 号真 Boss）。
+    /// 结构照抄 StartGoldDungeon；通关结算走格子地图桥接（GridMapBattleSession.TryFinish），
+    /// 不推进主线（OnStageComplete 有 IsGridBattle 短路，见 BattleManager）。
+    /// </summary>
+    public void StartGridEliteArena(int chapterNum)
+    {
+        currentChapter = Mathf.Clamp(chapterNum, 1, 8);
+        currentStageIndex = 0;
+        stageMap.Clear();
+        availableNextStages.Clear();
+        var stage = new StageData
+        {
+            stageIndex = 0,
+            type = StageType.Elite,
+            nextStages = new List<int>()
+        };
+        stageMap.Add(stage);
+        availableNextStages.Add(stage);
+        Debug.Log($"[ChapterManager] 精英竞技场 场景=第{currentChapter}章 单场精英Boss（arena_elite_boss 表）");
+    }
+
+    /// <summary>
     /// 竞技场挑战（2026-10-30 主人拍板「竞技场真战斗」）：单场 Elite 战斗，敌方 = 机器人佣兵镜像小队
     /// （生成走 BattleManager 开战分流 → ArenaEnemySpawner），不推进主线。
     /// 结构照抄 StartGoldDungeon；场景章 = 1~8 章随机（主人拍板「战斗地图随机章节，每场地图不同」；

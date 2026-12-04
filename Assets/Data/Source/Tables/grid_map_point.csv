@@ -9,7 +9,7 @@
 # regions  允许落在哪些区，分号分隔（0 起始营地 / 1 中段林地 / 2 支线裂谷 / 3 深层遗迹 / 4 Boss 门；空 = 全区）
 # spacing  同类最小曼哈顿间距（0 = 不限制）
 kind,perCells,min,max,fixed,regions,spacing
-story,270,2,6,,1;2;3,3
+story,270,2,6,,0;1;2;3;4,3
 shop,340,1,7,,1;2;3,3
 rest,230,2,8,,0;1;2;3,3
 chest,140,2,10,,0;1;2;3,3

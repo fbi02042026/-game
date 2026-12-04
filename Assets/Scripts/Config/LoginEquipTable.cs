@@ -4,8 +4,9 @@ using UnityEngine;
 /// <summary>
 /// 登录发装备配置表（login_equip.csv → .bytes，2026-11-29 主人拍板「属性写死在配表」）。
 /// <para>职责：① 解析「第几天发哪把武器 / 品质 / 写死的主副属性 / 显示名」配置；
-/// ② <see cref="BuildInstance"/> 按配置造出完整 EquipInstance（生成传奇实例 → 覆盖主属性 → 追加副属性 → 命名），
-/// 属性数值全在表里、<b>本类不出现任何写死的 ATK/副属性数字</b>；改表即改属性。</para>
+/// ② <see cref="BuildInstance"/> 按配置造出完整 EquipInstance（生成实例 → 属性整段按表重建 → 命名），
+/// 属性数值全在表里、<b>本类不出现任何写死的 ATK/副属性数字</b>；改表即改属性。
+/// 【2026-12-04】属性整段重建：清掉模板随机滚出的属性，只留表里写死的主+副属性，保证「配置即成品」。</para>
 /// <para>范式照 ChapterStatScaleTable：缺表 / 空表 / 构造期读表被拒 → TryGet 返回 false，调用方回退；
 /// 编辑器下 GameTableStore.LoadText 回退读源 CSV，免 Cook。</para>
 /// <para>⚠ 本类只读表 + 造实例，不写存档 —— 发奖链把实例交给 ItemGrantSystem 唯一出口入池。</para>
@@ -154,12 +155,21 @@ public static class LoginEquipTable
         inst.rarity = rarity;
         inst.templateId = row.templateId;
 
-        // 主属性覆盖（写死值在表里）：找不到同类型条目就插到最前，不新增第二条。
+        // 【2026-12-04 主人拍板「真正的数据要造出来」】整段重建属性，只保留表里写死的主+副属性。
+        // 原因：GenerateFromTemplate 会按模板 baseAttr 乘随机星级/稀有度系数塞属性，还会给防具滚随机词条；
+        // 登录发放是「配置即成品」，不参与随机。清掉后按表逐条写入，实例属性与配表 1:1，条数可控。
+        inst.attrBonus.Clear();
+        inst.baseAttrCount = 0;
+
+        // 主属性（写死值在表里）。
         AttrType? main = ParseAttr(row.mainAttr);
         if (main.HasValue && row.mainValue > 0f)
-            SpecialWeapons.OverrideMainAttr(inst, main.Value, row.mainValue);
+        {
+            inst.attrBonus.Add(new AttrBonusData { attrType = main.Value, value = row.mainValue, isPercent = false });
+            inst.baseAttrCount = inst.attrBonus.Count;
+        }
 
-        // 副属性：从表里逐条追加到基础段（baseAttrCount 之内），不被稀有度/星级随机系数再次放大。
+        // 副属性：从表里逐条追加到基础段（不受随机系数再次放大）；条数 = 表里写的条数。
         for (int i = 0; i < row.subAttrs.Count; i++)
         {
             var s = row.subAttrs[i];

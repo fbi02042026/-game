@@ -7,8 +7,9 @@ using UnityEngine.UI;
 /// <b>镜头/UI/背景一律不动（原来什么样就什么样）；战斗规则零改动。</b>
 ///
 /// <para>本类只做六件事，OnDestroy 全量还原：</para>
-/// 1) 置 <see cref="GridArena"/> 开关与场地中心（轴交换唯一真源：逻辑前进=世界 Y、车道=世界 X），
-///    Boss 形式随机二选一（施法型站桩 / 游走型来回冲锋，主人拍板的两种 Boss 形式）；
+/// 1) 置 <see cref="GridArena"/> 开关与场地中心（轴交换唯一真源：逻辑前进=世界 Y、车道=世界 X）；
+///    Boss 两种形态（施法型/冲锋型）由怪种类自带（arena_elite_boss 表 form 列 → Monster.arenaIsCaster），
+///    不再随机切换（主人 2026-12-04 拍板）；
 /// 2) 摆出生点：玩家队伍在屏幕下方、Boss 线在上方（spawnPoint/endPoint 运行时重设，退出还原）；
 /// 3) 镜头：ortho 收紧到场地尺度；位置交给 <see cref="GridArenaCommand"/> 拖拽（不跟随玩家）；
 /// 4) 全屏法阵森林背景（Resources.Load，挂战斗 Canvas 底层，铺视野高×1.5 → 主人看到地图约 2/3）；
@@ -83,8 +84,8 @@ public sealed class TopDownArenaPresenter : MonoBehaviour
         GridArena.MinForward = cy - FieldHalfY;
         GridArena.MaxForward = cy + FieldHalfY;
         GridArena.LaneHalf = LaneHalf;
-        // Boss 两种形式：本局随机二选一（先按 50/50，主人实机定口径后再改成按精英格配置）
-        GridArena.BossCasterMode = Random.value < 0.5f;
+        // 【2026-12-04 主人澄清】Boss 两种形态 = 两种怪种类（施法型/冲锋型），由 arena_elite_boss
+        // 表 form 列按怪种类定死，写进 Monster.arenaIsCaster——不再本局随机切换。
 
         // —— 2) 出生点：玩家队伍屏幕下方、Boss 线上方 ——
         float z = _bm != null && _bm.unitRoot != null ? _bm.unitRoot.position.z : 0f;
@@ -130,7 +131,7 @@ public sealed class TopDownArenaPresenter : MonoBehaviour
         CreateArenaBackground();
 
         Debug.Log($"[TopDownArena] 已启用：场地中心=({cx:F1},{cy:F1}) ortho={ArenaOrtho} lane=±{LaneHalf} " +
-                  $"boss={(GridArena.BossCasterMode ? "施法型" : "游走型·来回冲锋")}；镜头可拖拽、点地整队走位");
+                  $"Boss 种类形态按 arena_elite_boss 表 form 列定死；镜头可拖拽、点地整队走位");
     }
 
     /// <summary>运行时生成全屏法阵背景，挂第一个战斗 Canvas 最底层；不新增/不改任何美术文件与预制体。</summary>
@@ -256,7 +257,6 @@ public sealed class TopDownArenaPresenter : MonoBehaviour
         _restored = true;
         if (_active == this) _active = null;
         GridArena.Active = false;
-        GridArena.BossCasterMode = false;
         GridArenaCommand.ResetAll();
         ArenaOrthoSize = float.NaN;
         BattleLaneBounds.SetArenaOverride(false, 0f, 0f);

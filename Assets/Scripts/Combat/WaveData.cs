@@ -88,6 +88,21 @@ public class WaveData
     /// </summary>
     public bool isRoundEnd;
     /// <summary>
+    /// 【2026-12-03 主人拍板「可以再用一个表来单独给这类战斗 怪物先用该章的精英BOSS」】
+    /// 精英竞技场单波 Boss 模板（arena_elite_boss 表取到的 MonsterConfig）。
+    /// 非 null 时 CoSpawnWaveMonsters 直接用它当本波模板，绕开 GetWaveMonsterPool 的
+    /// 「非 Boss 关排除 isBoss 行」过滤（常规池在单场 Elite 关永远刷不出 Boss）。
+    /// 其余模式恒 null，行为一字不变。
+    /// </summary>
+    public MonsterConfig arenaBossTemplate;
+    /// <summary>
+    /// 【2026-12-04 主人澄清「有两种形态的BOSS，有的是这种 有的是那种，精英也是这种」】
+    /// 精英竞技场单波 Boss 的种类形态：true=施法型（站桩技能为主）/ false=冲锋型（来回冲锋撞人）。
+    /// 形态是怪种类自带的（arena_elite_boss 表 form 列），不是同一只每局随机切换。
+    /// 消费点 = CoSpawnWaveMonsters 生成后写进 Monster.arenaIsCaster；其余模式恒 true（不读）。
+    /// </summary>
+    public bool arenaFormIsCaster = true;
+    /// <summary>
     /// 【2026-10-26 前期优化】本波「签名怪」精灵：&gt;0 时本波最后一个名额强制该精灵并做成迷你精英带词缀。
     /// 仅前期正式关双段爆发段使用；0 = 无签名怪。精灵锁 1~8（实际数组上限，不碰 10~12 Boss 段）。
     /// </summary>

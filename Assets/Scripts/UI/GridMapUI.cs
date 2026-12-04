@@ -40,6 +40,10 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
 
     GridMapRun _run;
     GridMapFog _fog;
+    /// <summary>区域锁运行状态（见前后文）全局唯一出口。</summary>
+    GridMapRegionLock _regionLock;
+    /// <summary>锁区云遮盖层（按格心铺展，80% 不透 + 缓漂 + 缓落动态）。</summary>
+    GridMapRegionCloud _regionCloud;
     Canvas _canvas;
     RectTransform _viewport;
     RectTransform _content;
@@ -96,8 +100,18 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         if (Instance != null) return Instance;
         if (parent == null)
         {
-            Canvas c = FindObjectOfType<Canvas>();
-            parent = c != null ? c.transform : null;
+            // 【2026-12-04 修复】进图先盖 loading 遮罩（GridMapEntryLoading 复用 LoadingUI 预制体，
+            // 自带 Canvas、sortOrder=Loading），下一帧才开图。此时若用 FindObjectOfType<Canvas>()
+            // 抓到 loading 的 Canvas，地图 UI 就会被挂进遮罩节点；1 秒后遮罩自毁会把地图一起
+            // 销毁 —— 表现就是「loading 走完退回冒险界面，看不到地图」。
+            // 必须显式挂到 GuildHallUI 主 Canvas（与 UICanvasSetup.ResolveUiCamera 同一口径）。
+            if (GuildHallUI.Instance != null)
+                parent = GuildHallUI.Instance.GetComponentInParent<Canvas>()?.transform;
+            if (parent == null)
+            {
+                Canvas c = FindObjectOfType<Canvas>();
+                parent = c != null ? c.transform : null;
+            }
         }
         if (parent == null)
         {
@@ -106,6 +120,9 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         }
         var go = new GameObject("GridMapUI", typeof(RectTransform));
         go.transform.SetParent(parent, false);
+        // 【2026-12-04 诊断】确认地图挂到了哪个 Canvas；若这里是 GridMapLoading 就是旧竞态复发。
+        Debug.Log("[GridMapUI] 挂载 parent=" + parent.name +
+                  " canvas=" + (go.GetComponentInParent<Canvas>() != null ? go.GetComponentInParent<Canvas>().name : "null"));
         Stretch(go.GetComponent<RectTransform>());
         Instance = go.AddComponent<GridMapUI>();
         Instance.Build();
@@ -130,6 +147,10 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         ui._run = run;
         ui._fog = fog;
         run.IsExplored = fog.IsExploredIndex; // Portal 只跳已探索格
+        // 【2026-12-04 区域锁】运行时状态唯一出口：注入 CanEnter 钩子；换章重进都重建一份。
+        ui._regionLock = new GridMapRegionLock(run.Data, run.QuestCount);
+        ui._regionLock.ApplyQuestProgress(run.QuestIndex);
+        if (ui._regionCloud != null) ui._regionCloud.ResetAll();
         ui.Subscribe();
         ui.gameObject.SetActive(true);
         ui.transform.SetAsLastSibling();
@@ -152,6 +173,8 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         // 【2026-12-03 主人拍板】出生点周边固定揭开 2 格（不走天气/夜晚减半径），
         // 配合 GridMapDefs.OpenSpawnArea 挖开的 2 格可走区，出生即看得见、走得开。
         ui._fog.RefreshVisible(ui._run.CurCol, ui._run.CurRow, 2);
+        // 【2026-12-04 诊断】出生点迷雾揭开后抽查：中心格 + 半径2边缘格
+        Debug.Log("[GridMapUI] 迷雾揭开: 中心(" + ui._run.CurCol + "," + ui._run.CurRow + ") 中心可见=" + ui._fog.VisibilityOfIndex(ui._run.Data.Index(ui._run.CurCol, ui._run.CurRow)));
         ui.RefreshAll();
         ui.RefreshPhaseText();
         // 【2026-12-03 主人拍板】🔴 进图不要一上来就画圆点路径/高亮任务格。
@@ -159,13 +182,10 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         ui._autoGuide = false;
         ui.ClearPath();
         ui.RebuildCritterViews();   // 【2026-12-03 小生物】按 run 状态重建装饰实体（回战斗/换章重进都恢复）
-        // 【2026-12-03】过场放最后：前面 CenterOnPlayer 先定好玩家落点，
-        // PlayIntro 自己重设成「拉远」起点再推回同一落点；播不播由 playIntro 决定。
-        // 入图涟漪（地块一圈圈下沉）只在「第一次进这一章」播：
-        //   有过场 → 等过场推近结束（FinishIntro）再起波，别在镜头飞的时候震；
-        //   没过场 → 这里直接试一次，旗已置过就空转。
-        if (playIntro) ui.PlayIntro();
-        else ui.TryPlayRipple();
+        // 【2026-12-04 主人拍板】去掉"从地图中间推近到玩家"的过场：直接就是 CenterOnPlayer 定好的玩家落点。
+        // 入图涟漪改成"地块从玩家格一圈圈出现"：首次进本章在这里起波，战斗返回 / 体力不足恢复（playIntro=false）
+        // 不播——那些格子保持满显。🔴 不再调 PlayIntro（推近协程休眠保留，见 GridMapUI.Intro.cs）。
+        if (playIntro) ui.TryPlayRipple();
     }
 
     public void Hide()
@@ -239,6 +259,9 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
 
         // 🔴 分层容器：地面 / 装饰 / 图标 / 角色 / 迷雾，层间固定顺序，层内再按深度排序。
         BuildLayerContainers();
+        // 🔴 区域锁云层：挂在 _content 下、在图标层之上（按格心铺展），在 Actor 之下。
+        // siblingIndex=3 → Ground(0)/Block(1)/Icon(2) 之后、Critter 之前。
+        _regionCloud = GridMapRegionCloud.Create(_content, 3);
         BuildWalkActors();
 
         // 飘动的云 + 云形半透阴影（2026-12-03 主人要求）：屏幕空间层，挂 Viewport 下、Content 之后，
@@ -673,6 +696,13 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         GridMapData data = _run.Data;
         int idx = data.Index(col, row);
 
+        // 【2026-12-04 区域锁】点未解锁区：弹条件卡，不铺路径、不走（CanEnter 已挡，这里给玩家明确反馈）
+        if (_regionLock != null && _regionLock.IsCellLocked(idx))
+        {
+            ShowRegionLockCard(GridMapDefs.RegionOf(data, idx));
+            return;
+        }
+
         // 【2026-12-03 主人拍板】点它所在格它也跑掉：先吓跑（照常走路，玩家扑空），再落点击标记
         ScareCritterAt(col, row);
 
@@ -792,8 +822,40 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
     void OnQuestNodeCompleted(int cellIndex)
     {
         UIManager.Instance?.ShowToast("任务节点完成，已推进任务链。");
+        // 【2026-12-04 区域锁】任务节点推进即解锁下一区；新解锁区刷新云/图标并提示
+        if (_regionLock != null && _run != null)
+        {
+            int[] newly = _regionLock.ApplyQuestProgress(_run.QuestIndex);
+            if (newly != null && newly.Length > 0)
+            {
+                RefreshAll();   // 新解锁区：撤云、恢复图标
+                UIManager.Instance?.ShowToast("新区域已解锁，继续前进！");
+            }
+        }
         // 索引已推进：自动罗盘立刻改指下一个节点（最后一环走完 → 内部自动收起）
         if (_autoGuide) AutoGuideToCurrentQuest();
+    }
+
+    /// <summary>点未解锁区格的条件卡：复用 ShowNotice，文案一次说清解锁条件。</summary>
+    void ShowRegionLockCard(int region)
+    {
+        string name = RegionNameOf(region);
+        string cond = "继续完成主线任务，即可解锁「" + name + "」。";
+        StaminaConfirmPopup.ShowNotice("区域尚未解锁", cond, "知道了", null);
+    }
+
+    /// <summary>五区显示名（定稿 §6：营地/林地/裂谷/遗迹/Boss 门）。</summary>
+    static string RegionNameOf(int region)
+    {
+        switch (region)
+        {
+            case 0: return "起始营地";
+            case 1: return "林地";
+            case 2: return "裂谷";
+            case 3: return "遗迹";
+            case 4: return "首领之门";
+            default: return "未知区域";
+        }
     }
 
     void OnChapterCompleted()
@@ -838,6 +900,7 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         // 「落点 + 涟漪位移」一次性写进 RectTransform，先算位移才不会晚一帧。
         // 也必须排在下面 _selectedQuest 早退之前，否则没选任务时涟漪不动。
         UpdateRipple(Time.unscaledDeltaTime);
+        if (_regionCloud != null && _regionCloud.HasActive) _regionCloud.Tick(Time.unscaledDeltaTime);
         TickWalkActors(Time.unscaledDeltaTime);
         TickCritters(Time.unscaledDeltaTime);   // 【2026-12-03 小生物】待机帧动画 + 逃跑插值 + 宝箱 shake/open
         RefreshHp();

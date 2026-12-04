@@ -17,7 +17,8 @@ using UnityEngine;
 ///    技能残卷仍存在于商店直购与抽卡重复转化，本表不涉及。
 ///
 /// 钻石：当前版本**不做内购**，钻石是纯免费货币，唯一出口是抽卡（单抽 150 / 十连 1350）。
-/// 免费产出 ≈ 240~340 钻/月（Cycle 周峰值 60 + 连击 14·30 天档位），即首月约 3 次单抽。
+/// 【2026-12-04 主人拍板】每格只发一份奖励：第二份（Cycle 周峰值钻石×15、连击 14/30 钻石×8/×25）
+/// 已全部撤销；新手 D7 的钻石×200 是第一份，保留不变。日常任务钻石走 quest.csv，不受本表影响。
 /// 曾短暂去掉过钻石、后又按用户要求恢复，改这里之前先确认 Store 的抽卡价是否同步。
 ///
 /// ⚠ 数值锚点（改数值前先看这里，来源是 EconomyDefs / ShopDefs 的实际定价）：
@@ -48,11 +49,10 @@ public static class DailyLoginDefs
     /// 累计登录（默认第 8 天）底部那一格的奖励。表有 accum 行时取该行翻译结果。
     ///
     /// <para>【2026-10-22 主人拍板 T6】accum_8 的塔克碎片×15 取消（碎片只走统一发碎片入口、
-    /// 且改按新手塔克节奏发），改「金币500 + 天赋石3」（与 daily_login.csv 同步）。</para>
+    /// 且改按新手塔克节奏发），改金币×500（与 daily_login.csv 同步）。</para>
+    /// <para>【2026-12-04 主人拍板】第二份奖励全表撤销，每格只发一份；原「天赋石×3」已移除。</para>
     /// </summary>
-    public static Reward AccumReward = Pack(
-        Res("金币500", ResourceWallet.ResourceType.Gold, 500),
-        Res("天赋石3", ResourceWallet.ResourceType.TalentPoint, 3));
+    public static Reward AccumReward = Res("金币500", ResourceWallet.ResourceType.Gold, 500);
 
     public enum Grant
     {
@@ -104,7 +104,7 @@ public static class DailyLoginDefs
     static Reward EquipGrant(string name, string configId) =>
         new Reward { name = name, grant = Grant.Equip, hireId = configId };
 
-    /// <summary>把两份奖励合成一格（峰值日专用）。</summary>
+    /// <summary>把两份奖励合成一格（峰值日专用）。【2026-12-04 起全表不再使用，保留便于回退】</summary>
     static Reward Pack(Reward a, Reward b) => new Reward
     {
         name = a.name, grant = a.grant, type = a.type, amount = a.amount, hireId = a.hireId,
@@ -128,16 +128,16 @@ public static class DailyLoginDefs
     /// </summary>
     public static Reward[] Starter = new Reward[]
     {
-        MercGrant("塔克·重盾",   STARTER_MERC_ID),                                // D1 稀有佣兵本体（2026-10-23 主人重申：D1=塔克；塔克移出默认名单真发本体+报喜，领过才折碎片）
-        Frag("塔克碎片×10",    STARTER_MERC_ID,                           10), // D2（2026-10-22 主人拍板：第2天给1星碎片×10；【2026-11-01】道具名改「塔克碎片」，数量×N跟后）
-        // 【2026-10-23 主人拍板】D3 发塔克升星徽记：塔克=剑盾·稀有 →「中级徽记」；双倍日已取消，直发 30 =
-        // 升2星10 + 升3星20 全包（消耗见 MercStarDefs.BadgeCost）。
-        Badge("中级徽记30",    STARTER_MERC_ID,                           30), // D3（双倍日取消后直发30；原金币×120）
-        Res("普通招募卷轴×5",  ResourceWallet.ResourceType.ScrollCommon,   5), // D4（2026-11-18 主人拍板：改普通招募卷轴×5）
-        Res("金币500",         ResourceWallet.ResourceType.Gold,          500), // D5（2026-10-23 主人拍板：800→500）
-        Res("高级招募卷轴×1",  ResourceWallet.ResourceType.ScrollLegendary, 1), // D6（2026-11-29 主人拍板：原 D8 的高级卷轴挪到 D6；遗忘药水下线）
-        Res("钻石200",         ResourceWallet.ResourceType.Diamond,      200), // D7（2026-10-23 主人拍板：改钻石×200，原金币×200）
-        EquipGrant("传奇·骑士长剑", "d8_legend_sword"), // D8（2026-11-29 主人拍板：传奇主手剑，属性写死在 login_equip.csv）
+        MercGrant("塔克·重盾",   STARTER_MERC_ID),                                // D1 稀有佣兵本体（塔克移出默认名单，真发本体+报喜）
+        // 【2026-12-04 最新口径】装备与金币/钻石交替给；「远征」只 3 件防具，2件/3件两档生存加成，不送剑。
+        // 硬编码兜底与 daily_login.csv 保持同一套；穿齐效果见 EquipSetBonus.cs。
+        EquipGrant("远征·守夜战盔", "set_helm"),   // D2 头
+        Res("钻石200",         ResourceWallet.ResourceType.Diamond, 200), // D3 货币日
+        EquipGrant("远征·鳞甲战衣", "set_chest"),  // D4 胸
+        Res("金币1000",        ResourceWallet.ResourceType.Gold,   1000), // D5 货币日
+        EquipGrant("远征·霜羽披风", "set_cape"),   // D6 披风（集齐3件触发套装）
+        Res("天赋石50",        ResourceWallet.ResourceType.TalentPoint, 50), // D7 货币日
+        MercGrant("莫娜", "H013"),                 // D8 传奇·雷系法师（SK022 等离子爆发群攻），补法系输出缺口
     };
 
     /// <summary>
@@ -193,7 +193,7 @@ public static class DailyLoginDefs
     /// <summary>
     /// 每日循环（7 天一轮，可无限循环）。【硬编码兜底，表 daily_login.csv（cycle 段）优先覆盖】
     /// D3 给塔克碎片——把"送出去的佣兵"变成长期养成目标，玩家会为了升星回来。
-    /// D7 是周峰值：【2026-10-20 钻石停发】原「钻石+传说碎片」→「金币+传说碎片」（1钻=4金折算）。
+    /// D7 是周峰值：【2026-12-04 主人拍板】第二份钻石×15 撤销，只留金币×240（该档 UI 入口已撤）。
     /// </summary>
     public static Reward[] Cycle = new Reward[]
     {
@@ -206,9 +206,8 @@ public static class DailyLoginDefs
         Res("金币240",          ResourceWallet.ResourceType.Gold,          240), // D5
         // 【2026-10-18 主人拍板：材料产出全部改发抽奖币】D6 原「分解材料×8」按商店汇率（1材料=30金）折成金币×240（表 daily_login 同步改）
         Res("金币240",          ResourceWallet.ResourceType.Gold,          240), // D6
-        // 【2026-10-22 主人拍板 T6】D7 周峰值第二份：传说碎片×2 取消 → 钻石×15（钻石资源正式启用）
-        Pack(Res("金币240",     ResourceWallet.ResourceType.Gold,         240),  // D7 周峰值（2026-10-20 钻石停发：原钻石×60 折金币×240）
-             Res("钻石15",      ResourceWallet.ResourceType.Diamond,       15)),
+        // 【2026-12-04 主人拍板】第二份奖励全表撤销，每格只发一份：原「钻石×15」移除，D7 周峰值只留金币×240。
+        Res("金币240",          ResourceWallet.ResourceType.Gold,         240), // D7 周峰值（2026-10-20 钻石停发：原钻石×60 折金币×240）
     };
 
     public struct StreakReward
@@ -228,11 +227,9 @@ public static class DailyLoginDefs
         new StreakReward { days = 3,  reward = Res("金币130", ResourceWallet.ResourceType.Gold, 130) }, // 2026-10-23 主人拍板：不再发体力，原体力×10 按商店汇率折金币×130
         // 【2026-10-22 主人拍板 T6】塔克碎片×5 取消 → 天赋石×5
         new StreakReward { days = 7,  reward = Res("天赋石5", ResourceWallet.ResourceType.TalentPoint, 5) },
-        // 【2026-10-22 主人拍板 T6】传说碎片取消 → 钻石（14 天 ×8 / 30 天 ×25）
-        new StreakReward { days = 14, reward = Pack(Res("金币120", ResourceWallet.ResourceType.Gold, 120),
-                                                    Res("钻石8",  ResourceWallet.ResourceType.Diamond, 8)) },
-        new StreakReward { days = 30, reward = Pack(Res("金币400", ResourceWallet.ResourceType.Gold, 400),
-                                                    Res("钻石25", ResourceWallet.ResourceType.Diamond, 25)) },
+        // 【2026-12-04 主人拍板】第二份奖励全表撤销，每格只发一份：14/30 天原「钻石×8/×25」移除，只留金币。
+        new StreakReward { days = 14, reward = Res("金币120", ResourceWallet.ResourceType.Gold, 120) },
+        new StreakReward { days = 30, reward = Res("金币400", ResourceWallet.ResourceType.Gold, 400) },
     };
 
     public static int CycleLength => Cycle.Length;

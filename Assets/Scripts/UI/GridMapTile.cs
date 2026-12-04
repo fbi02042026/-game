@@ -23,11 +23,16 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
     public const float IconHeight = 82f;
     public const float IconMaxWidth = 122f;
 
-    // 【2026-12-03 主人拍板】迷雾改为格子自身 tint，不再叠黑块：
-    // 未探索压到 3 成（留地形轮廓）、已探索 6 成、视野内全亮。
-    const float FogTintHidden = 0.30f;
+    // 【2026-12-04 主人拍板】未探索不再是黑色遮罩，改成浅色云雾：
+    // 按格 variant 抖出 4 档明暗（像云的厚薄），冷色偏蓝；已探索 6 成记忆，视野内全亮。
+    static readonly Color[] FogMistLevel =
+    {
+        new Color(0.74f, 0.79f, 0.88f),
+        new Color(0.82f, 0.86f, 0.93f),
+        new Color(0.88f, 0.90f, 0.95f),
+        new Color(0.78f, 0.83f, 0.91f),
+    };
     const float FogTintExplored = 0.62f;
-    const float FogTintVisible = 1f;
     // 不可走格 / 已消耗图标的固有色（原有口径不变，与迷雾明度相乘合成）
     const float BlockedGroundTint = 0.72f;
     const float ConsumedIconTint = 0.55f;
@@ -52,8 +57,18 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
     Vector2 _iconBasePos;
     Vector2 _iconBgBasePos;
     float _rippleDy;
+    // 【2026-12-04 入图显现】地块基础缩放（= 装饰 blockScale）与当前显现度 p∈[0,1]：
+    // 0 = 完全不显示（波前还没到），1 = 正常大小。显现时整格各层一起从 0 放大弹出。
+    float _blockBaseScale = 1f;
+    float _appear = 1f;
+    // 【2026-12-04 门图层级】当前格的装饰层上移量：普通装饰 26，entry/bossgate 门图 0（对准地面）
+    float _blockLift = BlockLift;
     // 迷雾状态与两个固有压暗口径分开存，颜色统一在 ApplyTint 合成，互不覆盖
     GridFogState _fogState = GridFogState.Visible;
+    // 【2026-12-04】云雾档位索引（Bind 时从 cell.variant 取）：Hidden 用它抖明暗
+    int _mistIdx = 1;
+    // 【2026-12-04】云雾贴图（GridMapUI 从 Resources/UI/Art/格子地图/cloud 加载 6 张）：未探索时整格盖云
+    Sprite _fogSprite;
     bool _blocked;
     bool _consumed;
     // 该格"有没有事件图标"的固有状态：与 enabled 分开，Hidden 关掉后 Visible 才能再打开
@@ -89,6 +104,9 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
         tile._iconBg = tile.MakeImage(iconParent, "IconBg", Vector2.zero,
             new Vector2(IconHeight + GridIconFrame.Pad * 2f, IconHeight + GridIconFrame.Pad * 2f));
         tile._iconBgRt = tile._iconBg.rectTransform;
+        // 【2026-12-04】底框 pivot 改底边(0.5,0)，与图标一致 —— 入图涟漪缩放时才同步、不错位。
+        // 中心位置由 Bind 里的 anchoredPosition 补偿，视觉位置不变。
+        tile._iconBgRt.pivot = new Vector2(0.5f, 0f);
         tile._iconBg.sprite = GridIconFrame.Sprite;
         tile._iconBg.type = Image.Type.Sliced;
 
@@ -125,21 +143,32 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
         return img;
     }
 
-    /// <summary>把池中取出的节点绑到某一格。blockScale：树 0.80 / 石 0.86 / 其余 1。</summary>
+    /// <summary>把池中取出的节点绑到某一格。blockScale：树 0.80 / 石 0.86 / 其余 1。fogSprite：云雾贴图（可空）。</summary>
     public void Bind(int col, int row, Vector2 tileCenter, GridCell cell,
-        Sprite ground, Sprite block, float blockScale, Sprite icon, Vector2 iconSize, GridFogState fog)
+        Sprite ground, Sprite block, float blockScale, Sprite icon, Vector2 iconSize,
+        Sprite fogSprite, GridFogState fog)
     {
         _col = col;
         _row = row;
         _blocked = cell.kind == GridCellKind.Blocked;
         _consumed = cell.consumed;
+        // 【2026-12-04】云雾档位：variant 低 2 位取 4 档明暗，未探索格按它抖出云的厚薄
+        _mistIdx = cell.variant % 4;
+        _fogSprite = fogSprite;
         // 图幅中心(128) → 菱心(DiamondCenterY) 的差值，让菱心正好落在格心。
         // 🔴 分层后各层容器与 _content 同坐标系，分挂的节点要写「相对 content 中心」的绝对位置。
         Vector2 basePos = tileCenter + new Vector2(0f, DiamondCenterY - SourceSize * 0.5f);
         _basePos = basePos;
         _rippleDy = 0f;                 // 复用节点时清掉上一轮的涟漪位移，避免残留半沉
+        // 【2026-12-04】复用节点时显现度归 1（满显）；涟漪起波会再按距离压回 0。
+        // 必须先归 1 再算各层缩放，否则会把上一格残留的 _appear 乘进新格子。
+        // 【2026-12-04 主人二次拍板】门图要在装饰层"跟其他装饰一样"处理：统一用 BlockLift 上移。
+        // 【2026-12-04 主人反馈】水面是平的，不应上移：Water → 0（贴地），其余装饰 → BlockLift(26)。
+        _blockLift = cell.blockKind == GridBlockKind.Water ? 0f : BlockLift;
+        _appear = 1f;
         Root.anchoredPosition = basePos;
-        if (_blockRt != null) _blockRt.anchoredPosition = basePos + new Vector2(0f, BlockLift);
+        if (Root != null) Root.localScale = Vector3.one;
+        if (_blockRt != null) _blockRt.anchoredPosition = basePos + new Vector2(0f, _blockLift);
         if (_fogRt != null) _fogRt.anchoredPosition = basePos;
         gameObject.SetActive(true);
 
@@ -155,8 +184,12 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
             _block.sprite = block;
             _block.enabled = block != null;
             float s = blockScale <= 0f ? 1f : blockScale;
-            _blockRt.localScale = new Vector3(s, s, 1f);
+            _blockBaseScale = s;
+            _blockRt.localScale = new Vector3(s, s, 1f);   // Bind 统一满显；显现动画由 SetAppear 之后驱动
         }
+        if (_iconRt != null) _iconRt.localScale = Vector3.one;
+        if (_iconBgRt != null) _iconBgRt.localScale = Vector3.one;
+        if (_fogRt != null) _fogRt.localScale = Vector3.one;
 
         if (_icon != null)
         {
@@ -184,8 +217,9 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
             {
                 _iconBgRt.sizeDelta = new Vector2(iconSize.x + GridIconFrame.Pad * 2f,
                                                   iconSize.y + GridIconFrame.Pad * 2f);
-                // 底框中心与图标中心对齐（图标中心 = 格心 + iconSize.y/2）
-                _iconBgRt.anchoredPosition = basePos + new Vector2(0f, -5f + iconSize.y * 0.5f);
+                // 【2026-12-04】pivot 改底边后，底框底边 = 图标底边下方 Pad，仍是四周外扩 Pad：
+                // 底框中心 y = (basePos.y-5-Pad) + (iconSize.y+2Pad)/2 = basePos.y-5+iconSize.y/2 = 图标中心。
+                _iconBgRt.anchoredPosition = basePos + new Vector2(0f, -5f - GridIconFrame.Pad);
                 _iconBgBasePos = _iconBgRt.anchoredPosition;
             }
         }
@@ -195,13 +229,23 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
     }
 
     /// <summary>
-    /// 【2026-12-03 主人拍板】迷雾 = 格子自身变暗，不再叠一层黑块。
-    /// 独立 Fog 层节点保留但永久关闭（不删、不重建，符合"节点保留可恢复"口径）。
+    /// 【2026-12-04 主人拍板】迷雾 = 未探索整格盖云雾贴图（_fogSprite），已探索/视野内不盖。
+    /// 云雾之下地面仍按 ApplyTint 蒙一层云色 tint，双层叠加出云的厚薄。
     /// </summary>
     public void ApplyFog(GridFogState state)
     {
         _fogState = state;
-        if (_fog != null) _fog.enabled = false;
+        if (_fog != null)
+        {
+            bool showCloud = state == GridFogState.Hidden && _fogSprite != null;
+            _fog.enabled = showCloud;
+            if (showCloud)
+            {
+                _fog.sprite = _fogSprite;
+                _fog.type = Image.Type.Simple;
+                _fog.color = new Color(0.93f, 0.95f, 1f, 0.9f);
+            }
+        }
         ApplyTint();
     }
 
@@ -218,20 +262,22 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
     /// </summary>
     void ApplyTint()
     {
-        float mul = _fogState == GridFogState.Visible ? FogTintVisible
-                  : _fogState == GridFogState.Explored ? FogTintExplored
-                  : FogTintHidden;
+        // 迷雾色唯一出口：视野内白 / 已探索灰 0.62 / 未探索按 _mistIdx 取云雾色
+        Color fog = _fogState == GridFogState.Visible ? Color.white
+                  : _fogState == GridFogState.Explored
+                      ? new Color(FogTintExplored, FogTintExplored, FogTintExplored)
+                      : FogMistLevel[_mistIdx >= 0 && _mistIdx < FogMistLevel.Length ? _mistIdx : 1];
         bool hidden = _fogState == GridFogState.Hidden;
 
         if (_ground != null && _ground.enabled)
         {
-            float g = (_blocked ? BlockedGroundTint : 1f) * mul;
-            _ground.color = new Color(g, g, g, 1f);
+            float g = (_blocked ? BlockedGroundTint : 1f);
+            _ground.color = new Color(g * fog.r, g * fog.g, g * fog.b, 1f);
         }
         if (_block != null && _block.enabled)
         {
-            // 装饰跟地面一起压暗，不压到全黑：留剪影
-            _block.color = new Color(mul, mul, mul, 1f);
+            // 装饰一起蒙云雾色，不压到全黑：留剪影
+            _block.color = new Color(fog.r, fog.g, fog.b, 1f);
         }
         if (_icon != null)
         {
@@ -240,14 +286,19 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
             _icon.enabled = showIcon;
             if (showIcon)
             {
-                float v = (_consumed ? ConsumedIconTint : 1f) * mul;
+                float v = (_consumed ? ConsumedIconTint : 1f)
+                        * (_fogState == GridFogState.Explored ? FogTintExplored : 1f);
                 _icon.color = new Color(v, v, v, 1f);
             }
         }
         if (_iconBg != null)
         {
             _iconBg.enabled = _hasIcon && !hidden;
-            if (_iconBg.enabled) _iconBg.color = new Color(mul, mul, mul, 1f);
+            if (_iconBg.enabled)
+            {
+                float b = _fogState == GridFogState.Explored ? FogTintExplored : 1f;
+                _iconBg.color = new Color(b, b, b, 1f);
+            }
         }
     }
 
@@ -272,7 +323,7 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
         if (Root == null) return;
         Vector2 d = new Vector2(0f, dy);
         Root.anchoredPosition = _basePos + d;
-        if (_blockRt != null) _blockRt.anchoredPosition = _basePos + new Vector2(0f, BlockLift) + d;
+        if (_blockRt != null) _blockRt.anchoredPosition = _basePos + new Vector2(0f, _blockLift) + d;
         if (_fogRt != null) _fogRt.anchoredPosition = _basePos + d;
         // 图标/底框只在「本格真有图标」时才有有效基础位置（Bind 里设的），否则会写到上一轮的旧坐标
         if (_hasIcon)
@@ -280,6 +331,24 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
             if (_iconRt != null) _iconRt.anchoredPosition = _iconBasePos + d;
             if (_iconBgRt != null) _iconBgRt.anchoredPosition = _iconBgBasePos + d;
         }
+    }
+
+    /// <summary>
+    /// 【2026-12-04 入图涟漪改为"逐渐出现"】整格显现度 <paramref name="p"/>∈[0,1]：
+    /// 0 = 缩成一点（还没出现），1 = 正常大小。🔴 地面/装饰/图标/底框/迷雾五层一起缩放，
+    /// 只缩 Root 会让树/图标留在原地（它们挂在别的层容器、是独立兄弟节点）。
+    /// 缩放与涟漪位移（SetRippleOffset 改 anchoredPosition）互不冲突，可叠加。
+    /// </summary>
+    public void SetAppear(float p)
+    {
+        p = Mathf.Clamp01(p);
+        if (Mathf.Abs(_appear - p) < 0.001f) return;
+        _appear = p;
+        if (Root != null) Root.localScale = new Vector3(p, p, 1f);
+        if (_blockRt != null) _blockRt.localScale = new Vector3(_blockBaseScale * p, _blockBaseScale * p, 1f);
+        if (_iconRt != null) _iconRt.localScale = new Vector3(p, p, 1f);
+        if (_iconBgRt != null) _iconBgRt.localScale = new Vector3(p, p, 1f);
+        if (_fogRt != null) _fogRt.localScale = new Vector3(p, p, 1f);
     }
 
     /// <summary>回收到池：解除绑定并隐藏，不销毁节点。</summary>
@@ -294,6 +363,13 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
         if (_iconBg != null) _iconBg.enabled = false;
         if (_fog != null) _fog.enabled = false;
         if (_highlight != null) _highlight.enabled = false;
+        // 显现度归位：否则涟漪中途收起(Hide)时缩成一点的格子，下次 Bind 会带着旧缩放闪一下
+        _appear = 1f;
+        if (Root != null) Root.localScale = Vector3.one;
+        if (_blockRt != null) _blockRt.localScale = new Vector3(_blockBaseScale, _blockBaseScale, 1f);
+        if (_iconRt != null) _iconRt.localScale = Vector3.one;
+        if (_iconBgRt != null) _iconBgRt.localScale = Vector3.one;
+        if (_fogRt != null) _fogRt.localScale = Vector3.one;
         gameObject.SetActive(false);
     }
 

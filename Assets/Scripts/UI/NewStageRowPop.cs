@@ -24,6 +24,10 @@ public sealed class NewStageRowPop : MonoBehaviour, IPointerClickHandler
     Coroutine _co;
     bool _animating;
 
+    /// <summary>【2026-12-04】弹跳进行中标记：聚焦轮播层（NewStageSnapAgent）据此让出本行的
+    /// localScale 控制权，避免每帧聚焦缩放把弹跳覆盖掉。</summary>
+    public bool IsAnimating { get { return _animating; } }
+
     void Awake()
     {
         _baseScale = transform.localScale;
@@ -39,13 +43,15 @@ public sealed class NewStageRowPop : MonoBehaviour, IPointerClickHandler
         var drag = GetComponentInParent<NewStageScrollDragState>();
         if (drag != null && drag.IsDraggingNow) return;
         if (_co != null) StopCoroutine(_co);
-        _co = StartCoroutine(CoPop());
+        // 【2026-12-04 聚焦轮播】从点击那一刻的 localScale 起步（可能是聚焦缩放后的 0.6~1），
+        // 弹完回到起步值，不再写死 Awake 时的 1 —— 否则弹一下会把远处的小条弹回原大。
+        _co = StartCoroutine(CoPop(transform.localScale));
     }
 
-    IEnumerator CoPop()
+    IEnumerator CoPop(Vector3 startScale)
     {
         _animating = true;
-        Vector3 baseScale = _baseScale;
+        Vector3 baseScale = startScale;
         Vector3 peak = baseScale * PopScale;
         Vector3 dip = baseScale * Overshoot;
 

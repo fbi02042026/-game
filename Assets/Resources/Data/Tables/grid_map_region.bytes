@@ -1,0 +1,13 @@
+# 格子地图分区权重表
+# 加载器：Assets/Scripts/Config/GridMapSpawnTable.cs
+# 一行 = 一区。区由 grid_map.csv 的 regionCuts 列切出来（默认 5 区）。
+#
+# region        区序号（0 起；0 起始营地 / 1 中段林地 / 2 支线裂谷 / 3 深层遗迹 / 4 Boss 门）
+# battleWeight  战斗格配额权重（越大该区怪越密；起始区与 Boss 门前故意压低）
+# eliteChance   该区战斗格里出精英的概率（0~1）
+region,battleWeight,eliteChance
+0,0.24,0
+1,0.32,0.08
+2,0.36,0.15
+3,0.40,0.22
+4,0.20,0.28

@@ -73,6 +73,13 @@ public partial class BattleManager
             Debug.LogError($"[BattleManager] 实时抽在引导局/羁绊副本不应出现（按钮应隐藏），已拦截 picked={picked}");
             return false;
         }
+        // 【2026-12-04 主人拍板「精英和BOSS不能抽奖」】俯视竞技场无任何抽奖入口，
+        // 面板根本不建抽奖按钮；这道守卫兜住任何残留调用路径（如外部脚本直调）。
+        if (IsGridEliteArena)
+        {
+            Debug.LogError($"[BattleManager] 实时抽在精英/BOSS 俯视竞技场不应出现，已拦截 picked={picked}");
+            return false;
+        }
         if (_runClosed || _stageCleared || _rewardSequenceStarted)
         {
             Debug.Log($"[BattleManager] 实时抽拦截：局已收尾/通关链已启动" +
@@ -190,7 +197,13 @@ public partial class BattleManager
     /// </summary>
     void EnterLiveStartPhase()
     {
-        BattleEntryDraftPanel.EnterLiveStart(OnLiveStartFight);
+        // 【2026-12-04 主人拍板「精英和BOSS不能抽奖 点开始战斗直接战斗」】
+        // 俯视竞技场（格子精英 / 挑战 / 最终 Boss）走「仅开战」面板：逻辑层就不建抽奖按钮，
+        // 从根上断掉实时抽入口；其余玩法一字不动走原 LiveMode。判据唯一出口 = IsGridEliteArena。
+        if (IsGridEliteArena)
+            BattleEntryDraftPanel.EnterFightOnly(OnLiveStartFight);
+        else
+            BattleEntryDraftPanel.EnterLiveStart(OnLiveStartFight);
     }
 
     /// <summary>玩家点了「开始战斗」：竞技场先播「对战」开场动画，等动画播完并藏回后才开打。

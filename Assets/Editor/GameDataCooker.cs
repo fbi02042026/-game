@@ -81,6 +81,7 @@ public class GameDataCooker : IPreprocessBuildWithReport
         CookRunTrack();
         CookSlgDrop();
         CookLoginEquip();
+        CookEquipSet();
         CookGridMapTables();
         if (ContentProtection.Enabled)
             CookFingerprint();
@@ -318,6 +319,8 @@ public class GameDataCooker : IPreprocessBuildWithReport
     static void CookSlgDrop() { CookTableFromSource(ContentPaths.Source.Tables + "/slg_drop.csv", null, "slg_drop"); }
     /// <summary>登录发装备配置表（哪天发哪把武器、锚定章节属性）：login_equip.csv → .bytes，加载器 LoginEquipTable.cs。</summary>
     static void CookLoginEquip() { CookTableFromSource(ContentPaths.Source.Tables + "/login_equip.csv", null, "login_equip"); }
+    /// <summary>装备套装表（成员 + 集齐加成，数据表模式不写死）：equip_set.csv → .bytes，加载器 EquipSetTable.cs。</summary>
+    static void CookEquipSet() { CookTableFromSource(ContentPaths.Source.Tables + "/equip_set.csv", null, "equip_set"); }
 
     /// <summary>
     /// 格子地图五张表（2026-12-03 主人拍板：章节/事件/剧情全走数据，代码只读取）：

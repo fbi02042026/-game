@@ -13,10 +13,10 @@ using UnityEngine;
 public partial class GridMapUI
 {
     /// <summary>
-    /// 每步间隔：2026-12-03 主人反馈"滑过去、速度太快"，0.2s → 0.32s。
-    /// internal 供 GridMapPlayer 取同一真源算匀速速度，避免两处数字对不上。
+    /// 每步间隔：2026-12-04 主人定稿「一格走到另一格约 1.5 秒」，0.48s → 1.5s。
+    /// internal 供 GridMapPlayer 取同一真源算匀速速度（135/间隔≈90px/s），避免两处数字对不上。
     /// </summary>
-    internal const float WalkStepInterval = 0.32f;
+    internal const float WalkStepInterval = 1.5f;
 
     GridMapPlayer _player;
     GridMapTargetMarker _marker;
@@ -57,9 +57,11 @@ public partial class GridMapUI
         List<int> path = FindPath(_run.CurCellIndex, idx);
         if (path == null || path.Count < 2)
         {
+            Debug.Log("[GridMapUI] OnTileClickedWalk: 路径不可达 start=" + _run.CurCellIndex + " goal=" + idx + " pathCount=" + (path == null ? 0 : path.Count));
             ClearPath();   // 不可达 / 就在这格：不走，但把上一次的圆点清掉
             return;
         }
+        Debug.Log("[GridMapUI] OnTileClickedWalk: 找到路径 start=" + _run.CurCellIndex + " goal=" + idx + " 长度=" + path.Count);
 
         _walkPath.Clear();
         _walkPath.AddRange(path);
@@ -84,7 +86,11 @@ public partial class GridMapUI
             int row = idx / cols;
 
             // 每步都走领域逻辑；失败（锁区/体力/任务门）就停，剩余圆点留在原地让玩家看见卡在哪
-            if (!_run.TryWalk(col, row)) break;
+            if (!_run.TryWalk(col, row))
+            {
+                Debug.Log("[GridMapUI] CoWalk: TryWalk失败 col=" + col + " row=" + row + " curCol=" + _run.CurCol + " curRow=" + _run.CurRow);
+                break;
+            }
 
             _walkStep++;
         }

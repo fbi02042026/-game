@@ -289,6 +289,8 @@ public static class DailyLoginSystem
     static void Grant(DailyLoginDefs.Reward r)
     {
         GrantedMercHireId = GrantOne(r.grant, r.type, r.amount, r.hireId);
+        // 【2026-12-04 主人拍板】每格只发一份；第二份分支保留休眠便于回退，
+        // daily_login.csv 已全表清空第二份，正常流程不会进这里。
         if (r.HasSecond)
         {
             string second = GrantOne(r.grant2, r.type2, r.amount2, r.hireId2);

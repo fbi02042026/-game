@@ -31,6 +31,13 @@ public static class GridMapBattleSession
     /// </summary>
     static GridMapCostumeSnapshot _costumeSnapshot;
 
+    /// <summary>【2026-12-04】本场是否精英 / BOSS 俯视竞技场（胜利发装备、失败开重试窗口的判据）。
+    /// 与 AdventureUI.PendingGridEliteArena 同源，但 session 侧独立记一份供胜负出口用，不读那个会被清的旗。</summary>
+    static bool _arenaBattle;
+    static bool _arenaIsBoss;
+    /// <summary>胜利待发装备：回城 UI 恢复后再弹（避免被 loading03 遮罩盖住），弹完即清。</summary>
+    static EquipInstance _pendingArenaEquip;
+
     /// <summary>当前地图棋子应使用的穿戴快照（首次进图为开局套，回城为上一场战斗的穿戴）。</summary>
     public static GridMapCostumeSnapshot CostumeSnapshot => _costumeSnapshot;
 
@@ -76,12 +83,17 @@ public static class GridMapBattleSession
         _awaitingResult = false;
         _resultConsumed = false;
         _returningToTown = false;
+        GridMapRetryWindow.Clear();   // 【2026-12-04】新章开窗不继承上一章的失败重试状态
+        _pendingArenaEquip = null;
         // 新开一章：背包里有装备就用背包（例如刚打完仗直接进下一章），
         // 否则按当前职业生成开局展示快照（初始装备/已带出的持久装备），不再裸 SPUM。
         _costumeSnapshot = BuildInitialCostumeSnapshot();
         RefreshHook();
         // 【2026-12-03】只有首次进图播入场过场；战斗返回 / 体力不足恢复走 Show 默认 false。
-        GridMapUI.Show(_run, _fog, playIntro: true);
+        // 【2026-12-04 修复空手】🔴 必须把开局穿戴快照传进去：Show→ResetWalkActors→SetCostumeOverride
+        // 靠它给离屏棋子的 HeroCostumeManager 当显示源；不传则 override=null，去读 BattleBagSystem
+        // （城镇场景无战斗背包）→ 攻击件查不到 → 棋子空手。战斗返回/体力不足分支本来就传了。
+        GridMapUI.Show(_run, _fog, playIntro: true, costume: _costumeSnapshot);
         Debug.Log($"[GridMapSession] 进入第 {chapterId} 章格子地图");
     }
 
@@ -100,7 +112,10 @@ public static class GridMapBattleSession
         int cost = ask.boss ? GridMapDefs.STAMINA_COST_BOSS
                  : ask.elite ? GridMapDefs.STAMINA_COST_ELITE
                  : GridMapDefs.STAMINA_COST_BATTLE;
-        if (!StaminaSystem.TrySpendForGridBattle(cost))
+        // 【2026-12-04 主人拍板】精英/BOSS 失败 10 分钟窗口内点同格重试**不重复扣体力**
+        //（首次进战已扣）；窗口到期 / 非本格 / 小怪关一律照常扣。判据唯一出口 = GridMapRetryWindow。
+        bool freeRetry = (ask.elite || ask.boss) && GridMapRetryWindow.AllowsFreeRetry(ask.cellIndex);
+        if (!freeRetry && !StaminaSystem.TrySpendForGridBattle(cost))
         {
             GridMapUI.Show(_run, _fog,
                 costume: _costumeSnapshot ?? BuildInitialCostumeSnapshot());   // 体力不足：不进战斗，地图继续可走
@@ -108,19 +123,27 @@ public static class GridMapBattleSession
             Debug.LogWarning("[GridMapSession] 体力不足，遭遇战取消 cost=" + cost);
             return;
         }
+        if (freeRetry) Debug.Log($"[GridMapSession] 重试窗口内免费重开 cell={ask.cellIndex}（不重复扣体力）");
 
         _pendingCellIndex = ask.cellIndex;
         _awaitingResult = true;
         _resultConsumed = false;
         _returningToTown = false;
+        // 【2026-12-04】本场身份：精英 / BOSS 走俯视竞技场。胜负出口据此发装备 / 开重试窗口。
+        _arenaBattle = ask.elite || ask.boss;
+        _arenaIsBoss = ask.boss;
         GridMapUI.Instance?.Hide();       // 地图 UI 在 Town 场景 Canvas 下，进战斗前收起；run 由本类持有不销毁
 
         // 借既有主线入口进本：清标记后设章号 + 普通难度，保证 ResolveMode 走 Normal。
         // 【2026-12-03】精英格 → 俯视竞技场模式；其余战斗格保持原主线入口一字不变。
+        // 【2026-12-04 主人拍板分层】小怪/普通遭遇 = 横版；最终 Boss / 精英 / 挑战类 = 俯视上半区战斗。
+        // 形式即难度信号（保持新鲜感）；挑战类以后进格按 elite/boss 旗走同一口径。
         AdventureUI.ResetPendingFlags();
         AdventureUI.PendingBattleChapter = _chapterId;
         AdventureUI.PendingBattleDifficulty = 0;
-        AdventureUI.PendingGridEliteArena = ask.elite;
+        AdventureUI.PendingGridEliteArena = ask.elite || ask.boss;
+        // 【2026-12-04】挑战格各自的怪 id 透传（空 = 本章表默认）；波表读后即清
+        AdventureUI.PendingGridEliteArenaMonsterId = ask.eliteMonsterId;
         AdventureUI.PendingGridWeather = MapWeather(ask.weather);   // 【2026-12-03】格子天气带进战斗（雨/雪 debuff 由 WeatherBuff 自动挂）
         if (ChapterManager.Instance != null) ChapterManager.Instance.SetChapter(_chapterId);
         GameSceneManager.Instance?.LoadBattleScene();
@@ -166,6 +189,21 @@ public static class GridMapBattleSession
         int cell = _pendingCellIndex;
         _pendingCellIndex = -1;
         if (_run != null) _run.ReportBattleResult(cell, won);
+
+        // 【2026-12-04 主人拍板】精英 / BOSS 竞技场胜负收尾：
+        // 胜 = 立刻清重试窗口 + 备好一件装备（回城后弹，见 RestoreOnTown）；
+        // 败 = 开/续 10 分钟重试窗口（首次失败起计，见 GridMapRetryWindow）。小怪关全路径不碰。
+        if (_arenaBattle)
+        {
+            if (won)
+            {
+                GridMapRetryWindow.Clear();
+                _pendingArenaEquip = BuildArenaReward(_arenaIsBoss);
+            }
+            else
+                GridMapRetryWindow.OnFailed(cell);
+        }
+
         // 🔴 在离开战斗场景前抓穿戴快照：地图棋子要"战斗中什么样就什么样"。
         // 用 InstanceQuiet 避免在收尾期误建单例；拿不到就保持旧快照，不造假装。
         var bag = BattleBagSystem.InstanceQuiet;
@@ -182,6 +220,30 @@ public static class GridMapBattleSession
         return true;
     }
 
+    /// <summary>
+    /// 【2026-12-04】精英 / BOSS 竞技场胜利装备奖励：一件，走既有 RiftEquipGenerator + 存档发放，
+    /// 不新造掉落系统、不发抽奖币。精英用 Elite 档概率、BOSS 用 Boss 档（下限更高，附8 口径）。
+    /// 直接写存档（ItemGrantSystem.GrantEquipInstance）—— 不依赖任何弹窗交互，绝不漏发。
+    /// </summary>
+    static EquipInstance BuildArenaReward(bool isBoss)
+    {
+        StageType tier = isBoss ? StageType.Boss : StageType.Elite;
+        var inst = RiftEquipGenerator.GenerateOne(
+            tier, PlayerJobDefs.GetSelected(), chapter: _chapterId);
+        if (inst == null)
+        {
+            Debug.LogError("[GridMapSession] 竞技场胜利奖励生成失败：RiftEquipGenerator 返回 null（tier=" + tier + "）");
+            return null;
+        }
+        if (!ItemGrantSystem.GrantEquipInstance(inst))
+        {
+            Debug.LogError("[GridMapSession] 竞技场胜利奖励入存档失败：" + inst.equipName);
+            return null;
+        }
+        Debug.Log($"[GridMapSession] 竞技场胜利发装备 tier={tier} name={inst.equipName} rarity={inst.rarity}");
+        return inst;
+    }
+
     static void RestoreOnTown()
     {
         if (!_returningToTown) return;
@@ -192,7 +254,18 @@ public static class GridMapBattleSession
         // 【2026-12-03 主人拍板「出来也要加载 用 loading03」】回图也走一遍 loading 遮罩
         //（图用 loading03，与进图的 loading02 区分），盖住回城后的地图重建重活。
         GridMapEntryLoading.RunWithLoading(
-            () => GridMapUI.Show(_run, _fog, costume: _costumeSnapshot ?? BuildInitialCostumeSnapshot()),
+            () =>
+            {
+                GridMapUI.Show(_run, _fog, costume: _costumeSnapshot ?? BuildInitialCostumeSnapshot());
+                // 【2026-12-04】竞技场胜利奖励提示：toast 层级 11000 > loading 10000，遮罩期也能看见。
+                // 装备已在 TryFinish 里写进存档，这里只播报，不依赖玩家点弹窗。
+                if (_pendingArenaEquip != null)
+                {
+                    var eq = _pendingArenaEquip;
+                    _pendingArenaEquip = null;
+                    GlobalToastUI.Show($"恭喜获得【{eq.equipName}】，实力大增！", true);
+                }
+            },
             GridMapEntryLoading.ReturnBgResource);
     }
 

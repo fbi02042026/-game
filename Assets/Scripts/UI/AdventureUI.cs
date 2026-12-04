@@ -107,6 +107,13 @@ public partial class AdventureUI : MonoBehaviour, ITownPage, IBeginDragHandler, 
     public static bool PendingGridEliteArena;
 
     /// <summary>
+    /// 【2026-12-04 主人提醒「其他挑战类的boss或精英也会出现在格子地图上」】
+    /// 格子地图挑战格指定的怪 id（BattleAsk.eliteMonsterId）：精英竞技场波表优先解析它，
+    /// 空 = arena_elite_boss 本章表默认。先 ResetPendingFlags 全清再立；波表读后即清。
+    /// </summary>
+    public static string PendingGridEliteArenaMonsterId;
+
+    /// <summary>
     /// 格子地图进本天气覆盖（2026-12-03）：由 GridMapBattleSession.OnBattleRequested 按 BattleAsk.weather
     /// 立值（先 ResetPendingFlags 全清再立；-1 = 无覆盖，值 = (int)WeatherType）。
     /// BattleManager.Waves 进关解析天气时优先用它，读后即清。主线/副本进本恒 -1，走章主题天气表。
@@ -133,6 +140,7 @@ public partial class AdventureUI : MonoBehaviour, ITownPage, IBeginDragHandler, 
         PendingFinaleStage = 0;
         PendingArenaRowIdx = -1;
         PendingGridEliteArena = false;
+        PendingGridEliteArenaMonsterId = null;
         PendingGridWeather = -1;
         PendingEndlessRift = false;
     }
@@ -179,6 +187,8 @@ public partial class AdventureUI : MonoBehaviour, ITownPage, IBeginDragHandler, 
     public Text    stageDescLabel;
     public Text    dropTitleLabel;    // "可能掉落"（字号对齐「敌人信息」）
     public Transform enemyIconContainer;
+    /// <summary>【2026-12-04 主人新结构】DetailPanel/玩家信息/佣兵Icons：当前队伍头像槽（Icon0..N/Icon）。</summary>
+    public Transform teamIconContainer;
     public Transform dropIconContainer;
     public Text    staminaCostLabel;
     public Text    remainChancesLabel;
@@ -246,6 +256,8 @@ public partial class AdventureUI : MonoBehaviour, ITownPage, IBeginDragHandler, 
     bool _activityRowsWired;
     /// <summary>横条底图原色缓存（选中高亮 = 改 bg 颜色，恢复要回原色；key = bg Image）。</summary>
     readonly Dictionary<Image, Color> _activityRowBaseColors = new Dictionary<Image, Color>();
+    /// <summary>【2026-12-04】活动横条 Info 原文案缓存（剩余次数往横条里拼，防刷新累积重复拼接）。</summary>
+    readonly Dictionary<Text, string> _activityRowBaseInfo = new Dictionary<Text, string>();
     /// <summary>StageNodes 下「金币副本」背景节点的 Image（活动模式背景，prefab 自带）。</summary>
     Image _activityBgImg;
     /// <summary>活动副本背景图缓存（按路径加载，只 Load 一次）。</summary>

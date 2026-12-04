@@ -396,6 +396,22 @@ public partial class AdventureUI
             var sel = row.Find("选中");
             if (sel != null)
                 sel.gameObject.SetActive(playable && _selectedActivityKind == kinds[i]);
+            // ⑤【2026-12-04 主人】剩余次数挪进横条（DetailPanel 的 Chances 节点已删）：
+            // 开放的横条 Info 末尾拼「今日剩余 X/Y」；未开放的保持 prefab 原文案。
+            // 原文案首次读到就缓存（_activityRowBaseInfo），刷新叠加不会越拼越长。
+            var infoTxt = row.Find("Info")?.GetComponent<Text>();
+            if (infoTxt != null)
+            {
+                if (!_activityRowBaseInfo.TryGetValue(infoTxt, out var baseInfo))
+                {
+                    baseInfo = infoTxt.text;
+                    _activityRowBaseInfo[infoTxt] = baseInfo;
+                }
+                int left = ActivityDungeonRules.TriesLeft(SaveSystem.Instance?.Data, kinds[i]);
+                infoTxt.text = playable
+                    ? $"{baseInfo} · 今日剩余 {left}/{ActivityDungeonRules.DAILY_TRIES}"
+                    : baseInfo;
+            }
         }
         // ③ 排序落位：开放的在上、未开放的在下（只动 y；x/缩放归 FitActivityRowsScale 管）
         ApplyActivityRowOrder(list);

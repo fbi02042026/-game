@@ -13,17 +13,26 @@ using UnityEngine.UI;
 /// </summary>
 public class GridMapPlayer : MonoBehaviour
 {
-    /// <summary>棋子高度 = 地块源尺寸的一半（地块 256 → 128）。</summary>
-    public const float Height = 128f;
+    /// <summary>
+    /// 棋子高度。2026-12-04 主人拍板「形象太小，放大2倍」：128 → 256（= 地块源尺寸）。
+    /// 🔴 注意放大后底边仍对齐格心（pivot 0.5,0），只是头往上长；不要改 pivot / FootOffsetY。
+    /// </summary>
+    public const float Height = 256f;
     /// <summary>脚下相对格心的抬升：素材是全身像，底边对齐格心即站进格子。</summary>
     const float FootOffsetY = 0f;
     /// <summary>
-    /// 【2026-12-03 修正】走路改成匀速 MoveTowards，不再指数 lerp（那表现为"滑过去还特别快"）。
-    /// 每步 0.32s、格距约 135px → 420px/s，走一段有脚步节奏；再叠一点上下 bob 模拟走路。
+    /// 【2026-12-04 修正】走路速度：棋子视觉移动速度必须与逻辑每步间隔对齐——
+    /// 逻辑 WalkStepInterval 秒走一格（格距约 135px），这里就用 135 / 间隔，走到正好等下一步，
+    /// 不会"提前到位干等"也不会"没走到就被下一步拽走"。2026-12-03 的"快速移过去"是因为
+    /// 逻辑步频快（0.32s）+ SPUM 没有走动动画只靠位移，看起来像瞬移。步频已在 Walk.cs 放慢。
     /// </summary>
     const float WalkSpeed = GridMapUI.WalkStepInterval > 0f ? 135f / GridMapUI.WalkStepInterval : 420f;
     const float WalkBobAmp = 3f;
     const float WalkBobFreq = 12f;
+    /// <summary>
+    /// 走动动画倍率：1.5s/格已很慢，动画别再压速（0.75 会像慢动作），恢复 1.0 正常步态。
+    /// </summary>
+    const float WalkAnimSpeed = 1f;
 
     // 战斗形象预制体（SPUM/Resources 下，Resources.Load 跨目录可命中）
     const string HeroPrefabPath = "Units/wanjia";
@@ -49,6 +58,10 @@ public class GridMapPlayer : MonoBehaviour
     HeroCostumeManager _costume;
     GridMapCostumeSnapshot _costumeOverride;
     bool _built;
+    /// <summary>【2026-12-04】走动动画：直接驱动棋子自带 SPUM_Prefabs 播 MOVE/IDLE（不加 UnitAnimation 组件，
+    /// 那会依赖被禁用的 Hero/UnitBase）。null = 棋子没 SPUM，只靠 bob 兜底。</summary>
+    SPUM_Prefabs _spum;
+    PlayerState _walkAnimState = PlayerState.IDLE;
 
     public static GridMapPlayer Create(Transform parent)
     {
@@ -111,7 +124,7 @@ public class GridMapPlayer : MonoBehaviour
         _heroGo = Instantiate(prefab);
         _heroGo.name = "GridMapPlayerHero";
         DontDestroyOnLoad(_heroGo);
-        _heroGo.transform.position = camGo.transform.position + new Vector3(0f, -0.2f, 8f);
+        _heroGo.transform.position = camGo.transform.position + new Vector3(0f, 0f, 8f);
         _heroGo.transform.localScale = Vector3.one * 1.2f;
         _heroGo.transform.rotation = Quaternion.identity;
 
@@ -133,6 +146,8 @@ public class GridMapPlayer : MonoBehaviour
             _costume.spriteList = _heroGo.GetComponentInChildren<SPUM_SpriteList>(true);
         if (_costume.spumPrefabs == null)
             Debug.LogError("[GridMapPlayer] wanjia 缺 SPUM_Prefabs，棋子无法渲染战斗形象");
+        // 【2026-12-04 走动动画】缓存 SPUM 供 Tick 播 MOVE/IDLE（无需 UnitAnimation/Hero）
+        _spum = _costume.spumPrefabs;
         // 不抢占全局换装单例：把 Instantiate 前摘下来的实例装回去（战斗/城镇各有自己的）。
         // 本棋子的 _costume 仍持有自己的引用，RefreshCostume 直接调它即可。
         if (HeroCostumeManager.Instance == _costume) HeroCostumeManager.Instance = previousCostume;
@@ -177,6 +192,9 @@ public class GridMapPlayer : MonoBehaviour
             return;
         }
 
+        // 【2026-12-04 走动动画】走路播 MOVE、站定播 IDLE（带倍率）；状态只在切换时切一次。
+        SetWalkAnim(walking);
+
         _moving = walking;
         Vector2 delta = _target - _visualPos;
         float step = WalkSpeed * Mathf.Max(0f, dt);
@@ -190,13 +208,37 @@ public class GridMapPlayer : MonoBehaviour
         _rt.anchoredPosition = _visualPos + new Vector2(0f, bob + _rippleOffset);
     }
 
+    /// <summary>【2026-12-04】走动动画：MOVE/IDLE 只在状态切换时播一次，倍率放慢配合步频。</summary>
+    void SetWalkAnim(bool walking)
+    {
+        if (_spum == null) return;
+        PlayerState want = walking ? PlayerState.MOVE : PlayerState.IDLE;
+        if (want == _walkAnimState) return;
+        _walkAnimState = want;
+        try { _spum.PlayAnimation(want, 0); }
+        catch (System.Exception e) { Debug.LogWarning("[GridMapPlayer] 走动动画切换失败：" + e.Message); }
+        // SPUM 的 animator 倍率：走动放慢、站定回 1
+        var anim = _spum._anim;
+        if (anim != null) anim.speed = walking ? WalkAnimSpeed : 1f;
+    }
+
     /// <summary>
     /// 【2026-12-03 入图涟漪】跟脚下地块同步下沉 / 回位（0 = 原位）。
     /// 只影响显示，不改逻辑格心；涟漪结束时由 GridMapUI.StopRipple 归零。
+    /// 2026-12-04 涟漪改"出现"后本方法休眠不删（保留回退），新口径走 SetAppear。
     /// </summary>
     public void SetRippleOffset(float dy)
     {
         _rippleOffset = dy;
+    }
+
+    /// <summary>【2026-12-04 入图涟漪改为出现】棋子显现度 p∈[0,1]：随脚下格一起从 0 放大弹出。</summary>
+    public void SetAppear(float p)
+    {
+        if (_rt == null) return;
+        p = Mathf.Clamp01(p);
+        Vector3 s = _rt.localScale;
+        _rt.localScale = new Vector3(p, p, s.z);
     }
 
     public void Show()

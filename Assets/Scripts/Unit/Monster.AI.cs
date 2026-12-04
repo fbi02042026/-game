@@ -77,11 +77,12 @@ public partial class Monster
 
     protected override void AIUpdate()
     {
-        // 【2026-12-03 俯视竞技场】游走型 Boss：来回冲锋（主人拍板两种 Boss 形式之二）。
+        // 【2026-12-03 俯视竞技场】冲锋型怪：来回冲锋（主人 2026-12-04 拍板「有两种形态的BOSS，
+        // 精英也是这种」——冲锋/施法是怪种类自带属性，Boss 与精英都有冲锋型种类）。
         // 冲锋帧接管 AI（不索敌不放技能），撞到人按普攻管线结算一次；冲完歇脚交还自动战斗。
         // （施法型「站桩」闸门在 RunForcedCombat 追击分支与无目标分支——Monster 没调 base.AIUpdate，
         //   在顶上清速度会被下方追击写入覆盖，必须挡在追击写入之前。）
-        if (GridArena.Active && !GridArena.BossCasterMode && _isBossUnit && !_knockbackBusy
+        if (GridArena.Active && !arenaIsCaster && (_isBossUnit || _eliteWave) && !_knockbackBusy
             && !_isEnteringMap
             && !_skillTelegraphing && !_bossCharging && !_leaping && !_teleporting && !_bossPhaseShiftBusy)
         {
@@ -263,8 +264,8 @@ public partial class Monster
             target = null;
         if (target == null)
         {
-            // 【2026-12-03 俯视竞技场】施法型 Boss：无目标也站桩，不推进（技能冷却照走）。
-            if (GridArena.Active && GridArena.BossCasterMode && _isBossUnit)
+            // 【2026-12-03 俯视竞技场】施法型怪：无目标也站桩，不推进（技能冷却照走）。
+            if (GridArena.Active && arenaIsCaster && (_isBossUnit || _eliteWave))
             {
                 if (rb != null) rb.velocity = Vector2.zero;
                 if (unitAnim != null) unitAnim.SetMove(false, facingDir);
@@ -468,9 +469,9 @@ public partial class Monster
             // 2026-10-11 拍板的「站定后继续下沉/上浮」不会复发：inHoldRange（已能开打）时跳过并道，
             // 站桩期间 Y 一动不动。
             FaceToward(target);
-            // 【2026-12-03 俯视竞技场】施法型 Boss 站桩：也不并道追人。
+            // 【2026-12-03 俯视竞技场】施法型怪站桩：也不并道追人。
             if (!inHoldRange
-                && !(GridArena.Active && GridArena.BossCasterMode && _isBossUnit))
+                && !(GridArena.Active && arenaIsCaster && (_isBossUnit || _eliteWave)))
                 AdjustLaneTowardTarget(target, Time.deltaTime);
         }
 
@@ -495,9 +496,9 @@ public partial class Monster
         else
         {
             FaceToward(target);
-            // 【2026-12-03 俯视竞技场】施法型 Boss（主人拍板两种 Boss 形式之一）：站桩以技能为主，
+            // 【2026-12-03 俯视竞技场】施法型怪（主人 2026-12-04 拍板两种形态种类之一）：站桩以技能为主，
             // 够不着就原地待机等目标进射程；瞬移/弹幕技上方已照常判定，进射程照常出手。
-            if (GridArena.Active && GridArena.BossCasterMode && _isBossUnit)
+            if (GridArena.Active && arenaIsCaster && (_isBossUnit || _eliteWave))
             {
                 if (rb != null) rb.velocity = Vector2.zero;
                 if (unitAnim != null) unitAnim.SetMove(false, facingDir);

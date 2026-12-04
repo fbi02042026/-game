@@ -111,6 +111,7 @@ public partial class AdventureUI
 
         EnsureStaminaCostIcon();
         RefreshEnemyIcons();
+        RefreshTeamIcons();
         RefreshDropIcons();
         // 【2026-11-02 主人拍板】重置进度钮（只在无限裂隙详情显示，每周 1 次）
         RefreshEndlessResetButton(endless);
@@ -156,6 +157,55 @@ public partial class AdventureUI
         _staminaCostIcon.sprite = sp;
         _staminaCostIcon.preserveAspect = true;
         _staminaCostIcon.color = Color.white;
+    }
+
+    /// <summary>
+    /// 【2026-12-04 主人新结构】DetailPanel/玩家信息 = 当前玩家队伍：主角 + 本局雇佣佣兵。
+    /// 槽位 = 佣兵Icons 下 Icon0..IconN（图在子节点 Icon 上，与敌人槽同构）；
+    /// 成员不足的槽隐藏。雇佣名单走 MercHireSession 口径（酒馆雇佣、下本离队）。
+    /// </summary>
+    void RefreshTeamIcons()
+    {
+        if (teamIconContainer == null) return;
+        var slots = new List<Transform>();
+        for (int i = 0; i < teamIconContainer.childCount; i++)
+        {
+            var c = teamIconContainer.GetChild(i);
+            if (c.name.IndexOf("Icon", System.StringComparison.OrdinalIgnoreCase) < 0) continue;
+            slots.Add(c);
+        }
+        if (slots.Count == 0) return;
+
+        var members = new List<Sprite>();
+        if (MercenaryManager.Instance != null)
+        {
+            var hero = MercenaryManager.Instance.GetPlayerIcon();
+            if (hero != null) members.Add(hero);
+        }
+        var hired = MercHireSession.GetHired();
+        for (int i = 0; i < hired.Count && members.Count < slots.Count; i++)
+        {
+            var m = hired[i];
+            if (m == null) continue;
+            string id = !string.IsNullOrEmpty(m.hireId) ? m.hireId : m.mercId;
+            if (string.IsNullOrEmpty(id)) continue;
+            var sp = MercenaryManager.Instance != null ? MercenaryManager.Instance.GetHeadPortrait(id) : null;
+            if (sp != null) members.Add(sp);
+        }
+
+        for (int i = 0; i < slots.Count; i++)
+        {
+            bool on = i < members.Count;
+            if (!on) { slots[i].gameObject.SetActive(false); continue; }
+            if (!slots[i].gameObject.activeSelf) slots[i].gameObject.SetActive(true);
+            var portrait = FindPortraitImage(slots[i]);
+            if (portrait != null)
+            {
+                portrait.sprite = members[i];
+                portrait.color = Color.white;
+                portrait.preserveAspect = true;
+            }
+        }
     }
 
     void RefreshEnemyIcons()

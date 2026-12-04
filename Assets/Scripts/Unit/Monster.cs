@@ -79,6 +79,12 @@ public partial class Monster : UnitBase
 
     private bool _isBossUnit;
     private bool _eliteWave;
+    /// <summary>
+    /// 【2026-12-04 主人拍板「有两种形态的BOSS」】俯视竞技场种类形态：true=施法型（站桩技能为主）
+    /// / false=冲锋型（来回冲锋撞人）。形态是怪种类自带的（arena_elite_boss 表 form 列），
+    /// 由 CoSpawnWaveMonsters 生成时写入；横版模式恒 true 且不读。回池复用由 Init 复位。
+    /// </summary>
+    public bool arenaIsCaster = true;
     // 2026-09-26 主人拍板：本怪物是魔法型(true)还是物理型(false)，攻击/防御二选一不混搭。
     // 该值在 Init 时按 monster_attack_style.csv 的 magicChance 掷骰一次后固定，终身不变。
     private bool _isMagicType;
@@ -360,6 +366,8 @@ public partial class Monster : UnitBase
         _isEnteringMap = false;
         _enterAtPauseStop = false;
         _enraged = false;
+        // 【2026-12-04】回池复位俯视竞技场种类形态：池化怪复用，旧形态（冲锋/施法）不得带到下一只
+        arenaIsCaster = true;
         // 【2026-11-24】回池恢复狂暴体型放大：避免下一只复用的怪残留 1.3 倍
         if (_enrageScaleApplied && MoveRoot != null)
         {

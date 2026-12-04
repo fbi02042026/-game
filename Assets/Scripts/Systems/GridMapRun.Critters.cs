@@ -128,7 +128,7 @@ public partial class GridMapRun
     {
         if (_data == null || idx < 0 || idx >= _data.cells.Length) return -1;
         if (_data.cells[idx].kind != GridCellKind.Chest || _data.cells[idx].consumed) return -1;
-        int region = GridMapDefs.RegionOfRow(_data, idx / _data.cols);
+        int region = GridMapDefs.RegionOf(_data, idx);
         if (region < 0) region = 0;
         if (region > 4) region = 4;
         return region <= 1 ? 0 : region == 2 ? 1 : region == 3 ? 2 : 3;

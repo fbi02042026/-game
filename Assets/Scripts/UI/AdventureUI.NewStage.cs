@@ -20,15 +20,22 @@ public partial class AdventureUI
         "1森林", "2墓园", "3雨林", "4草原", "5海岸", "6洞穴", "7熔岩", "8冰川"
     };
 
-    /// <summary>未解锁章节条的压灰系数（对齐活动横条 0.45 口径）。</summary>
-    const float NewStageLockGray = 0.45f;
+    /// <summary>未解锁章节条的压灰系数（对齐活动横条 0.45 口径；聚焦轮播层也按此算未解锁色）。</summary>
+    internal const float NewStageLockGray = 0.45f;
     /// <summary>已解锁但未选中：正常白；选中：暖色高亮（代码变色，不加新美术）。</summary>
     static readonly Color NewStageNormalColor = new Color(1f, 1f, 1f, 1f);
-    static readonly Color NewStageSelectedColor = new Color(1f, 0.92f, 0.62f, 1f);
+    /// <summary>【2026-12-04】改 internal：聚焦轮播层（AdventureUI.NewStageCarousel.cs）每帧按此算选中色。</summary>
+    internal static readonly Color NewStageSelectedColor = new Color(1f, 0.92f, 0.62f, 1f);
 
     readonly Image[] _newStageRows = new Image[8];
+    /// <summary>【2026-12-04 四轮】每行章节图（行子节点 Art，preserveAspect）；旧行结构无 Art 时回落行本体。</summary>
+    readonly Image[] _newStageRowArts = new Image[8];
+    /// <summary>【2026-12-04 四轮】每行左上角章名（行子节点 RowName）。</summary>
+    readonly Text[] _newStageRowNames = new Text[8];
     Sprite[] _newStageSprites;
     bool _newStageWired;
+    /// <summary>【2026-12-04】解锁态缓存：RefreshNewStage 每刷重算，聚焦轮播层每帧按此算三档色。</summary>
+    bool[] _newStageUnlocked;
 
     /// <summary>幂等绑定：从 prefab 层级找 8 条；缺节点 LogError 不静默。</summary>
     void BindNewStage()
@@ -64,6 +71,14 @@ public partial class AdventureUI
                 continue;
             }
             _newStageRows[i] = img;
+            // 【2026-12-04 模糊背景】行底改半透明：模糊底图要从行间透出来，prefab 里那版 0.95 近全黑会盖死背景。
+            // 只动 alpha 不动色相（深色底保留，Art 章节图盖在上面不受影响）。
+            img.color = new Color(0.05f, 0.08f, 0.07f, 0.62f);
+            // 【2026-12-04 四轮主人新结构】行 = 底图(行本体 Image，深色) + Art(章节图) + RowName(左上角章名)。
+            // 旧结构（行本体就是图）走回落：Art 缺失时图仍画在行本体上，兼容不炸。
+            var art = img.transform.Find("Art")?.GetComponent<Image>();
+            _newStageRowArts[i] = art != null ? art : img;
+            _newStageRowNames[i] = img.transform.Find("RowName")?.GetComponent<Text>();
         }
         // 8 条 prefab 没挂 Button：运行时补，改点击不改排版（与活动横条同口径）。
         for (int i = 0; i < 8; i++)
@@ -96,7 +111,10 @@ public partial class AdventureUI
         if (avatarHint != null && avatarHint.gameObject.activeSelf) avatarHint.gameObject.SetActive(false);
         // 【2026-12-03 框高自适应】顺序敏感：①标题/行按框高自动铺满 → ②整块缩放定位 → ③包滑动视口
         //（视口要把 DetailPanel 盖住的范围裁掉，换算要用最终缩放，所以必须最后建）。
+        // 【2026-12-04 聚焦轮播】焦点卡骨架最先建（FitNewStageRowsToFrame 要给它让位）；
+        // 吸附代理在包完视口后接上（EnsureNewStageCarousel）。prefab 仍一个字节不改。
         // prefab 一个字节不改：主人只拖 kuang 高度，标题贴框顶、8 条自动铺满、底部靠滑动看。
+        EnsureNewStageFocusCard();
         FitNewStageRowsToFrame();
         FitNewStageToContainer();
         EnsureNewStageScroll();
@@ -104,6 +122,10 @@ public partial class AdventureUI
         if (stage != null)
         {
             stage.gameObject.SetActive(IsMainMode(_selectedMode));
+            // 【2026-12-04 主人「把我做的那个框去掉吧」】只藏 kuang 大框的显示；
+            // 节点保留：视口宽 / 整块缩放 / 焦点卡定位都拿它当布局锚点，藏了不影响排版。
+            var kuangGo = stage.Find("kuang");
+            if (kuangGo != null && kuangGo.gameObject.activeSelf) kuangGo.gameObject.SetActive(false);
             // 【2026-12-03】只留 Newstage 一套：旧「主线」下的三块全藏（节点不删，随时可恢复）——
             // 旧「关卡」列表（新流程走格子地图）、旧「TitleBar」（Newstage 自带章节标题）、
             // WorldMapBtn（主人要求先去掉的世界地图按钮）。
@@ -147,6 +169,7 @@ public partial class AdventureUI
 
         var data = SaveSystem.Instance?.Data;
         bool useDiff = IsMainMode(_selectedMode) && _selectedDiff > 0;
+        if (_newStageUnlocked == null) _newStageUnlocked = new bool[8];
         for (int i = 0; i < 8; i++)
         {
             var img = _newStageRows[i];
@@ -155,16 +178,17 @@ public partial class AdventureUI
             bool unlocked = useDiff
                 ? ChapterRouteTable.CanEnterAtDiff(chapter, _selectedDiff, data)
                 : ChapterRouteTable.CanEnter(chapter, data);
-            bool selected = unlocked && chapter == _selectedChapter;
+            _newStageUnlocked[i] = unlocked;
 
-            if (_newStageSprites[i] != null) img.sprite = _newStageSprites[i];
-            var c = selected ? NewStageSelectedColor : NewStageNormalColor;
-            if (!unlocked)
+            if (_newStageSprites[i] != null)
             {
-                c = new Color(c.r * NewStageLockGray, c.g * NewStageLockGray,
-                              c.b * NewStageLockGray, 1f);
+                var artTarget = _newStageRowArts[i] != null ? _newStageRowArts[i] : img;
+                artTarget.sprite = _newStageSprites[i];
+                artTarget.preserveAspect = true;   // 图 387×97，行矩形比例略有出入，保比例不裁边框
             }
-            img.color = c;
+            // 左上角章名（prefab 占位，运行时按章刷真名）
+            if (_newStageRowNames[i] != null)
+                _newStageRowNames[i].text = GameConfig.GetChapterMapName(chapter);
             // 【2026-12-03 主人】未解锁也要能点：锁着时保持可点，点击里给「未开放」提示。
             // 原来 interactable=false 会让 onClick 根本不触发，玩家点下去一点反馈都没有。
             var btn = img.GetComponent<Button>();
@@ -172,6 +196,15 @@ public partial class AdventureUI
             // 锁图标：未解锁才显示，解锁的直接隐藏（节点首建在章节条下，跟着滚动/缩放走）。
             ApplyNewStageLock(img, !unlocked);
         }
+        // 【2026-12-04 聚焦轮播】色 / 缩放 / 选中高亮统一由 AdventureUI.NewStageCarousel.cs 的
+        // SnapAgent 每帧按「距视口中心距离」计算：选中=暖金+金描边、已解锁未选中=压暗 0.78、
+        // 未解锁=×0.45 灰（原静态色逻辑移交，勿在此处再设 img.color 与选中色，避免双源打架）。
+        // 【12-04 修复「没有变」】接线必须放在解锁态算完之后：首刷时 _newStageUnlocked 才有值，
+        // 否则焦点卡状态/三档色全按「未开放」灰。
+        EnsureNewStageCarousel();
+        // 【2026-12-04 主人拍板】模糊背景：选中章横图铺底层，切章 0.45s 交叉渐变不瞬切。
+        // 放在 EnsureNewStageCarousel 之后：_newStageSprites 已加载、选中章已定，喂图才有据。
+        EnsureNewStageBackdrop();
 
         var title = stage != null ? stage.Find("TitleBar/ChapterTitle")?.GetComponent<Text>() : null;
         if (title != null)
@@ -201,5 +234,7 @@ public partial class AdventureUI
         if (_selectedChapter == chapter) return;
         _selectedChapter = chapter;
         RefreshAll();
+        // 【2026-12-04 聚焦轮播】点选后把该章平滑滚到视口中心（吸附由代理接管；弹跳仍归 NewStageRowPop）。
+        if (_newStageSnap != null) _newStageSnap.ScrollRowToCenter(chapter);
     }
 }

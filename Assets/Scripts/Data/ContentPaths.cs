@@ -80,6 +80,8 @@ public static class ContentPaths
         public const string DailyLoginSpecial = "Data/Tables/daily_login_special";
         /// <summary>登录发装备配置表（CSV → .bytes，见 login_equip.csv）：哪天发哪把武器、锚定第几章属性（配表不写死）。加载器 LoginEquipTable.cs。</summary>
         public const string LoginEquip = "Data/Tables/login_equip";
+        /// <summary>装备套装表（CSV → .bytes，见 equip_set.csv）：套装成员（templateId + setName 前缀）与集齐加成（pieces/attr/value）。加载器 EquipSetTable.cs。缺表时 EquipSetBonus 回退硬编码兜底。</summary>
+        public const string EquipSet = "Data/Tables/equip_set";
         /// <summary>跑酷配表（run_track.csv）：地形 / 数值 / 7 种波次模板，加载器 RunTrackTable.cs。</summary>
         public const string RunTrack = "Data/Tables/run_track";
         /// <summary>无限裂隙奖励分配表（CSV → .bytes，见 endless_reward.csv）。缺表时 EndlessRewardTable 回退公式行（= 当前拍板硬编码）。</summary>
@@ -98,6 +100,8 @@ public static class ContentPaths
         public const string GridMapDeadEnd = "Data/Tables/grid_map_deadend";
         /// <summary>事件/剧情内容表（grid_map_event.csv）：标题/正文/图标/权重/章节范围/允许区。加载器 GridMapEventTable.cs。</summary>
         public const string GridMapEvent = "Data/Tables/grid_map_event";
+        /// <summary>精英竞技场（格子地图精英格俯视战斗）专用 Boss 表（2026-12-03 主人拍板「可以再用一个表来单独给这类战斗 怪物先用该章的精英BOSS」）：每章一行 chapter,monsterId。加载器 ArenaEliteBossTable.cs；缺表回落该章 Boss 段随机。</summary>
+        public const string ArenaEliteBoss = "Data/Tables/arena_elite_boss";
     }
 
     public static class Icons

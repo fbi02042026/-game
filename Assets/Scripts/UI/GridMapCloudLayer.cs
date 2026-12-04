@@ -36,8 +36,12 @@ public class GridMapCloudLayer : MonoBehaviour
     const int ShadowPerCloud = 2;
 
     // ── 观感参数（调观感只动这几个数）─────────────────────────────
-    /// <summary>云影不透明度（染黑；2026-12-03 主人拍板 0.32）。</summary>
-    const float ShadowAlpha = 0.32f;
+    /// <summary>
+    /// 云影不透明度（染黑）。2026-12-03 拍板 0.32，2026-12-04 主人反馈"没看到云的阴影"：
+    /// 地图底是近黑（Dim 0.04/0.05/0.08 + 章节虚化背景），0.32 纯黑半透叠上去几乎看不出 →
+    /// 提到 0.5 增加对比度；若仍看不到看诊断日志判断是没铺还是太淡。
+    /// </summary>
+    const float ShadowAlpha = 0.5f;
     /// <summary>云影纵向压扁（贴地透视感）。</summary>
     const float ShadowSquash = 0.72f;
     /// <summary>影子宽 = 宿主云宽 × 此范围（投影透视：影子比云小）。</summary>
@@ -129,6 +133,13 @@ public class GridMapCloudLayer : MonoBehaviour
                 _units.Add(SpawnShadow(cloud, _sprites[(i + s + 1) % CloudNames.Length], vw, vh, i * 10 + s));
         }
         if (_units.Count > 0) _inited = true;
+        // 【2026-12-04 诊断】确认云层真的铺开、云本体/阴影节点数量与位置（"没看到阴影"排查）
+        int shadowCount = 0, bodyCount = 0;
+        for (int i = 0; i < _units.Count; i++)
+        {
+            if (_units[i].Host != null) shadowCount++; else bodyCount++;
+        }
+        Debug.Log($"[GridMapCloud] 铺云完成 rect={vw:F0}x{vh:F0} 云={bodyCount} 影={shadowCount} shadowAlpha={ShadowAlpha:0.00}");
     }
 
     Transform MakeContainer(string name)

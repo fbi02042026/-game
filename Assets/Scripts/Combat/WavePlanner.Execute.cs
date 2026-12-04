@@ -179,13 +179,25 @@ public partial class WavePlanner
             // 预置默认值后任何路径都有值；affixSlotHit=true 时下方 TryPickWaveMonster 不会执行、不覆盖。
             MonsterConfig template = null;
             int spriteIndexOverride = 1;
-            bool affixSlotHit = affixSlotsThisWave.Remove(i)
-                && TryPickAffixMonster(stageIdx, out template, out spriteIndexOverride);
-            if (!affixSlotHit && !TryPickWaveMonster(stageIdx, i, wave.isBossWave, usedSpritesThisWave,
-                    out template, out spriteIndexOverride, waveIndex, stageType, guardSlot))
+            // 【2026-12-03 主人拍板「可以再用一个表来单独给这类战斗」】
+            // 精英竞技场单波 Boss：模板走 WaveData.arenaBossTemplate（arena_elite_boss 表），
+            // 直接用、绕开 GetWaveMonsterPool 的「非 Boss 关排除 isBoss 行」过滤。
+            // 其余模式该字段恒 null，本段整体不进，原选怪链路一字不变。
+            if (wave != null && wave.arenaBossTemplate != null)
             {
-                Debug.LogWarning($"[BattleManager] wave monster pick fail i={i}");
-                continue;
+                template = wave.arenaBossTemplate;
+                spriteIndexOverride = template.spriteIndex > 0 ? template.spriteIndex : 1;
+            }
+            else
+            {
+                bool affixSlotHit = affixSlotsThisWave.Remove(i)
+                    && TryPickAffixMonster(stageIdx, out template, out spriteIndexOverride);
+                if (!affixSlotHit && !TryPickWaveMonster(stageIdx, i, wave.isBossWave, usedSpritesThisWave,
+                        out template, out spriteIndexOverride, waveIndex, stageType, guardSlot))
+                {
+                    Debug.LogWarning($"[BattleManager] wave monster pick fail i={i}");
+                    continue;
+                }
             }
 
             // 【2026-10-26 前期优化】签名怪：本波最后一个名额强制成「迷你精英+词缀」，给「每关一只特殊怪」的变化感
@@ -306,6 +318,10 @@ public partial class WavePlanner
             Monster m = SpawnMonsterOffscreenEnter(
                 engagePos, lane, monsterScale, template, stageIdx, spriteIndexOverride,
                 wave.forcedTarget, fromLeft, enterDepth);
+            // 【2026-12-04 主人拍板】种类形态写进怪实例（施法型/冲锋型是怪种类自带属性）；
+            // 仅精英竞技场单波 Boss 路径带 arenaFormIsCaster，其余模式恒 true 不写。
+            if (m != null && wave != null && wave.arenaBossTemplate != null)
+                m.arenaIsCaster = wave.arenaFormIsCaster;
             if (hasBias) MonsterAffixDefs.ClearPendingBias();
             if (m != null)
             {

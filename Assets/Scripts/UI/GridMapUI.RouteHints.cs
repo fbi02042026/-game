@@ -47,7 +47,7 @@ public partial class GridMapUI
     {
         if (_run == null) return;
         GridMapData data = _run.Data;
-        int region = ClampRegion(GridMapDefs.RegionOfRow(data, idx / data.cols));
+        int region = ClampRegion(GridMapDefs.RegionOf(data, idx));
         int[] goldByRegion = { 30, 50, 75, 110, 150 };
         int[] equipChance = { 0, 0, 25, 40, 60 };
         var roll = new System.Random(unchecked(idx * 397 ^ _run.Seed ^ _run.ChapterId * 7919));

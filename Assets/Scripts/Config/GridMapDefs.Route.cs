@@ -16,7 +16,7 @@ public static partial class GridMapDefs
     /// 必经怪落点：主路上任务节点的"前一格"。玩家沿罗盘走必然踩到，
     /// 站在必打格上没打赢就迈不动（GridMapRun.TryWalk 现成机制，不用改状态机）。
     /// </summary>
-    static void PlaceMainPathGateGuards(GridMapData map)
+    static void PlaceMainPathGateGuards(GridMapData map, System.Random rnd)
     {
         if (map == null || map.mainPathIndices.Count == 0) return;
         var posOf = new Dictionary<int, int>();
@@ -40,6 +40,30 @@ public static partial class GridMapDefs
                 map.cells[gate] = cell;
                 break;
             }
+        }
+
+        // 【2026-12-04 B 方案 主人拍板「小路有 1 个或几个阻挡的怪」】
+        // 主路上「长出路」的岔路口（可走邻格 ≥3）就是区域入口：掷一半概率放必打门卫，
+        // 玩家进下一块区域（盆地 / 小路）前先过一道。出生区（region 0）与 Boss 门前不设。
+        for (int p = 0; p < map.mainPathIndices.Count; p++)
+        {
+            int idx = map.mainPathIndices[p];
+            if (map.cells[idx].kind != GridCellKind.Walkable && map.cells[idx].kind != GridCellKind.BattleOptional) continue;
+            if (IsProtectedPoint(map, idx)) continue;
+            int c = idx % map.cols, r = idx / map.cols;
+            if (NearStart(map, c, r, 2) || NearBoss(map, c, r, 2)) continue;
+            if (RegionOf(map, idx) <= 0) continue;
+            int deg = 0;
+            for (int d = 0; d < 4; d++)
+            {
+                int nc = c + DirCol[d], nr = r + DirRow[d];
+                if (map.InBounds(nc, nr) && map.CanEnter(nc, nr)) deg++;
+            }
+            if (deg < 3) continue;
+            if (rnd != null && rnd.Next(100) >= 50) continue;   // 一半概率，避免门卫连墙
+            var cell = map.cells[idx];
+            cell.kind = GridCellKind.BattleRequired;
+            map.cells[idx] = cell;
         }
     }
 
@@ -74,7 +98,7 @@ public static partial class GridMapDefs
         {
             int idx = tips[t];
             if (map.cells[idx].kind != GridCellKind.Walkable) continue;   // 已有内容就不动
-            int region = Clamp(RegionOfRow(map, idx / map.cols), 0, maxRegion);
+            int region = Clamp(RegionOf(map, idx), 0, maxRegion);
             PutPoint(map, idx, GridMapSpawnTable.PickDeadEnd(region, rnd));
         }
     }

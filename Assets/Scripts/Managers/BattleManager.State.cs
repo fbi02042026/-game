@@ -225,6 +225,9 @@ public partial class BattleManager
     /// <summary>当前局是否羁绊副本（2026-10-27 新玩法，见 BondDungeonBattleMode）。派生写法照抄 IsGiftDungeon。</summary>
     public bool IsBondDungeon => Mode != null && Mode.Id == BattleModeId.BondDungeon;
 
+    /// <summary>当前局是否格子地图精英竞技场（2026-12-03 主人拍板，见 GridEliteArenaBattleMode）。派生写法照抄 IsBondDungeon。</summary>
+    public bool IsGridEliteArena => Mode != null && Mode.Id == BattleModeId.GridEliteArena;
+
     /// <summary>当前局是否活动副本（金币/徽记/卷轴/礼物/羁绊统称，开放日/次数/波次/倍率共用口径的地方用）。</summary>
     public bool IsActivityDungeon => IsGoldDungeon || IsBadgeDungeon || IsScrollDungeon || IsGiftDungeon || IsBondDungeon;
 

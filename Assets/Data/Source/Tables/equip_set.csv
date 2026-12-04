@@ -1,0 +1,13 @@
+# 装备套装表（CSV → .bytes）【2026-12-04 主人拍板「套装也要数据表模式，不要写死」】
+# 列：id,setName,kind,ref,pieces,attr,value,isPercent,note
+# kind=member：ref 填装备模板 templateId；setName 同时是显示前缀——套装件显示名以「setName·」开头才计入（防野掉同模板误算）。
+# kind=bonus ：pieces 填所需件数（集齐才给该条），attr/value/isPercent 填加成属性；同一套装多条 bonus 全部生效。
+# 多套装支持：不同 setName 各自成组；将来加第二套直接加行，代码不改。
+# 缺表 / 空表 / 某套装无 bonus 行：EquipSetBonus 回退硬编码兜底，行为与改动前完全一致（范式照 DailyLoginTable）。
+# attr 文本解析复用 LoginEquipTable.ParseAttr（Attack/Defense/MaxHp/DamageReduce/...）。
+id,setName,kind,ref,pieces,attr,value,isPercent,note
+exped_m1,远征,member,equip_helmet_5,,,,,头（login_equip.csv set_helm）
+exped_m2,远征,member,equip_armor_4,,,,,胸（login_equip.csv set_chest）
+exped_m3,远征,member,equip_cloth_10,,,,,披风（login_equip.csv set_cape）
+exped_b1,远征,bonus,,3,MaxHp,150,0,集齐3件：生命+150
+exped_b2,远征,bonus,,3,DamageReduce,0.05,1,集齐3件：减伤+5%

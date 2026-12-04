@@ -128,3 +128,11 @@
   备份 `.workbuddy/backup/20261203_NewStageFrameFit/`（2 个 .pre）。未提交。
 - 待主人 Ctrl+R 验：标题贴框顶没空隙；8 条铺满框内不重叠；面板上方看到 1~5 章、往下滑 6~8 章能钻出来；
   微调口径：标题缝=NewStageScrollTitleGap、面板缝=NewStageScrollPanelPad（可为负）、框底内缩=NewStageScrollBottomPad。
+
+## 五、2026-12-04：信息面板「可能掉落」跨竖分隔线（主人截图反馈）
+- 现象：主人 09:31 截图，详情面板里「可能掉落」标题 + 金币/钻石两个图标横跨面板背景自带的竖分隔线（截图 x≈121px），金币在左、钻石在右，还压到「敌人信息」第 4 个怪图标右缘。
+- 根因：prefab `DetailPanel/youshang` RectTransform `m_AnchoredPosition.x = 362.1`，把整块掉落内容放在面板中线（= 背景竖线位置）上。竖线是 DetailPanel 背景图自带、不是独立节点，不能挪线只能挪内容。
+- 改动：`Assets/Resources/Prefabs/Town/AdventureUI.prefab:3003` youshang x `362.1 → 462.1`（右移 100 设计单位≈29px 屏幕）。标题与图标整块落在分隔线右侧；与右列「剩余次数/未通关」y 不同，不冲突。逐行 diff 仅 1 行；备份 `.workbuddy/backup/20261204_PanelDropColumn/AdventureUI.prefab.pre`。
+- 未动：`zuo` / `youxia`、字号、其他锚点、按钮；沿用 §三「不要再上下挪掉落图标」口径，本次只做横向。
+- 校验：git diff 1 行、无空白错误；待主人 Ctrl+R 实机验：两个掉落图标完整落在右半区、不再压怪图标；徽记本 5 图标模式最右一个仍在面板内。
+

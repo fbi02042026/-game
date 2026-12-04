@@ -96,6 +96,7 @@ temp_StreamingAssets/
 .env.*
 secrets.json
 credentials.json
+/Tools/LLM/tokenhub.local.json
 
 # Local Unity Editor install (do not commit)
 2022.3.62t12/

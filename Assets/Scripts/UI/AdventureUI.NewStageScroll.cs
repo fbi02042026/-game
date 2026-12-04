@@ -91,6 +91,22 @@ public partial class AdventureUI
             float titleBottom = title.anchoredPosition.y - title.sizeDelta.y * title.pivot.y;
             top = Mathf.Min(top, titleBottom - NewStageScrollTitleGap);
         }
+        // 【2026-12-04 聚焦轮播】标题下方是运行时焦点卡（AdventureUI.NewStageCarousel.cs），
+        // 视口上沿再让开焦点卡；焦点卡没建出来（字体缺失报错场景）则维持原行为。
+        var focus = stage.Find(NewStageFocusNodeName) as RectTransform;
+        if (focus != null)
+        {
+            float focusBottom = focus.anchoredPosition.y - focus.sizeDelta.y * focus.pivot.y;
+            top = Mathf.Min(top, focusBottom - NewStageFocusGap);
+        }
+        // 【2026-12-04】「选择章节」提示（prefab 节点，LayoutNewStageFocusCard 已定位）也在焦点卡下沿，
+        // 视口上沿再让它一档；提示没建出来（报错场景）则维持原行为。
+        var selectHint = stage.Find(NewStageSelectHintNodeName) as RectTransform;
+        if (selectHint != null)
+        {
+            float hintBottom = selectHint.anchoredPosition.y - selectHint.sizeDelta.y * selectHint.pivot.y;
+            top = Mathf.Min(top, hintBottom - NewStageScrollTitleGap);
+        }
         float bottom = kuangBottom + NewStageScrollBottomPad;
         // 【2026-12-03 框高自适应】视口下沿顶到 DetailPanel 上沿：框体照常沉到面板后面当装饰，
         // 行只出现在面板上沿以上，往下滑再从面板后面钻出来。
@@ -127,12 +143,14 @@ public partial class AdventureUI
 
         // ---- 内容包围盒（相对视口中心）：先算再建父节点，搬完不用再挪 ----
         float minX = float.MaxValue, maxX = float.MinValue, minY = float.MaxValue, maxY = float.MinValue;
+        float rowHVp = 0f;   // 单行在视口局部的高（上下加余量用）
         for (int i = 0; i < _newStageRows.Length; i++)
         {
             var img = _newStageRows[i];
             if (img == null) continue;
             var rt = (RectTransform)img.transform;
             var r = rt.rect;
+            rowHVp = Mathf.Max(rowHVp, r.height * rt.lossyScale.y);
             for (int c = 0; c < 4; c++)
             {
                 float cx = (c == 0 || c == 2) ? r.xMin : r.xMax;
@@ -142,6 +160,12 @@ public partial class AdventureUI
                 minY = Mathf.Min(minY, p.y); maxY = Mathf.Max(maxY, p.y);
             }
         }
+
+        // 【2026-12-04 修复「滑不到第一章」】上下各加半屏余量：首行/尾行也能吸附到视口正中。
+        // 否则 ClampContentY 只允许 ±(内容高-视口高)/2，第 1 章永远到不了中心、贴在视口顶看不全。
+        float pad = Mathf.Max(0f, (top - bottom - rowHVp) * 0.5f);
+        minY -= pad;
+        maxY += pad;
 
         var contentGo = new GameObject("Content", typeof(RectTransform));
         var content = (RectTransform)contentGo.transform;
@@ -264,9 +288,29 @@ public partial class AdventureUI
 
         float prefabPitch = Mathf.Abs(rows[1].anchoredPosition.y - rows[0].anchoredPosition.y);
         float rowH = rows[0].rect.height;
+        // 【2026-12-04 聚焦轮播】标题下方先给运行时焦点卡占位（LayoutNewStageFocusCard 定尺寸），
+        // 行的铺满区间从焦点卡下沿开始；节奏额外钳「每屏约 5.2 条」——内容必然超出视口，
+        // 才有滚动余量与聚焦缩放（预览同比例）。焦点卡没建出来（报错场景）时 interiorTop 仍贴标题。
+        var focus = stage.Find(NewStageFocusNodeName) as RectTransform;
         float interiorTop = titleBottom - NewStageScrollTitleGap;
+        if (focus != null)
+        {
+            LayoutNewStageFocusCard(titleBottom, kuangBottom + NewStageScrollBottomPad);
+            float focusBottom = focus.anchoredPosition.y - focus.sizeDelta.y * focus.pivot.y;
+            interiorTop = focusBottom - NewStageFocusGap;
+            // 【2026-12-04】「选择章节」提示占焦点卡下沿一档，行铺满区间从提示底下开始。
+            var hintRt = stage.Find(NewStageSelectHintNodeName) as RectTransform;
+            if (hintRt != null)
+            {
+                float hintBottom = hintRt.anchoredPosition.y - hintRt.sizeDelta.y * hintRt.pivot.y;
+                interiorTop = Mathf.Min(interiorTop, hintBottom - NewStageScrollTitleGap);
+            }
+        }
         float interiorBottom = kuangBottom + NewStageScrollBottomPad;
-        float pitch = Mathf.Max(prefabPitch, (interiorTop - interiorBottom - rowH) / (rows.Count - 1));
+        float span = interiorTop - interiorBottom;
+        float fillPitch = (span - rowH) / (rows.Count - 1);
+        float screenPitch = span / NewStageRowsPerScreen;
+        float pitch = Mathf.Max(prefabPitch, Mathf.Max(fillPitch, screenPitch));
         float centerY = (interiorTop + interiorBottom) * 0.5f;
         for (int i = 0; i < rows.Count; i++)
         {
