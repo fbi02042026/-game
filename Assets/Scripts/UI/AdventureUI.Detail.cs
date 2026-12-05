@@ -177,20 +177,50 @@ public partial class AdventureUI
         if (slots.Count == 0) return;
 
         var members = new List<Sprite>();
+        var shownIds = new HashSet<string>();
         if (MercenaryManager.Instance != null)
         {
             var hero = MercenaryManager.Instance.GetPlayerIcon();
             if (hero != null) members.Add(hero);
         }
+        // 【12-05 主人「我的佣兵队列里明明有三个初始佣兵」】队伍头像 = 当前上阵队列真源
+        // mercDrawPool（SquadPresetSystem 队列1，初始三白就在这里），不再只看本局雇佣名单。
+        var data = SaveSystem.Instance?.Data;
+        var queue = data != null ? SquadPresetSystem.QueueOf(data, 0) : null;
+        if (queue != null)
+        {
+            for (int i = 0; i < queue.Count && members.Count < slots.Count; i++)
+            {
+                string id = queue[i];
+                if (string.IsNullOrEmpty(id) || shownIds.Contains(id)) continue;
+                shownIds.Add(id);
+                var sp = MercenaryManager.Instance != null ? MercenaryManager.Instance.GetHeadPortrait(id) : null;
+                if (sp != null) members.Add(sp);
+            }
+        }
+        // 再补本局雇佣（队列外的临时队员）
         var hired = MercHireSession.GetHired();
         for (int i = 0; i < hired.Count && members.Count < slots.Count; i++)
         {
             var m = hired[i];
             if (m == null) continue;
             string id = !string.IsNullOrEmpty(m.hireId) ? m.hireId : m.mercId;
-            if (string.IsNullOrEmpty(id)) continue;
+            if (string.IsNullOrEmpty(id) || shownIds.Contains(id)) continue;
+            shownIds.Add(id);
             var sp = MercenaryManager.Instance != null ? MercenaryManager.Instance.GetHeadPortrait(id) : null;
             if (sp != null) members.Add(sp);
+        }
+        // 兜底：队列与雇佣都空时，按已解锁名单补（旧档首次进页）
+        if (data != null && data.unlockedMercIds != null && queue != null && queue.Count == 0)
+        {
+            foreach (var id in data.unlockedMercIds)
+            {
+                if (members.Count >= slots.Count) break;
+                if (string.IsNullOrEmpty(id) || shownIds.Contains(id)) continue;
+                shownIds.Add(id);
+                var sp = MercenaryManager.Instance != null ? MercenaryManager.Instance.GetHeadPortrait(id) : null;
+                if (sp != null) members.Add(sp);
+            }
         }
 
         for (int i = 0; i < slots.Count; i++)
@@ -239,9 +269,23 @@ public partial class AdventureUI
         }
         if (all == null) all = new List<MonsterConfig>();
 
-        int showCount = Mathf.Min(slots.Count, all.Count);
-        for (int i = 0; i < showCount; i++)
+        // 【12-04 主人「敌人信息怎么没显示 boss」】预览怪按 isBoss 排序、Boss 在最后，
+        // 旧口径直接取前 slots.Count 只 → 4 个槽全被小怪占满，Boss 永远进不了预览。
+        // 改为固定留最后一槽给 Boss：先塞小怪到 slots.Count-1，再补 Boss（有才补）。
+        int normalSlots = Mathf.Max(0, slots.Count - 1);
+        int normalCount = 0;
+        for (int i = 0; i < all.Count && normalCount < normalSlots; i++)
+        {
+            if (all[i].isBoss) continue;
             _previewMonsters.Add(all[i]);
+            normalCount++;
+        }
+        for (int i = 0; i < all.Count; i++)
+        {
+            if (!all[i].isBoss) continue;
+            _previewMonsters.Add(all[i]);
+            break;
+        }
 
         Transform bossSlot = null;
         for (int i = 0; i < slots.Count; i++)

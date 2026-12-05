@@ -4,8 +4,8 @@ using UnityEngine;
 /// 格子地图「不是打仗的那些格」的统一告知弹窗：事件图标放弹窗中间偏上 + 事件名 + 一句说明。
 /// <para>· 分工（主人 2026-12-02 拍板）：**能打的格（普通战斗 / 精英 / Boss）走战斗确认弹窗**，
 ///   其余格（商店 / 休息 / 随机事件 / 宝箱 / 传送 / 侵蚀 / 任务节点）统一走这里，一套外观，玩家不用重新认。</para>
-/// <para>· 弹窗本体一律复用 <see cref="StaminaConfirmPopup.ShowNotice"/>（真模态、单按钮），
-///   图标走它自带的 ShowNotice(icon) 重载，**不新造弹窗、不新造预制体**。</para>
+/// <para>· 弹窗本体走「卷轴告知窗」新皮（<see cref="GridMapPopupUI.ShowScroll"/>，prefab 版，
+///   2026-12-05 主人拍板替换原 StaminaConfirmPopup.ShowNotice），一套外观，玩家不用重新认。</para>
 /// <para>🔴 2026-12-03 主人拍板「事件和剧情不要写死，以后只改数据就行」：
 ///   剧情点 / 随机事件的标题、正文、图标改由 <c>grid_map_event.csv</c>（<see cref="GridMapEventTable"/>）提供，
 ///   按格子的 contentId 取；表缺失 / 该格没绑内容时才回退到本文件按格子类型的默认文案（下面 Fallback* 段）。</para>
@@ -24,6 +24,7 @@ public static class GridMapEventNotice
             case GridCellKind.Portal:
             case GridCellKind.Corrupt:
             case GridCellKind.Story:
+            case GridCellKind.SideQuest:
                 return true;
             default:
                 return false;
@@ -59,7 +60,8 @@ public static class GridMapEventNotice
     /// <summary>弹窗里那个图标：直接用地图上这一格用的事件图，玩家一眼对得上。</summary>
     public static void Show(GridCellKind kind, Sprite icon, int contentId = 0)
     {
-        StaminaConfirmPopup.ShowNotice(TitleOf(kind, contentId), BodyOf(kind, contentId), "知道了", null, icon);
+        // 【2026-12-05 主人拍板】告知窗换「卷轴告知窗」新皮（GridMapPopupUI.ShowScroll，prefab 版）。
+        GridMapPopupUI.ShowScroll(TitleOf(kind, contentId), BodyOf(kind, contentId), icon, null);
     }
 
     // ============================================================
@@ -77,6 +79,7 @@ public static class GridMapEventNotice
             case GridCellKind.Portal:  return "传送阵";
             case GridCellKind.Corrupt: return "侵蚀地";
             case GridCellKind.Story:   return "任务节点";
+            case GridCellKind.SideQuest: return "支线任务";
             default:                   return "";
         }
     }
@@ -99,6 +102,8 @@ public static class GridMapEventNotice
                 return "地面发黑，踩久了会沾上麻烦。能绕就绕，绕不开就快点走。";
             case GridCellKind.Story:
                 return "这一格和任务有关。抬头看一眼任务面板，别走过头。";
+            case GridCellKind.SideQuest:
+                return "这一格有一条支线。点开看看，做不做随你。";
             default:
                 return "";
         }

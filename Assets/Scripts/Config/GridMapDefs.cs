@@ -48,6 +48,8 @@ public enum GridCellKind
     Blocked = 14,
     /// <summary>【2026-12-03 剑与远征2式探索】野外采集散点：踩上即得金币/体力补给，toast 照发不弹窗、不打断走位</summary>
     Spot = 15,
+    /// <summary>【2026-12-05 支线】支线任务格：点击触发支线任务卡，完成给奖励</summary>
+    SideQuest = 16,
 }
 
 /// <summary>格子天气（Clear/Rain/Snow 与项目已有 WeatherType 对齐，另加阴与雾）。</summary>
@@ -314,7 +316,12 @@ public static partial class GridMapDefs
         map.mainPathIndices.Clear();
         map.mainPathIndices.AddRange(mainPath);
 
-        // ── 3. 支路 + 林间空地交替：只从已有路长，不挖孤立平台、不接已有路（不成环）──
+        // ── 3. 出生营地 5×5 方形空地（2026-12-04 主人反馈「初始区域只有这么小」）──
+        // 主路只挖了 1 格宽，初始区域太小。先在起点挖一块 5×5 方形空地当"村庄"，
+        // 让玩家出生就看见一片开阔地，而不是被岩壁围着的单格通道。
+        CarveBaseCamp(map, map.startCol, map.startRow);
+
+        // ── 4. 支路 + 林间空地交替：只从已有路长，不挖孤立平台、不接已有路（不成环）──
         // 【2026-12-04 主人拍板】"留出一块块可探索的区域"：可走占比 24% → 42%，空地恢复上线。
         CarveToTarget(map, rnd, mainPath, spec.cols * spec.rows * spec.walkablePercent / 100);
         // 【2026-12-04 B 方案】切区：按主路路线分区（盆地、小路、死胡同都有区号）
@@ -363,10 +370,9 @@ public static partial class GridMapDefs
 
         // ── 10. 起点与 Boss 兜底矫正 ──
         ForceKind(map, map.startCol, map.startRow, GridCellKind.Walkable);
-        // 【2026-12-03 主人拍板】出生点周边 2 格范围必须开放：
-        // 菱形半径 2 内的 Blocked 岩壁全部挖成 Walkable（只挖阻挡格，不覆盖任务/战斗/事件格），
-        // 并清掉阻挡装饰与坏天气 —— 出生就能看见、能走开，不被岩壁围死。
-        OpenSpawnArea(map, map.startCol, map.startRow, 3);
+        // 【2026-12-04 主人反馈「初始区域只有这么小」】半径 3→5，出生区菱形 ~61 格，
+        // 配合 CarveToTarget 前的 BaseCampClearing 5×5 方形空地，初始区域像个小村庄。
+        OpenSpawnArea(map, map.startCol, map.startRow, 5);
         ForceKind(map, map.bossCol, map.bossRow, GridCellKind.Boss);
         if (!map.questIndices.Contains(map.Index(map.bossCol, map.bossRow)))
             map.questIndices.Add(map.Index(map.bossCol, map.bossRow));
@@ -989,9 +995,35 @@ public static partial class GridMapDefs
     }
 
     /// <summary>
+    /// 【2026-12-04 主人反馈「初始区域只有这么小」】出生营地 5×5 方形空地：
+    /// 在起点周围挖一块 5×5 的方形可走区（当"村庄"），只挖 Blocked→Walkable，
+    /// 不覆盖任务/战斗/事件格；清遮挡与坏天气。配合 OpenSpawnArea 半径 5 的菱形，
+    /// 初始区域 = 方形 25 格 + 菱形外扩 ~36 格 ≈ 61 格开阔地。
+    /// </summary>
+    static void CarveBaseCamp(GridMapData map, int col, int row)
+    {
+        if (map == null || map.cells == null) return;
+        int half = 2;   // 5×5 = half*2+1
+        for (int dr = -half; dr <= half; dr++)
+        {
+            for (int dc = -half; dc <= half; dc++)
+            {
+                int c = col + dc, r = row + dr;
+                if (!map.InBounds(c, r)) continue;
+                int idx = map.Index(c, r);
+                GridCell cell = map.cells[idx];
+                if (cell.kind == GridCellKind.Blocked) cell.kind = GridCellKind.Walkable;
+                cell.blockKind = GridBlockKind.None;
+                cell.weather = GridWeather.Clear;
+                map.cells[idx] = cell;
+            }
+        }
+    }
+
+    /// <summary>
     /// 【2026-12-03 主人拍板】出生点周边开放：菱形半径 radius 内只把 Blocked 挖成 Walkable，
     /// 不覆盖任务/战斗/商店/事件等已有玩法格；阻挡装饰与坏天气一并清掉，让出生区视觉开阔。
-    /// 【2026-12-04 主人反馈「不要只有这么一小点」】半径 2→3。
+    /// 【2026-12-04 主人反馈「不要只有这么一小点」】半径 2→3→5。
     /// </summary>
     static void OpenSpawnArea(GridMapData map, int col, int row, int radius)
     {

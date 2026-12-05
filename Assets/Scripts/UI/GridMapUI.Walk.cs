@@ -73,29 +73,43 @@ public partial class GridMapUI
     IEnumerator CoWalk()
     {
         _walking = true;
+        // 【2026-12-05 主人反馈「点击格子后玩家得呆半天才开始走，应该立即走」】
+        // 第一步立即走，不等间隔；1.5s/步只用于步与步之间（主人定稿的步频，不动）。
+        if (!StepOnce())
+        {
+            _walking = false;
+            _walkCo = null;
+            yield break;
+        }
         while (_walkStep < _walkPath.Count)
         {
             yield return new WaitForSecondsRealtime(WalkStepInterval);
 
             // 中途被拖走 / 状态失效：停（不硬拉玩家）
             if (_run == null || _player == null || gameObject == null) break;
-
-            int idx = _walkPath[_walkStep];
-            int cols = _run.Data.cols;
-            int col = idx % cols;
-            int row = idx / cols;
-
-            // 每步都走领域逻辑；失败（锁区/体力/任务门）就停，剩余圆点留在原地让玩家看见卡在哪
-            if (!_run.TryWalk(col, row))
-            {
-                Debug.Log("[GridMapUI] CoWalk: TryWalk失败 col=" + col + " row=" + row + " curCol=" + _run.CurCol + " curRow=" + _run.CurRow);
-                break;
-            }
-
-            _walkStep++;
+            if (!StepOnce()) break;
         }
         _walking = false;
         _walkCo = null;
+    }
+
+    /// <summary>走一步（领域逻辑 TryWalk）；失败（锁区/体力/任务门）返回 false，调用方停。</summary>
+    bool StepOnce()
+    {
+        int idx = _walkPath[_walkStep];
+        int cols = _run.Data.cols;
+        int col = idx % cols;
+        int row = idx / cols;
+
+        // 每步都走领域逻辑；失败就停，剩余圆点留在原地让玩家看见卡在哪
+        if (!_run.TryWalk(col, row))
+        {
+            Debug.Log("[GridMapUI] CoWalk: TryWalk失败 col=" + col + " row=" + row + " curCol=" + _run.CurCol + " curRow=" + _run.CurRow);
+            return false;
+        }
+
+        _walkStep++;
+        return true;
     }
 
     void StopWalk()
@@ -125,9 +139,14 @@ public partial class GridMapUI
             // 屏幕位置 = ap + 格心×scale；走路跟随也要按同一 scale 反算，放大后玩家才真在屏幕中心
             Vector2 want = -center * ContentScale();
             float t = 1f - Mathf.Exp(-10f * Mathf.Max(0f, dt));
+            Vector2 prev = _content.anchoredPosition;
             _content.anchoredPosition = Vector2.Lerp(_content.anchoredPosition, want, t);
             ClampContent();
-            RefreshVisibleTiles();
+            // 【2026-12-05 修闪烁】content 位置几乎没变时跳过 RefreshVisibleTiles：
+            // 每帧都回收/重绑视口边缘格子会导致空地块一闪一闪。
+            // 位移 < 0.5px 视为没动，不刷。
+            if ((_content.anchoredPosition - prev).sqrMagnitude > 0.25f)
+                RefreshVisibleTiles();
         }
     }
 }

@@ -13,6 +13,13 @@ public class GridMapTargetMarker : MonoBehaviour
     const string MarkerPath = "UI/Art/格子地图/grid_mark_arrow";
     const float MarkerSize = 88f;       // 与地块比例：素材 128 画布、内容约 69×93
     const float DropFromY = 92f;        // 起点在格心上方
+    /// <summary>
+    /// 【2026-12-05 主人拍板「箭头尖端落在地块顶面中心，不算厚度」】
+    /// 素材实测（alpha 扫描）：内容 bbox (17,17)-(114,115)，即箭头尖端在画布 y=114，
+    /// pivot(0.5,0.5)=64 → 尖端在 pivot 下方 50px；MarkerSize=88 时画布偏移 = 50×88/128 = 34.4px。
+    /// 落点抬高 34.4，尖端正好停在格心（顶面菱心=地面中心），不会扎进地块厚度里。
+    /// </summary>
+    const float TipRaiseY = 34.4f;
     const float StartScale = 1.45f;     // 从上到下同步 大→小
     const float EndScale = 0.72f;
     const float Duration = 0.42f;
@@ -68,7 +75,8 @@ public class GridMapTargetMarker : MonoBehaviour
             float p = Mathf.Clamp01(t / Duration);
             // easeOutCubic：落下快、收尾慢，像点击确认
             float e = 1f - Mathf.Pow(1f - p, 3f);
-            _rt.anchoredPosition = _cell + new Vector2(0f, Mathf.Lerp(DropFromY, 0f, e));
+            // 终点抬高 TipRaiseY：尖端（内容底边）落在格心，而不是把 34px 的尖端扎进地块厚度
+            _rt.anchoredPosition = _cell + new Vector2(0f, Mathf.Lerp(DropFromY, TipRaiseY, e));
             float s = Mathf.Lerp(StartScale, EndScale, e);
             _rt.localScale = new Vector3(s, s, 1f);
             var c = _img.color;

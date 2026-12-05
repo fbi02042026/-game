@@ -12,9 +12,9 @@
 /// ├ 第 3 关 → 日常任务（宠物按剧情同关；结算清单不列，避免与指路气泡重叠）
 /// ├ 第 5 关 → 佣兵招募（单独一批）
 /// ├ 第 6 关 → 支线岛（按剧情提示，不占本清单）
-/// ├ 第 8 关 → 试炼场 / 进阶升星 / 徽记副本（升阶+徽记配对）
-/// ├ 第 10 关 → 无限裂隙（世界地图、城镇入口均已隐藏，不报）
-/// ├ 第 12 关 → 金币副本 / 卷轴副本 / 礼物副本（活动副本放一起）
+/// ├ 第 8 关 → 试炼场 / 进阶升星（徽记副本 12-05 起随活动副本统一第一章后解锁，不再本批）
+/// ├ 第 10 关 → 无限裂隙 / 活动副本（金币 / 卷轴 / 礼物 / 徽记，12-05 主人拍板统一第一章通关解锁）
+/// ├ 第 12 关 →（12-05 起无功能在此开启，原金币/卷轴/礼物已提前到第一章通关）
 /// ├ 第 14 关 → 佣兵情报 / 羁绊闲话（靠后）
 /// └ 第 16 关 → 抽池第 4 格 / 换职业（账号级深度，最末）
 ///
@@ -41,7 +41,8 @@ public static class FeatureUnlock
     /// <summary>中档：通关第 8 关（第 1 章节下标 0 基 7）—— 进阶升星 + 徽记副本（配对）。</summary>
     public const int MID_GATE_SUB0 = 7;
 
-    /// <summary>活动副本档：全局第 12 关 = 第 2 章节下标 0 基 1 —— 金币 / 卷轴 / 礼物副本。</summary>
+    /// <summary>活动副本档（退役兼容常量）：原全局第 12 关；【12-05 主人拍板「活动副本第一章后解锁」】
+    /// 金币 / 卷轴 / 礼物 / 徽记统一改走 DungeonGate → MainGate（第一章通关），不再读这两个值。</summary>
     public const int DUNGEON_CHAPTER = 2;
     public const int DUNGEON_SUB0 = 1;
 
@@ -53,7 +54,7 @@ public static class FeatureUnlock
     public const int DEEP_CHAPTER = 2;
     public const int DEEP_SUB0 = 5;
 
-    /// <summary>主档：第一章通关 = 全局第 10 关（第 1 章 10 关全清）—— 无限裂隙。2026-11-27 主人拍板。</summary>
+    /// <summary>主档：第一章通关 = 全局第 10 关（第 1 章 10 关全清）—— 无限裂隙 + 活动副本（12-05 主人拍板）。</summary>
     public const int MAIN_GATE_GRAND = 1;
 
     // 旧常量保留兼容（外部若有引用不断链）；判定一律走上面各档，不再读这些值。
@@ -81,9 +82,9 @@ public static class FeatureUnlock
     static bool MidGate(SaveData data)
         => data != null && data.HasStageCleared(1, MID_GATE_SUB0);
 
-    /// <summary>活动副本档：通关第 12 关（金币 / 卷轴 / 礼物）。</summary>
-    static bool DungeonGate(SaveData data)
-        => data != null && data.HasStageCleared(DUNGEON_CHAPTER, DUNGEON_SUB0);
+    /// <summary>活动副本档：第一章通关（金币 / 卷轴 / 礼物 / 徽记统一）。
+    /// 【12-05 主人拍板「活动副本第一章后解锁」】原徽记=第 8 关、金币/卷轴/礼物=第 12 关，整体提前并统一。</summary>
+    static bool DungeonGate(SaveData data) => MainGate(data);
 
     /// <summary>佣兵社交档：通关第 14 关（情报 / 羁绊）。</summary>
     static bool MercSocialGate(SaveData data)
@@ -114,13 +115,12 @@ public static class FeatureUnlock
     public static int DungeonGateChapter(ActivityDungeonKind kind) => 1;
 
     /// <summary>某类活动副本是否已解锁（只判关卡门槛，不管开放日）。
-    /// 徽记 = 第 8 关（随升阶），金币/卷轴/礼物 = 第 12 关（活动副本放一起）。</summary>
+    /// 【12-05 主人拍板】徽记 / 金币 / 卷轴 / 礼物统一第一章通关解锁（原徽记第 8 关、金币/卷轴/礼物第 12 关）。</summary>
     public static bool DungeonOpen(SaveData data, ActivityDungeonKind kind)
     {
         switch (kind)
         {
             case ActivityDungeonKind.Badge:
-                return MidGate(data);
             case ActivityDungeonKind.Gold:
             case ActivityDungeonKind.Scroll:
             case ActivityDungeonKind.Gift:
@@ -160,14 +160,12 @@ public static class FeatureUnlock
 
     public static string RiftLockHint() => "通关第 10 关后开启无限裂隙";
     public static string ArenaLockHint() => "通关第 8 关后开启试炼场";
-    /// <summary>活动标签页锁定提示：标签页判据是 AnyDungeonOpen，最早开的是徽记副本（第 8 关随升阶），
-    /// 故这里写第 8 关，不是金币/卷轴/礼物的第 12 关。单个副本的下标仍走 <see cref="DungeonLockHint"/>。</summary>
-    public static string ActivityTabLockHint() => "通关第 8 关后开启活动副本";
+    /// <summary>活动标签页锁定提示：标签页判据是 AnyDungeonOpen，12-05 起全部副本统一第一章通关解锁。</summary>
+    public static string ActivityTabLockHint() => "通关第一章后开启活动副本";
 
+    /// <summary>【12-05 主人拍板】四类活动副本统一「通关第一章后开启」，不再按徽记/金币分关号。</summary>
     public static string DungeonLockHint(ActivityDungeonKind kind)
-        => kind == ActivityDungeonKind.Badge
-           ? "通关第 8 关后开启" + ActivityDungeonRules.DungeonName(kind)
-           : "通关第 12 关后开启" + ActivityDungeonRules.DungeonName(kind);
+        => "通关第一章后开启" + ActivityDungeonRules.DungeonName(kind);
 
     public static string MercRecruitLockHint() => "通关第 5 关后开启佣兵招募";
     public static string MercQueueLockHint() => "完成新手引导后开启佣兵队列";
@@ -203,10 +201,10 @@ public static class FeatureUnlock
                     return null;
                 case MERC_RECRUIT_SUB0:         // 全局第 5 关
                     return "佣兵招募";
-                case MID_GATE_SUB0:             // 全局第 8 关
-                    return "试炼场 · 进阶升星 · 徽记副本";
+                case MID_GATE_SUB0:             // 全局第 8 关（徽记副本 12-05 起随活动副本统一第一章后解锁）
+                    return "试炼场 · 进阶升星";
                 case 9:                         // 全局第 10 关 = 第一章通关
-                    return "无限裂隙";
+                    return "无限裂隙 · 徽记副本 · 金币副本 · 卷轴副本 · 礼物副本";
                 default:
                     return null;
             }
@@ -215,8 +213,6 @@ public static class FeatureUnlock
         {
             switch (stageIndex0)
             {
-                case DUNGEON_SUB0:              // 全局第 12 关
-                    return "金币副本 · 卷轴副本 · 礼物副本";
                 case MERC_SOCIAL_SUB0:          // 全局第 14 关
                     return "佣兵情报 · 羁绊闲话";
                 case DEEP_SUB0:                 // 全局第 16 关

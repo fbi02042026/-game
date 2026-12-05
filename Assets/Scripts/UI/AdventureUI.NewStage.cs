@@ -71,13 +71,16 @@ public partial class AdventureUI
                 continue;
             }
             _newStageRows[i] = img;
-            // 【2026-12-04 模糊背景】行底改半透明：模糊底图要从行间透出来，prefab 里那版 0.95 近全黑会盖死背景。
-            // 只动 alpha 不动色相（深色底保留，Art 章节图盖在上面不受影响）。
-            img.color = new Color(0.05f, 0.08f, 0.07f, 0.62f);
+            // 【12-04 主人「不要黑色方块遮罩，只是条变暗就行」】行本体底色全透明：
+            // 深色方块底（原 0.62→0.35）整块去掉，只靠 Art 章节图上的 col 压暗表示未选中/锁定。
+            // 节点与 Button targetGraphic 都保留（透明图仍可点），只是不再画黑块。
+            img.color = Color.clear;
             // 【2026-12-04 四轮主人新结构】行 = 底图(行本体 Image，深色) + Art(章节图) + RowName(左上角章名)。
             // 旧结构（行本体就是图）走回落：Art 缺失时图仍画在行本体上，兼容不炸。
             var art = img.transform.Find("Art")?.GetComponent<Image>();
             _newStageRowArts[i] = art != null ? art : img;
+            // 【12-05 主人「章节名字在条上的位置应该居中」】RowName 布局与居中对齐已写进 prefab
+            //（横 stretch / 垂直居中 / MiddleCenter），代码只取引用，不再覆盖位置。
             _newStageRowNames[i] = img.transform.Find("RowName")?.GetComponent<Text>();
         }
         // 8 条 prefab 没挂 Button：运行时补，改点击不改排版（与活动横条同口径）。
@@ -126,6 +129,10 @@ public partial class AdventureUI
             // 节点保留：视口宽 / 整块缩放 / 焦点卡定位都拿它当布局锚点，藏了不影响排版。
             var kuangGo = stage.Find("kuang");
             if (kuangGo != null && kuangGo.gameObject.activeSelf) kuangGo.gameObject.SetActive(false);
+            // 【12-04 主人拍板「顶部菱形去掉」】焦点卡已显示「第 N 章 · 地图名」，顶部重复标题只藏显示：
+            // 节点保留 —— FitNewStageRowsToFrame / EnsureNewStageScroll 仍拿它的 RectTransform 当布局锚点。
+            var titleBar = stage.Find("TitleBar");
+            if (titleBar != null && titleBar.gameObject.activeSelf) titleBar.gameObject.SetActive(false);
             // 【2026-12-03】只留 Newstage 一套：旧「主线」下的三块全藏（节点不删，随时可恢复）——
             // 旧「关卡」列表（新流程走格子地图）、旧「TitleBar」（Newstage 自带章节标题）、
             // WorldMapBtn（主人要求先去掉的世界地图按钮）。
@@ -184,11 +191,13 @@ public partial class AdventureUI
             {
                 var artTarget = _newStageRowArts[i] != null ? _newStageRowArts[i] : img;
                 artTarget.sprite = _newStageSprites[i];
-                artTarget.preserveAspect = true;   // 图 387×97，行矩形比例略有出入，保比例不裁边框
+                // 【12-04 主人「不要黑方块遮罩，只把条压暗」】Art 铺满整行（stretch），
+                // 不再保比例留边露出深色底；未选中/锁定只靠 col 压暗，不再有黑块。
+                artTarget.preserveAspect = false;
             }
-            // 左上角章名（prefab 占位，运行时按章刷真名）
+            // 左上角章名【12-04 主人「带第几章」】：地图名 → 现成的 GetChapterTitleText（「第一章  暮影森林」）
             if (_newStageRowNames[i] != null)
-                _newStageRowNames[i].text = GameConfig.GetChapterMapName(chapter);
+                _newStageRowNames[i].text = GameConfig.GetChapterTitleText(chapter);
             // 【2026-12-03 主人】未解锁也要能点：锁着时保持可点，点击里给「未开放」提示。
             // 原来 interactable=false 会让 onClick 根本不触发，玩家点下去一点反馈都没有。
             var btn = img.GetComponent<Button>();
@@ -197,7 +206,7 @@ public partial class AdventureUI
             ApplyNewStageLock(img, !unlocked);
         }
         // 【2026-12-04 聚焦轮播】色 / 缩放 / 选中高亮统一由 AdventureUI.NewStageCarousel.cs 的
-        // SnapAgent 每帧按「距视口中心距离」计算：选中=暖金+金描边、已解锁未选中=压暗 0.78、
+        // SnapAgent 每帧按「距视口中心距离」计算：选中=暖金+金描边、已解锁未选中=原色（12-05 去白罩）、
         // 未解锁=×0.45 灰（原静态色逻辑移交，勿在此处再设 img.color 与选中色，避免双源打架）。
         // 【12-04 修复「没有变」】接线必须放在解锁态算完之后：首刷时 _newStageUnlocked 才有值，
         // 否则焦点卡状态/三档色全按「未开放」灰。

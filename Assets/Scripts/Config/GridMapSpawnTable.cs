@@ -248,7 +248,7 @@ public static class GridMapSpawnTable
         // 允许写数字（兼容老习惯）
         if (GameTableCsv.TryInt(raw, out int num))
         {
-            if (num < 0 || num > (int)GridCellKind.Spot) return false;
+            if (num < 0 || num > (int)GridCellKind.SideQuest) return false;
             kind = (GridCellKind)num;
             return true;
         }
@@ -269,6 +269,7 @@ public static class GridMapSpawnTable
             case "gamble": kind = GridCellKind.Gamble; return true;
             case "corrupt": kind = GridCellKind.Corrupt; return true;
             case "spot": kind = GridCellKind.Spot; return true;
+            case "sidequest": kind = GridCellKind.SideQuest; return true;
             default:
                 Debug.LogError("[GridMapSpawn] 未知格子类型：" + raw);
                 return false;
@@ -288,6 +289,7 @@ public static class GridMapSpawnTable
         yield return Rule(GridCellKind.Event, 150, 2, 10, 0, 1, 2, 3, 4);
         yield return Rule(GridCellKind.Gamble, 340, 1, 5, 2, 3);
         yield return Rule(GridCellKind.Spot, 90, 12, 22, 0, 1, 2, 3, 4);
+        yield return Rule(GridCellKind.SideQuest, 200, 3, 8, 0, 1, 2, 3, 4);
     }
 
     static GridMapPointRule Rule(GridCellKind kind, int perCells, int min, int max, params int[] regions)

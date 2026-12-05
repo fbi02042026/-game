@@ -439,6 +439,23 @@ public class ParallaxBackground : MonoBehaviour
         return sprite;
     }
 
+    /// <summary>
+    /// 【2026-12-05 主人拍板「直接用现在预制体里的背景加个材质球当模糊背景」】
+    /// 按章节取战斗背景图（ChapterBackgroundPaths 路径加载，唯一出口）：
+    /// 表现层（如俯视竞技场的模糊背景）复用预制体里这张章图，不另起专属图。
+    /// 竞技场 / 金币副本专属图不走本口（它们有自己的背景玩法）；缺图 LogError 返回 null，不兜底。
+    /// </summary>
+    public static Sprite GetChapterBackdropSprite(int chapter)
+    {
+        if (chapter < 1 || chapter >= ChapterBackgroundPaths.Length) return null;
+        string path = ChapterBackgroundPaths[chapter];
+        if (string.IsNullOrEmpty(path)) return null;
+        var sprite = Resources.Load<Sprite>(path);
+        if (sprite == null)
+            Debug.LogError($"[Parallax] Resources.Load<Sprite> 失败: {path}（检查图是否在 Resources 下且 textureType=Sprite）");
+        return sprite;
+    }
+
     void SetLayerSprite(ref ParallaxLayer layer, Sprite sprite, string layerName)
     {
         if (layer.tiles == null) return;

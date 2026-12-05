@@ -271,7 +271,9 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
 
         if (_ground != null && _ground.enabled)
         {
-            float g = (_blocked ? BlockedGroundTint : 1f);
+            // 【2026-12-04 主人拍板「打开过的地块地面要变暗」】地面也吃 consumed：
+            // 与已消耗图标同口径（ConsumedIconTint），不再只按 blocked × 迷雾算。
+            float g = (_blocked ? BlockedGroundTint : 1f) * (_consumed ? ConsumedIconTint : 1f);
             _ground.color = new Color(g * fog.r, g * fog.g, g * fog.b, 1f);
         }
         if (_block != null && _block.enabled)
@@ -403,8 +405,11 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
         // _ground 根节点中心 = 格心 + 5 补偿；菱心在贴图上比图幅中心低 5px，
         // 所以菱心在 _ground 局部坐标里是 (0, -5)，不能直接拿 local.y 当菱心偏移。
         // 不补这 5px 时热区整体比画面上的菱形高 5px，点贴着下沿会落到相邻格。
-        float nx = Mathf.Abs(local.x) / 121.5f;
-        float ny = Mathf.Abs(local.y + 5f) / 100f;
+        // 【2026-12-04 修「点 A 走到的不是 A」】热区分母必须用「格心间距」而不是「图像菱形尺寸」：
+        // 图像菱形半宽 121.5 / 半高 100，但格心 Voronoi 实际只到 119 / 65（StepX/StepY）。
+        // 用图像尺寸会让相邻格热区大片重叠，点在两格之间就命中上层格 → 坐标偏一格。
+        float nx = Mathf.Abs(local.x) / 119f;
+        float ny = Mathf.Abs(local.y + 5f) / 65f;
         return nx + ny <= 1f;
     }
 }

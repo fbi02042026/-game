@@ -42,6 +42,8 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
     GridMapFog _fog;
     /// <summary>区域锁运行状态（见前后文）全局唯一出口。</summary>
     GridMapRegionLock _regionLock;
+    /// <summary>【2026-12-05 钥匙制】钥匙钱包：任务+1、遭遇战胜15%掉、全区开后不掉。</summary>
+    GridMapKeyWallet _keyWallet;
     /// <summary>锁区云遮盖层（按格心铺展，80% 不透 + 缓漂 + 缓落动态）。</summary>
     GridMapRegionCloud _regionCloud;
     Canvas _canvas;
@@ -82,6 +84,10 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
     bool _autoGuide;
     /// <summary>当前指引格不可达只报一次（换目标时复位），避免每步刷屏。</summary>
     bool _guideUnreachableLogged;
+    /// <summary>【2026-12-05 指引箭头】玩家静止计时（秒）；超过 3 秒自动亮罗盘。</summary>
+    float _standStillTime;
+    /// <summary>【2026-12-05 指引箭头】罗盘是否由玩家手动触发（点任务条/点任务格）：手动触发后走路不自动清。</summary>
+    bool _guideManuallyTriggered;
 
     // 🔴 自动指引每走一步都要重算 A*，不能每步 new 四个数组（八章 3456 格 ≈ 45KB/步）。
     int[] _astarG;
@@ -148,13 +154,14 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         ui._fog = fog;
         run.IsExplored = fog.IsExploredIndex; // Portal 只跳已探索格
         // 【2026-12-04 区域锁】运行时状态唯一出口：注入 CanEnter 钩子；换章重进都重建一份。
+        // 【2026-12-05 钥匙制】区域解锁改为钥匙制：不再按任务进度自动解锁，改为玩家花钥匙手动开。
         ui._regionLock = new GridMapRegionLock(run.Data, run.QuestCount);
-        ui._regionLock.ApplyQuestProgress(run.QuestIndex);
+        ui._keyWallet = new GridMapKeyWallet(ui._regionLock);
         if (ui._regionCloud != null) ui._regionCloud.ResetAll();
         ui.Subscribe();
         ui.gameObject.SetActive(true);
         ui.transform.SetAsLastSibling();
-        if (ui._hud != null) ui._hud.Show();
+        if (ui._hud != null) { ui._hud.Show(); ui._hud.RefreshKeyCount(0); }   // 【2026-12-05】进图初始化钥匙计数
         ui.ApplyChapterBg();   // 换章 / 首次进图都按当前章节重取一张
         // 顶条资源（金币/钻石/体力）走项目唯一资源条，借到本页；Hide 时归还（成对）。
         // 【2026-12-03 主人拍板「要有金币 钻石和体力 方便玩家直接获取体力」】
@@ -174,10 +181,10 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         // 否则按 scale=1 算出来的落点会把玩家顶出屏幕（CenterOnPlayer/ClampContent 现已按 scale 反算）。
         ui._content.localScale = Vector3.one * DefaultContentScale;
         ui.CenterOnPlayer();
-        // 【2026-12-03 主人拍板】出生点周边固定揭开 3 格（不走天气/夜晚减半径），
-        // 配合 GridMapDefs.OpenSpawnArea 挖开的 3 格可走区，出生即看得见、走得开。
-        // 【2026-12-04 主人反馈「不要只有这么一小点」】半径 2→3。
-        ui._fog.RefreshVisible(ui._run.CurCol, ui._run.CurRow, 3);
+        // 【2026-12-03 主人拍板】出生点周边固定揭开（不走天气/夜晚减半径），
+        // 配合 GridMapDefs.OpenSpawnArea 挖开的 5 格菱形 + CarveBaseCamp 5×5 方形，出生即看得见、走得开。
+        // 【2026-12-04 主人反馈「初始区域应该是打开的 怎么才这么几个地块打开了」】半径 3→6，初始区域大面积可见，事件图标随之显示。
+        ui._fog.RefreshVisible(ui._run.CurCol, ui._run.CurRow, 6);
         // 【2026-12-04 诊断】出生点迷雾揭开后抽查：中心格 + 半径2边缘格
         Debug.Log("[GridMapUI] 迷雾揭开: 中心(" + ui._run.CurCol + "," + ui._run.CurRow + ") 中心可见=" + ui._fog.VisibilityOfIndex(ui._run.Data.Index(ui._run.CurCol, ui._run.CurRow)));
         ui.RefreshAll();
@@ -205,28 +212,41 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         gameObject.SetActive(false);
     }
 
+    /// <summary>
+    /// 【2026-12-05 钥匙制】格子地图遭遇战胜回调：由 GridMapBattleSession.TryFinish(won=true) 调用。
+    /// 发钥匙（15% 掉 1），刷新 HUD 钥匙计数。
+    /// </summary>
+    public void NotifyGridBattleWon()
+    {
+        if (_keyWallet == null) return;
+        _keyWallet.OnEncounterWon();
+        if (_hud != null) _hud.RefreshKeyCount(_keyWallet.Count);
+    }
+
     void Build()
     {
         _canvas = GetComponentInParent<Canvas>();
         LoadResources();
 
-        // 全屏底图：raycastTarget=1，真模态，不接关闭（防误触穿透）
+        // 【2026-12-04 主人反馈「顶部那一条深色的是什么 去掉头像和资源那个底条」】
+        // Dim 不再铺满整屏：顶部 HUD 区域（132px）不盖深色，让主界面顶条透出来。
+        // 底部 84px 仍保留 Dim（主界面底部导航条不需要透出）。
         var dimGo = new GameObject("Dim", typeof(RectTransform), typeof(Image));
         dimGo.transform.SetParent(transform, false);
         var dim = dimGo.GetComponent<Image>();
-        // 【2026-12-03 主人拍板】全不透明：0.92 会透出 Town 主界面底部 5 个入口导航条。
         dim.color = new Color(0.04f, 0.05f, 0.08f, 1f);
         dim.raycastTarget = true;
-        Stretch(dim.rectTransform);
+        var dimRt = dim.rectTransform;
+        dimRt.anchorMin = Vector2.zero;
+        dimRt.anchorMax = Vector2.one;
+        dimRt.pivot = new Vector2(0.5f, 0.5f);
+        dimRt.offsetMin = Vector2.zero;
+        dimRt.offsetMax = new Vector2(0f, -132f);   // 顶部 132px 不盖（与视口 offsetMax.y 同值）
 
-        // 🔴 章节虚化背景：**铺满整屏**，父节点是 root（不是 _viewport），
-        //    顺序必须在 Dim 之后、Viewport 之前 —— 先建先画，背景在最底层，地图盖在它上面。
-        //    为什么必须铺满整屏而不是只铺视口：视口上下还留着 84（顶栏）/132（底栏），
-        //    且视口本身不带底，只铺视口的话四周露出来的就是 Dim 的近黑底（曾经表现为「右边一条黑边」：
-        //    当时右侧 216 让给了自建任务链面板，面板只有 200×480 居中，上下两块直接露黑）。
-        //    自建面板已删、视口铺满横向，但上下仍需背景兜底，所以一律铺满整屏。
-        //    不裁切（没有 RectMask2D 包着），cover 尺寸由 ApplyChapterBg 按 root 的 rect 算，
-        //    超出屏幕的部分自然在屏外，不需要再裁。
+        // 🔴 章节虚化背景：只铺视口区域（2026-12-04 主人反馈「顶部那一条深色的是什么」），
+        //    父节点是 root（不是 _viewport），顺序在 Dim 之后、Viewport 之前。
+        //    Dim 已改为不盖顶部 132px → 顶部 HUD 区域透出主界面顶条，不再有深色底条。
+        //    cover 尺寸由 ApplyChapterBg 按视口 rect 算，超出部分自然在屏外。
         var bgGo = new GameObject("ChapterBg", typeof(RectTransform), typeof(Image));
         bgGo.transform.SetParent(transform, false);
         _chapterBg = bgGo.GetComponent<Image>();
@@ -379,16 +399,21 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         _chapterBg.sprite = sp;
         _chapterBg.color = GridMapChapterBg.Tint;
 
-        // cover 基准是**整屏 root**（背景铺满屏，不再只铺视口）；取不到就按 720×1280 兜。
+        // 【2026-12-04 主人反馈「顶部那一条深色的是什么 去掉头像和资源那个底条」】
+        // 背景只铺视口区域（不再铺满整屏），顶部 HUD 区域不盖深色背景。
+        // cover 基准 = 视口 rect；取不到就按 720×1100 兜。
         RectTransform host = _chapterBg.rectTransform.parent as RectTransform;
-        float vw = host != null && host.rect.width > 1f ? host.rect.width : 720f;
-        float vh = host != null && host.rect.height > 1f ? host.rect.height : 1280f;
+        float vw = _viewport != null && _viewport.rect.width > 1f ? _viewport.rect.width : 720f;
+        float vh = _viewport != null && _viewport.rect.height > 1f ? _viewport.rect.height : 1100f;
         float aspect = sp.rect.width / Mathf.Max(1f, sp.rect.height);
         // cover：宽高各自取"能盖满"的那一档，短边不露底
         float w = Mathf.Max(vw, vh * aspect);
         float h = Mathf.Max(vh, vw / aspect);
         _chapterBg.rectTransform.sizeDelta = new Vector2(w, h);
-        _chapterBg.rectTransform.anchoredPosition = Vector2.zero;
+        // 居中到视口中心（root 局部坐标）：视口 offsetMin.y=84、offsetMax.y=-132
+        float rootH = host != null && host.rect.height > 1f ? host.rect.height : 1280f;
+        float vpCenterY = (84f + (rootH - 132f)) * 0.5f;   // 视口中心在 root 局部 y
+        _chapterBg.rectTransform.anchoredPosition = new Vector2(0f, vpCenterY);
     }
 
     /// <summary>
@@ -465,7 +490,23 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         // 进图默认仍是 false（Show 里关掉），所以"一上来就有指引"不受影响。
         bool isMainTarget = _run != null && questIndex == _run.QuestIndex;
         _autoGuide = isMainTarget;
+        _guideManuallyTriggered = isMainTarget;   // 【2026-12-05】手动触发 → 走路不自动清
         ApplyQuestGuide(questIndex);
+    }
+
+    /// <summary>
+    /// 【2026-12-05 指引箭头】点 HUD 任务条 → 亮罗盘指引当前主线任务。
+    /// 手动触发后走路不自动清（区别于静止 3 秒自动亮）。
+    /// </summary>
+    public void ShowGuideFromHud()
+    {
+        if (_run == null || _run.IsChapterCompleted) return;
+        int qi = _run.QuestIndex;
+        if (qi < 0 || qi >= _run.QuestCount) return;
+        _autoGuide = true;
+        _guideManuallyTriggered = true;
+        _standStillTime = 0f;
+        AutoGuideToCurrentQuest();
     }
 
     /// <summary>
@@ -701,10 +742,10 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         GridMapData data = _run.Data;
         int idx = data.Index(col, row);
 
-        // 【2026-12-04 区域锁】点未解锁区：弹条件卡，不铺路径、不走（CanEnter 已挡，这里给玩家明确反馈）
+        // 【2026-12-05 钥匙制】点未解锁区：弹钥匙解锁弹窗（够数就开/不够提示差几把），不铺路径、不走
         if (_regionLock != null && _regionLock.IsCellLocked(idx))
         {
-            ShowRegionLockCard(GridMapDefs.RegionOf(data, idx));
+            ShowRegionUnlockCard(GridMapDefs.RegionOf(data, idx));
             return;
         }
 
@@ -723,12 +764,23 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
             return;
         }
 
-        // 【2026-12-03 主人拍板「除遭遇战外战斗类都要弹窗」】Boss 也是任务链一环，但点它走战斗确认窗
-        // （「过去打」→ 走到直接开打），不走任务选中；其余任务格（Story 节点）保持罗盘选中逻辑
+        // 【2026-12-05 主人拍板】Story 格点击触发：点图标弹任务卡（标题/描述/奖励），同时选中罗盘指引
         if (_run.IsQuestCell(idx) && data.Get(col, row).kind != GridCellKind.Boss)
         {
             for (int i = 0; i < data.questIndices.Count; i++)
-                if (data.questIndices[i] == idx) { SelectQuest(i); return; }
+                if (data.questIndices[i] == idx)
+                {
+                    SelectQuest(i);          // 罗盘指向该任务
+                    ShowQuestNodeCard(idx);  // 弹任务卡让玩家知道这是剧情相关地点
+                    return;
+                }
+        }
+
+        // 【2026-12-05 支线】SideQuest 格点击触发：弹支线任务卡（复用 GridMapEventNotice）
+        if (data.Get(col, row).kind == GridCellKind.SideQuest && !data.Get(col, row).consumed)
+        {
+            ShowSideQuestCard(idx);
+            return;
         }
 
         // 站在传送点上点另一个传送点：只跳已探索格
@@ -756,6 +808,10 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
 
     void OnRunCellEntered(int col, int row, GridCell cell)
     {
+        // 【2026-12-05 指引箭头】玩家开始走：静止计时清零
+        _standStillTime = 0f;
+        // 【2026-12-05 指引箭头】自动罗盘（静止触发）走路即清；手动罗盘（点任务条/任务格）走路保持重算
+        if (_autoGuide && !_guideManuallyTriggered) { _autoGuide = false; ClearPath(); }
         // 【2026-12-03 主人拍板】圆点路径：玩家往前走一步，身后那个点就消失一个。
         // 主线罗盘（_autoGuide）例外：按新位置重算剩余圆点，直到主线走完。
         if (_autoGuide) AutoGuideToCurrentQuest();
@@ -814,6 +870,9 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
                 if (GambleResolver == null)
                     Debug.LogWarning("[GridMapUI] 赌格结算未接入（TODO），本格按未中奖消耗");
                 _run.ResolveGamble(cellIndex, win, GambleStake);
+                // 【2026-12-04 主人拍板「打开过的地块地面要变暗」】赌格是唯一没有 RebindTileAt 的消耗路径：
+                // 不重绑则 GridMapTile._consumed 不更新，地面不变暗（其它消耗路径都重绑）。补同一出口。
+                RebindTileAt(cellIndex);
             },
             null);
     }
@@ -834,26 +893,46 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
                 MainQuestSystem.NotifyNodePassed(_run.ChapterId, nodeIdx);
         }
         UIManager.Instance?.ShowToast("任务节点完成，已推进任务链。");
-        // 【2026-12-04 区域锁】任务节点推进即解锁下一区；新解锁区刷新云/图标并提示
-        if (_regionLock != null && _run != null)
+        // 【2026-12-05 钥匙制】任务完成发钥匙（+1），不再自动解锁区域；玩家花钥匙手动开。
+        if (_keyWallet != null)
         {
-            int[] newly = _regionLock.ApplyQuestProgress(_run.QuestIndex);
-            if (newly != null && newly.Length > 0)
-            {
-                RefreshAll();   // 新解锁区：撤云、恢复图标
-                UIManager.Instance?.ShowToast("新区域已解锁，继续前进！");
-            }
+            _keyWallet.OnQuestCompleted();
+            if (_hud != null) _hud.RefreshKeyCount(_keyWallet.Count);
         }
         // 索引已推进：自动罗盘立刻改指下一个节点（最后一环走完 → 内部自动收起）
         if (_autoGuide) AutoGuideToCurrentQuest();
     }
 
-    /// <summary>点未解锁区格的条件卡：复用 ShowNotice，文案一次说清解锁条件。</summary>
-    void ShowRegionLockCard(int region)
+    /// <summary>
+    /// 【2026-12-05 钥匙制】点锁区弹钥匙解锁弹窗：够数 → "解锁"按钮花钥匙开；不够 → 提示差几把。
+    /// </summary>
+    void ShowRegionUnlockCard(int region)
     {
         string name = RegionNameOf(region);
-        string cond = "继续完成主线任务，即可解锁「" + name + "」。";
-        StaminaConfirmPopup.ShowNotice("区域尚未解锁", cond, "知道了", null);
+        int cost = GridMapKeyWallet.CostOf(region);
+        int have = _keyWallet != null ? _keyWallet.Count : 0;
+        string body = "解锁「" + name + "」需要 " + cost + " 把钥匙\n当前持有 " + have + " 把";
+
+        if (have >= cost)
+        {
+            StaminaConfirmPopup.ShowChoice("区域解锁", body, "解锁", "取消",
+                () =>
+                {
+                    if (_keyWallet != null && _keyWallet.TryUnlock(region))
+                    {
+                        RefreshAll();   // 撤云、恢复图标
+                        UIManager.Instance?.ShowToast("「" + name + "」已解锁！");
+                        if (_hud != null) _hud.RefreshKeyCount(_keyWallet.Count);
+                    }
+                },
+                null);
+        }
+        else
+        {
+            int lack = cost - have;
+            body += "\n钥匙不足，还差 " + lack + " 把";
+            StaminaConfirmPopup.ShowNotice("钥匙不足", body, "知道了", null);
+        }
     }
 
     /// <summary>五区显示名（定稿 §6：营地/林地/裂谷/遗迹/Boss 门）。</summary>
@@ -918,8 +997,23 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         RefreshHp();
         RefreshPhaseText();
 
+        // 【2026-12-05 指引箭头】玩家静止 3 秒自动亮罗盘（走路/拖图时计时清零）
+        if (!_walking && !_dragging && !_autoGuide)
+        {
+            _standStillTime += Time.unscaledDeltaTime;
+            if (_standStillTime >= 3f)
+            {
+                _standStillTime = 0f;
+                AutoGuideToCurrentQuest();   // 自动亮罗盘（_autoGuide 内部置 true）
+            }
+        }
+        else
+        {
+            _standStillTime = 0f;
+        }
+
         if (_selectedQuest < 0) return;
-        _pulseAlpha = 0.35f + 0.65f * Mathf.PingPong(Time.unscaledTime * 1.6f, 1f);
+        _pulseAlpha = 0.55f + 0.30f * Mathf.PingPong(Time.unscaledTime * 1.6f, 1f);
         GridMapTile tile = FindActiveTile(_selectedQuestCell);
         _selectedTile = tile;
         if (tile != null) tile.ApplyQuestHighlight(true, _pulseAlpha);

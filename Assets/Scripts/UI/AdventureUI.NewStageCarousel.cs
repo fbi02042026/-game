@@ -3,12 +3,12 @@ using UnityEngine.UI;
 
 /// <summary>
 /// 冒险页 Newstage 章节列表的「聚焦轮播」层（2026-12-04 主人拍板：把网页预览的交互效果接进项目）。
-/// <para>【12-04 二次改版口径】① 缩放以「选中章」为锚：选中行恒为最大，按列表位置向上下每格约缩 7%
-/// （第一章选中 → 第二章才开始缩），切换平滑过渡；</para>
-/// <para>② 透明度按「距视口中心」算（滚动远近层次），选中行保底 0.85；</para>
-/// <para>③ 三档状态：选中 = 暖金高亮 + 细金边框（预览同款 4 条细条，不用 Outline）；
-/// 已解锁未选中 = 白 × 0.78；未解锁 = × 0.55 灰（预览口径）+锁；</para>
-/// <para>④ 松手吸附（"哒哒"定位感）+ 点击定位；焦点卡显示居中章（图/名/状态/进度/提示）。</para>
+/// <para>【12-05 主人「右侧整体是滑动列表，选中哪个哪个显示焦点那个模式的图，在当前滑动列表的位置」】
+/// 焦点卡不再钉在框顶：整块右侧只剩一条列表，选中行在列表原位长高成焦点卡（其余行 90 高原样），
+/// 卡片挂进选中行铺满；列表占满框内（视口顶 = 框顶），进页滚到当前选中章。</para>
+/// <para>【12-04 口径保留】① 选中行缩放 1.0、未选中 0.95；② 透明度按「距视口中心」算，
+/// 选中行保底 0.85；③ 已解锁未选中 = 原色不罩（12-05 主人去掉白×0.78 染色）；未解锁 = 轻微压暗 + LockVeil 灰罩 + 锁；
+/// ④ 点击定位（"哒哒"音）+ 自由滚动（拖到哪停哪，不吸附）；章名居中黑描边。</para>
 /// <para>不碰：顶部资源条 / 左侧模式 Tab / 底部 DetailPanel / prefab 已下发节点（FocusCard/SelectHint 只绑定不改结构）。</para>
 /// <para>回退：删掉本文件并还原 NewStage.cs / NewStageScroll.cs 的小改即回 12-03 静态滚动列表。</para>
 /// </summary>
@@ -17,10 +17,6 @@ public partial class AdventureUI
     const string NewStageFocusNodeName = "FocusCard";
     /// <summary>列表上方「选择章节」提示文字节点（2026-12-04 已落进 prefab，只加这一个节点）。</summary>
     const string NewStageSelectHintNodeName = "SelectHint";
-    /// <summary>焦点卡与标题 / 列表之间的留白（stage 局部像素）。</summary>
-    const float NewStageFocusGap = 4f;
-    /// <summary>列表节奏：视口一屏约放 5.2 条 → 内容必然超出视口，产生滚动余量（预览同比例）。</summary>
-    const float NewStageRowsPerScreen = 5.2f;
     /// <summary>缩放分母：scale = 1 - (格数/14)，即每往外一格约缩 7%（主人「每格缩5%-10%」落在区间内）。</summary>
     internal const float NewStageZoomDenominator = 14f;
     /// <summary>缩放下钳（预览 0.60 口径）。</summary>
@@ -29,15 +25,18 @@ public partial class AdventureUI
     internal const float NewStageAlphaPerPitch = 0.11f;
     /// <summary>透明度下钳（预览 0.62 口径）。</summary>
     internal const float NewStageAlphaMin = 0.62f;
-    /// <summary>已解锁但未选中的压暗系数（预览 brightness 0.78 口径）。</summary>
+    /// <summary>【12-05 主人「去掉白色遮罩」】已解锁未选中行的白×0.78 染色已去掉（保持原色），
+    /// 此常量暂无引用，留档不清理。</summary>
     internal const float NewStageDimNoSel = 0.78f;
-    /// <summary>【12-04 主人「太黑了看不到图」】未解锁行的亮度：预览 grayscale+brightness(0.55) 口径，
-    /// 取代旧 0.78×0.45≈0.35 的双重压暗（图基本看不见）。</summary>
-    internal const float NewStageLockBrightness = 0.55f;
+    /// <summary>【12-05 主人「未解锁的不能变灰吗」】未解锁行亮度：灰度交给 LockVeil 灰罩做
+    /// （Image.color 只能压亮度、压不出灰），这里回到 0.85 只做轻微压暗，避免灰罩 + 压暗双黑。</summary>
+    internal const float NewStageLockBrightness = 0.85f;
     /// <summary>吸附"哒哒"音量（复用 ui_click 素材，比全局点击音 0.7 轻）。</summary>
     const float NewStageTickVolume = 0.4f;
     /// <summary>滚动速度低于该值（content 像素/秒）视为惯性结束，开始吸附。</summary>
     internal const float NewStageSnapVelocity = 40f;
+    /// <summary>【12-05 主人「右侧整体是滑动列表」】列表行间距（像素，Content 局部坐标）。</summary>
+    const float NewStageListRowGap = 6f;
 
     RectTransform _newStageFocus;
     Image _newStageFocusArt;
@@ -50,9 +49,20 @@ public partial class AdventureUI
     Text _newStageSelectHint;
     /// <summary>焦点卡的细金边框（预览同款，运行时补，常显）。</summary>
     RectTransform _newStageFocusBorder;
+    /// <summary>【12-05 主人拍板】探索度 100% 时焦点卡上的宝箱图标（运行时创建，可点领取钻石）。</summary>
+    Image _newStageFocusChest;
+    Button _newStageFocusChestBtn;
+    /// <summary>焦点卡当前显示的章号（宝箱点击时按它找存档条目）。</summary>
+    int _newStageFocusChapter;
     NewStageSnapAgent _newStageSnap;
     AudioClip _newStageTickClip;
     bool _newStageCarouselWired;
+    /// <summary>【12-05】每行原始高度（prefab 90）：选中行放大成焦点卡，其余行还原这个高。</summary>
+    float[] _rowBaseHeights;
+    /// <summary>【12-05】每行章节名（选中行隐藏，名字由焦点卡 TopBar 显示）。</summary>
+    Text[] _rowNames;
+    /// <summary>【12-05】焦点卡高度（选中行高度同值），进页时按视口高算一次。</summary>
+    float _newStageFocusCardH = 150f;
 
     /// <summary>
     /// 焦点卡骨架（幂等）。【2026-12-04 主人授权改 prefab】骨架（FocusCard + SelectHint）已直接落进
@@ -69,9 +79,31 @@ public partial class AdventureUI
         if (bound != null)
         {
             _newStageFocus = bound;
-            // 【12-04 修复「边框显示不完整」】章节图画在 Art 子节点（上下黑条之间、保比例），
-            // 不再铺满整卡被 TopBar 压住图自带边框的顶边；旧结构无 Art 回落卡本体。
-            _newStageFocusArt = bound.Find("Art")?.GetComponent<Image>() ?? bound.GetComponent<Image>();
+            // 【12-04 主人拍板「图放大不要看到原来的框」】章节图盖满焦点卡、cover 放大 1.12 倍，
+            // 原图自带金框整圈出界被裁掉：Art 排到 TopBar/BottomBar 之下（文字仍可见），
+            // FocusCard 运行时挂 RectMask2D 裁掉放大后出界的边。旧结构无 Art 回落卡本体。
+            var artNode = bound.Find("Art") as RectTransform;
+            if (artNode != null)
+            {
+                artNode.SetAsFirstSibling();
+                if (bound.GetComponent<RectMask2D>() == null) bound.gameObject.AddComponent<RectMask2D>();
+                var boundArtImg = artNode.GetComponent<Image>();
+                if (boundArtImg != null) boundArtImg.raycastTarget = false;
+                _newStageFocusArt = boundArtImg;
+            }
+            else
+                _newStageFocusArt = bound.GetComponent<Image>();
+            // 【12-05 主人「红线里那个框露出来」】边框排到最后（最上层渲染），加粗 3→5px，
+            // 确保 cover 放大后的图边缘不会吃掉细边框线。
+            var borderNode = bound.Find("Border") as RectTransform;
+            if (borderNode != null)
+            {
+                borderNode.SetAsLastSibling();
+                // prefab 的 Border 节点可能没有子节点（空壳）→ 补 4 条边
+                if (borderNode.childCount == 0) BuildNewStageGoldBorder(borderNode, 5f);
+            }
+            _newStageFocusBorder = borderNode != null ? borderNode : BuildNewStageGoldBorder(bound, 5f);
+            if (_newStageFocusBorder != null) _newStageFocusBorder.SetAsLastSibling();
             var bar = bound.Find("TopBar");
             _newStageFocusLabel = bar != null ? bar.Find("NameText")?.GetComponent<Text>() : null;
             _newStageFocusState = bar != null ? bar.Find("StateText")?.GetComponent<Text>() : null;
@@ -81,13 +113,13 @@ public partial class AdventureUI
             if (_newStageFocusArt == null || _newStageFocusLabel == null || _newStageFocusState == null
                 || _newStageFocusProgress == null || _newStageFocusGoHint == null)
                 Debug.LogError("[AdventureUI] Newstage/FocusCard 预制节点缺部件：需要 Image + TopBar(NameText/StateText) + BottomBar(ProgressText/GoHintText)");
-            // 预览同款细金边框（主人 12-04「怎么都没有你预览上的边框」）：4 条细条拼成，prefab 不摆，运行时补。
-            var boundBorder = bound.Find("Border") as RectTransform;
-            _newStageFocusBorder = boundBorder != null ? boundBorder : BuildNewStageGoldBorder(bound, 3f);
+            EnsureNewStageChest(bound);
             var hint = stage.Find(NewStageSelectHintNodeName);
             _newStageSelectHint = hint != null ? hint.GetComponent<Text>() : null;
             if (_newStageSelectHint == null)
                 Debug.LogError("[AdventureUI] Newstage 缺 SelectHint 提示文字节点（prefab 已下发，别删）");
+            // 【12-05 主人「右侧整体是滑动列表」】列表占满整块右侧，旧「选择章节」提示没有位置：只藏不删。
+            else _newStageSelectHint.gameObject.SetActive(false);
             return;
         }
 
@@ -122,25 +154,11 @@ public partial class AdventureUI
         var artImg = artGo.GetComponent<Image>();
         artImg.raycastTarget = false;
         artImg.preserveAspect = true;
-        BuildNewStageGoldBorder(rt, 3f);
+        BuildNewStageGoldBorder(rt, 5f);   // 【12-05】与 prefab 路径同口径：5px 加粗
 
-        var barGo = new GameObject("TopBar", typeof(RectTransform), typeof(Image));
-        var topBar = (RectTransform)barGo.transform;
-        topBar.SetParent(rt, false);
-        topBar.anchorMin = new Vector2(0f, 1f);
-        topBar.anchorMax = new Vector2(1f, 1f);
-        topBar.pivot = new Vector2(0.5f, 1f);
-        topBar.sizeDelta = new Vector2(0f, 30f);
-        topBar.anchoredPosition = Vector2.zero;
-        var barImg = barGo.GetComponent<Image>();
-        barImg.color = new Color(0.02f, 0.055f, 0.047f, 0.78f);
-        barImg.raycastTarget = false;
-
-        _newStageFocusLabel = CreateNewStageOverlayText(topBar, baseText.font, 20f,
-            new Color(0.95f, 0.84f, 0.52f, 1f), TextAnchor.MiddleLeft,
-            new Vector2(10f, 0f), new Vector2(-140f, 0f));
-        _newStageFocusState = CreateNewStageRightText(topBar, baseText.font, 18f,
-            new Color(0.81f, 0.88f, 0.77f, 1f), TextAnchor.MiddleRight);
+        // 【12-05 主人「选中的不用再显示章节和地点名字」】TopBar 不创建，标签置空。
+        _newStageFocusLabel = null;
+        _newStageFocusState = null;
 
         // 底条：章节进度 + 进入提示（与 prefab 版同构）。
         var bottomGo = new GameObject("BottomBar", typeof(RectTransform), typeof(Image));
@@ -150,7 +168,7 @@ public partial class AdventureUI
         bottom.anchorMax = new Vector2(1f, 0f);
         bottom.pivot = new Vector2(0.5f, 0f);
         bottom.sizeDelta = new Vector2(0f, 26f);
-        bottom.anchoredPosition = Vector2.zero;
+        bottom.anchoredPosition = new Vector2(0f, 6.1f);   // 【12-05】与 prefab 同口径：离底边 6.1，和顶栏对称
         var bottomImg = bottomGo.GetComponent<Image>();
         bottomImg.color = new Color(0.02f, 0.055f, 0.047f, 0.68f);
         bottomImg.raycastTarget = false;
@@ -174,34 +192,229 @@ public partial class AdventureUI
         hintText.alignment = TextAnchor.MiddleCenter;
         hintText.raycastTarget = false;
         _newStageSelectHint = hintText;
+        hintGo.SetActive(false);   // 【12-05】列表占满右侧，提示无位置：只藏不删
 
         _newStageFocus = rt;
         _newStageFocusArt = artImg;
+        EnsureNewStageChest(rt);
     }
 
-    /// <summary>焦点卡定位：贴标题下方，占框内高约 26%（预览比例），宽随 kuang 内缩 16。</summary>
-    void LayoutNewStageFocusCard(float titleBottom, float kuangBottom)
+    /// <summary>
+    /// 【12-05 主人拍板】焦点卡宝箱图标：探索度 100% 且未领取时显示金箱（可点领取钻石），
+    /// 领取后显示空箱。prefab 里有 Chest 节点就绑，没有就运行时建。
+    /// </summary>
+    void EnsureNewStageChest(RectTransform focusCard)
     {
-        if (_newStageFocus == null) return;
-        var stage = (RectTransform)_newStageFocus.parent;
-        var kuang = stage.Find("kuang") as RectTransform;
-        float w = (kuang != null ? kuang.sizeDelta.x : 340f) - 16f;
-        float frameH = titleBottom - kuangBottom;
-        float focusH = Mathf.Clamp(frameH * 0.26f, 90f, 150f);
-        float focusTop = titleBottom - NewStageFocusGap;
-        _newStageFocus.sizeDelta = new Vector2(w, focusH);
-        _newStageFocus.anchoredPosition = new Vector2(
-            kuang != null ? kuang.anchoredPosition.x : _newStageFocus.anchoredPosition.x,
-            focusTop - focusH * 0.5f);
-        // 「选择章节」提示贴焦点卡下沿：EnsureNewStageScroll / FitNewStageRowsToFrame 按它的底沿收视口顶。
-        if (_newStageSelectHint != null)
+        if (_newStageFocusChest != null || focusCard == null) return;
+        var chestNode = focusCard.Find("Chest") as RectTransform;
+        if (chestNode != null)
         {
-            var hintRt = _newStageSelectHint.rectTransform;
-            hintRt.sizeDelta = new Vector2(w, 24f);
-            hintRt.anchoredPosition = new Vector2(
-                kuang != null ? kuang.anchoredPosition.x : hintRt.anchoredPosition.x,
-                focusTop - focusH - 2f - 12f);
+            _newStageFocusChest = chestNode.GetComponent<Image>();
+            if (_newStageFocusChest == null) _newStageFocusChest = chestNode.gameObject.AddComponent<Image>();
+            _newStageFocusChest.color = Color.white;
+            _newStageFocusChest.raycastTarget = false;
+            _newStageFocusChest.preserveAspect = true;
+            _newStageFocusChestBtn = chestNode.GetComponent<Button>();
+            if (_newStageFocusChestBtn == null) _newStageFocusChestBtn = chestNode.gameObject.AddComponent<Button>();
+            _newStageFocusChestBtn.transition = Selectable.Transition.None;
+            _newStageFocusChestBtn.onClick.AddListener(OnNewStageChestClicked);
+            return;
         }
+        // 运行时创建：宝箱图标放在底条右侧、GoHint 左边。
+        var go = new GameObject("Chest", typeof(RectTransform), typeof(Image), typeof(Button));
+        var rt = (RectTransform)go.transform;
+        rt.SetParent(focusCard, false);
+        rt.anchorMin = new Vector2(1f, 0f);
+        rt.anchorMax = new Vector2(1f, 0f);
+        rt.pivot = new Vector2(1f, 0.5f);
+        rt.sizeDelta = new Vector2(36f, 36f);
+        rt.anchoredPosition = new Vector2(-80f, 13f);
+        var img = go.GetComponent<Image>();
+        img.color = Color.white;
+        img.raycastTarget = false;
+        img.preserveAspect = true;
+        var btn = go.GetComponent<Button>();
+        btn.transition = Selectable.Transition.None;
+        btn.onClick.AddListener(OnNewStageChestClicked);
+        _newStageFocusChest = img;
+        _newStageFocusChestBtn = btn;
+        go.SetActive(false);   // 初始隐藏，OnNewStageCenterChanged 按探索度显隐
+    }
+
+    /// <summary>【12-05】宝箱点击：发钻石 + 标记已领取 + 刷新焦点卡 + 自动跳到下一章。</summary>
+    void OnNewStageChestClicked()
+    {
+        if (_newStageFocusChest == null) return;
+        var data = SaveSystem.Instance?.Data;
+        if (data == null) return;
+        var entry = data.GetGridExploreEntry(_newStageFocusChapter);
+        if (entry == null || entry.chestClaimed) return;
+        if (entry.visitedCount < entry.totalWalkable || entry.totalWalkable <= 0)
+        {
+            Debug.LogError("[AdventureUI] 宝箱点击但探索度未满，拒绝发放");
+            return;
+        }
+        entry.chestClaimed = true;
+        ResourceWallet.Add(ResourceWallet.ResourceType.Diamond, 3, save: true, notify: true);
+        SaveSystem.Instance?.Save();
+        Debug.Log($"[AdventureUI] 第 {_newStageFocusChapter} 章探索宝箱领取：钻石 +3");
+        // 【12-05 主人「宝箱出现后自动跳到下一个章节」】领完自动切到下一章（选中行本身就是焦点卡，标题在卡内 TopBar）
+        int next = _newStageFocusChapter + 1;
+        if (next <= 8 && NewStageRowUnlocked(next - 1))
+        {
+            _selectedChapter = next;
+            OnNewStageCenterChanged(next);
+            if (_newStageSnap != null) _newStageSnap.ScrollRowToCenter(next);
+        }
+        else
+        {
+            OnNewStageCenterChanged(_newStageFocusChapter);   // 没有下一章，刷新为空箱
+        }
+    }
+
+    /// <summary>
+    /// 【12-05 主人「右侧整体是滑动列表，选中哪个哪个显示焦点那个模式的图，在当前滑动列表的位置」】
+    /// 焦点卡不再钉在框顶：整块右侧只剩一条列表，选中行在列表原位长高成焦点卡（其余行 90 高原样），
+    /// 卡片直接挂进选中行铺满 —— 滚到哪跟到哪，不再有「顶上一张卡、下面又是同一章」的重复感。
+    /// 调用时机：包完视口后首排一次 + 每次切换选中章（OnNewStageCenterChanged 尾部）。
+    /// </summary>
+    void ApplyNewStageListFocus()
+    {
+        if (_newStageScroll == null || _newStageFocus == null) return;
+        var content = _newStageScroll.content;
+        if (content == null || _newStageRows[0] == null) return;
+        int n = _newStageRows.Length;
+        int sel = Mathf.Clamp(_selectedChapter - 1, 0, n - 1);
+
+        // 行高：选中行 = 焦点卡高，其余 = 原始高；宽度沿用行自身宽（prefab 350）。
+        float w = ((RectTransform)_newStageRows[0].transform).rect.width;
+        if (w <= 1f) w = 350f;
+        float total = 0f;
+        for (int i = 0; i < n; i++)
+        {
+            if (_newStageRows[i] == null) continue;
+            total += RowHeightFor(i, sel);
+            if (i > 0) total += NewStageListRowGap;
+        }
+        // 顶对齐堆叠（Content 点锚、中心枢轴：顶行顶边 = +total/2）。
+        float cursor = total * 0.5f;
+        for (int i = 0; i < n; i++)
+        {
+            var row = _newStageRows[i] != null ? (RectTransform)_newStageRows[i].transform : null;
+            if (row == null) continue;
+            float h = RowHeightFor(i, sel);
+            row.anchorMin = row.anchorMax = new Vector2(0.5f, 0.5f);
+            row.pivot = new Vector2(0.5f, 0.5f);
+            row.sizeDelta = new Vector2(w, h);
+            row.anchoredPosition = new Vector2(0f, cursor - h * 0.5f);
+            cursor -= h + NewStageListRowGap;
+            // 选中行内容由焦点卡代劳：行自己的章节图 / 章名 / 锁都藏，切走后还原。
+            // （旧 prefab 回落结构里 arts[i] 就是行本体，藏它会连卡片一起藏 → 只处理独立 Art 子节点）
+            var artGo = _newStageRowArts[i] != null ? _newStageRowArts[i].gameObject : null;
+            if (artGo != null && artGo != row.gameObject)
+            {
+                bool wantArt = i != sel;
+                if (artGo.activeSelf != wantArt) artGo.SetActive(wantArt);
+            }
+            if (_rowNames != null && _rowNames[i] != null)
+            {
+                bool wantName = i != sel;
+                if (_rowNames[i].gameObject.activeSelf != wantName) _rowNames[i].gameObject.SetActive(wantName);
+            }
+            var lockNode = row.Find(NewStageLockNodeName);
+            if (lockNode != null)
+            {
+                bool want = i != sel && !NewStageRowUnlocked(i);
+                if (lockNode.gameObject.activeSelf != want) lockNode.gameObject.SetActive(want);
+            }
+        }
+        // 【12-05 主人「第八章被挡住」】content 高度变了要同步位置：选中行长高后 total 增大，
+        // 不调 anchoredPosition 会让内容底部沉到视口下沿之外，第八章被 RectMask2D 裁掉。
+        // 口径：保持从顶部对齐位置的滚动偏移不变（total 增大 → 中心下移 (total-oldH)/2）。
+        float oldContentH = content.rect.height;
+        content.sizeDelta = new Vector2(w, total);
+        content.anchoredPosition = new Vector2(content.anchoredPosition.x,
+            content.anchoredPosition.y - (total - oldContentH) * 0.5f);
+
+        // 焦点卡挂进选中行、铺满（选中行缩放恒 1.0：卡片跟着列表滚、跟着视口裁）。
+        var selRow = (RectTransform)_newStageRows[sel].transform;
+        if (_newStageFocus.parent != selRow) _newStageFocus.SetParent(selRow, false);
+        _newStageFocus.anchorMin = Vector2.zero;
+        _newStageFocus.anchorMax = Vector2.one;
+        _newStageFocus.pivot = new Vector2(0.5f, 0.5f);
+        _newStageFocus.offsetMin = Vector2.zero;
+        _newStageFocus.offsetMax = Vector2.zero;
+        _newStageFocus.SetAsLastSibling();
+        // 父级尺寸变了：cover 放大按新父矩形重算（否则沿用旧父级尺寸算出的 sizeDelta）。
+        if (_newStageFocusArt != null && _newStageSprites != null)
+            ApplyNewStageFocusCover(_newStageFocusArt.rectTransform, _newStageSprites[sel]);
+    }
+
+    /// <summary>列表里第 i 行的目标高度（选中 = 焦点卡高，其余 = 原始高）。</summary>
+    float RowHeightFor(int i, int sel)
+    {
+        if (i == sel) return _newStageFocusCardH;
+        if (_rowBaseHeights != null && i < _rowBaseHeights.Length && _rowBaseHeights[i] > 1f)
+            return _rowBaseHeights[i];
+        return 90f;
+    }
+
+    /// <summary>【12-05 主人「加个描边」】章名黑描边：居中压在章节图上也能看清（已挂就不重复加）。</summary>
+    static void EnsureNewStageTextOutline(Text t)
+    {
+        if (t == null || t.GetComponent<Outline>() != null) return;
+        var o = t.gameObject.AddComponent<Outline>();
+        o.effectColor = new Color(0f, 0f, 0f, 0.9f);
+        o.effectDistance = new Vector2(1.2f, -1.2f);
+        o.useGraphicAlpha = true;
+    }
+
+    /// <summary>
+    /// 【12-05 主人「未解锁的不能变灰吗」】锁定灰罩：整行铺满的半透明灰 Image。
+    /// Image.color 只能压亮度压不出灰，叠一层灰罩才是真「变灰」；插在 Art 之后、章名之前，
+    /// 只压图不压字（字仍可读），只在未解锁行显示。
+    /// </summary>
+    static Image EnsureNewStageLockVeil(RectTransform row, Image art)
+    {
+        var existing = row.Find("LockVeil") as RectTransform;
+        if (existing != null) return existing.GetComponent<Image>();
+        var go = new GameObject("LockVeil", typeof(RectTransform), typeof(Image));
+        var rt = (RectTransform)go.transform;
+        rt.SetParent(row, false);
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.offsetMin = Vector2.zero;
+        rt.offsetMax = Vector2.zero;
+        var img = go.GetComponent<Image>();
+        img.color = new Color(0.5f, 0.5f, 0.5f, 0.55f);
+        img.raycastTarget = false;
+        // 只压 Art：排在 Art 之后、章名之前（旧回落结构 Art 就是行本体时不调层级）。
+        int idx = art != null && art.transform.parent == row ? art.transform.GetSiblingIndex() + 1 : 0;
+        rt.SetSiblingIndex(Mathf.Min(idx, row.childCount - 1));
+        go.SetActive(false);
+        return img;
+    }
+
+    /// <summary>
+    /// 【12-04 主人拍板「图放大不要看到原来的框」】焦点卡图 cover 放大：
+    /// 按 FocusCard 矩形把图等比 cover 铺满，再乘放大系数让原图自带的金框整圈出界，
+    /// 超出的边由 FocusCard 上的 RectMask2D 裁掉（不拉伸变形、不显示边框）。
+    /// </summary>
+    const float NewStageFocusArtZoom = 1.3f;   // 【12-05 主人「不要露出原来那个金框」】1.12→1.3：原图自带金框整圈裁出，只露程序生成边框
+    static void ApplyNewStageFocusCover(RectTransform artRt, Sprite sp)
+    {
+        if (artRt == null || sp == null) return;
+        var parent = artRt.parent as RectTransform;
+        if (parent == null) return;
+        float pw = parent.rect.width, ph = parent.rect.height;
+        float sw = sp.rect.width, sh = sp.rect.height;
+        if (pw <= 1f || ph <= 1f || sw <= 1f || sh <= 1f) return;
+        float s = Mathf.Max(pw / sw, ph / sh) * NewStageFocusArtZoom;
+        artRt.anchorMin = artRt.anchorMax = new Vector2(0.5f, 0.5f);
+        artRt.pivot = new Vector2(0.5f, 0.5f);
+        artRt.sizeDelta = new Vector2(sw * s, sh * s);
+        artRt.anchoredPosition = Vector2.zero;
     }
 
     /// <summary>横向拉伸文字（左对齐信息条）。</summary>
@@ -261,25 +474,33 @@ public partial class AdventureUI
             var groups = new CanvasGroup[n];
             var imgs = new Image[n];
             var arts = new Image[n];
-            var borders = new RectTransform[n];
+            var veils = new Image[n];
+            _rowBaseHeights = new float[n];
+            _rowNames = new Text[n];
             for (int i = 0; i < n; i++)
             {
                 var img = _newStageRows[i];
                 if (img == null) continue;
-                rows[i] = (RectTransform)img.transform;
+                var rt = (RectTransform)img.transform;
+                rows[i] = rt;
                 imgs[i] = img;
+                _rowBaseHeights[i] = rt.rect.height > 1f ? rt.rect.height : 90f;
                 groups[i] = img.GetComponent<CanvasGroup>();
                 if (groups[i] == null) groups[i] = img.gameObject.AddComponent<CanvasGroup>();
                 // 【12-04 四轮】行 = 底图(行本体) + Art(章节图)：状态色（暖金/压暗/锁灰）画在 Art 上，
                 // 底图保持 prefab 深色不变；旧结构（无 Art）回落到行本体。
                 arts[i] = img.transform.Find("Art")?.GetComponent<Image>();
                 if (arts[i] == null) arts[i] = img;
-                // 【12-04 主人「没有你预览上的边框」】选中章的细金边框（旧 Outline 太淡弃用）。
-                borders[i] = BuildNewStageGoldBorder(rows[i], 2.5f);
-                borders[i].gameObject.SetActive(false);
+                // 【12-05 主人「已选中间那个字也看不清 能不能加个描边」】章名黑描边。
+                _rowNames[i] = img.transform.Find("RowName")?.GetComponent<Text>();
+                EnsureNewStageTextOutline(_rowNames[i]);
+                // 【12-05 主人「未解锁的不能变灰吗」】锁定灰罩（盖图不盖字）。
+                veils[i] = EnsureNewStageLockVeil(rt, arts[i]);
             }
             _newStageSnap = vp.gameObject.AddComponent<NewStageSnapAgent>();
-            _newStageSnap.Setup(this, _newStageScroll, rows, groups, imgs, arts, borders);
+            _newStageSnap.Setup(this, _newStageScroll, rows, groups, imgs, arts, veils);
+            // 【12-05】焦点卡高度按视口高算（沿用旧口径 26%，钳 90~150）：选中行长高成卡片就用它。
+            _newStageFocusCardH = Mathf.Clamp(vp.rect.height * 0.26f, 90f, 150f);
         }
 
         if (!_newStageCarouselWired)
@@ -294,10 +515,14 @@ public partial class AdventureUI
             // 【12-04 修复「没有变」】首刷时布局可能还没落定（Layout 组件本帧末才重排），
             // 立即 SnapNow 会拿垃圾几何把对中丢掉 → 列表停在顶部、看不到金色聚焦画面。
             // 改为延迟 3 帧再对中；延迟期内代理不做吸附/变色（避免拿无效几何乱摆）。
+            // 【12-05 主人「选中哪个哪个显示焦点图，在当前滑动列表的位置」】首刷滚到当前选中章：
+            // 选中行本身就是焦点卡，必须一进来就在视口里（第 1 章时由 Clamp 自然钳在列表顶部）。
             _newStageSnap.RequestDeferredSnap(_selectedChapter, 3);
             OnNewStageCenterChanged(_selectedChapter);   // 焦点卡首刷（不播声）
             Debug.Log("[AdventureUI] 聚焦轮播已接管 Newstage 章节列表（当前章 " + _selectedChapter + "）");
         }
+        // 【12-05】每次刷新都同步一次：其它入口改了 _selectedChapter 后，卡片跟着换行、行高跟着重排。
+        ApplyNewStageListFocus();
     }
 
     /// <summary>拖拽中标记（代理需要：拖动期间不吸附、不改焦点）。</summary>
@@ -372,43 +597,82 @@ public partial class AdventureUI
     internal void OnNewStageCenterChanged(int chapter)
     {
         if (chapter < 1 || chapter > 8) return;
+        _newStageFocusChapter = chapter;
         if (_newStageFocusArt != null && _newStageSprites != null)
         {
-            _newStageFocusArt.sprite = _newStageSprites[chapter - 1];
+            var sp = _newStageSprites[chapter - 1];
+            _newStageFocusArt.sprite = sp;
             _newStageFocusArt.color = Color.white;   // Art 子节点独立于底图，白色着色不被染暗
-            _newStageFocusArt.preserveAspect = true; // 图 387×97，卡矩形略高，保比例完整显示自带边框
+            _newStageFocusArt.preserveAspect = false; // 【12-04 主人拍板】改 cover 放大裁掉自带金框
+            ApplyNewStageFocusCover(_newStageFocusArt.rectTransform, sp);
         }
         string mapName = GameConfig.GetChapterMapName(chapter);
         if (_newStageFocusLabel != null) _newStageFocusLabel.text = "第 " + chapter + " 章 · " + mapName;
         bool unlocked = NewStageRowUnlocked(chapter - 1);
-        if (_newStageFocusState != null)
-            _newStageFocusState.text = unlocked ? "已解锁 · 进入" : "未开放";
+        // 【12-05 主人「右上角的已解锁还要」】StateText = 已解锁（不含「· 进入」）；未解锁留空。
+        if (_newStageFocusState != null) _newStageFocusState.text = unlocked ? "已解锁" : "";
+        // 【12-05 主人拍板】两个指标并存：章节进度 = 任务完成；探索度 = 格子地图走访率。
+        int questDone = 0, questTotal = 0;
+        MainQuestSystem.ChapterMainQuestProgress(chapter, out questDone, out questTotal);
+        int visited = 0, total = 0;
+        bool chestClaimed = false;
+        var data = SaveSystem.Instance?.Data;
+        if (data != null)
+        {
+            var entry = data.GetGridExploreEntry(chapter);
+            if (entry != null)
+            {
+                visited = entry.visitedCount;
+                total = entry.totalWalkable;
+                chestClaimed = entry.chestClaimed;
+            }
+        }
         if (_newStageFocusProgress != null)
         {
-            // 【2026-12-04 主人拍板】「通关进度 X/10」→「章节进度 X/Y」：
-            // 分母 = 该章主线任务条数（quest.csv，不写死）；分子 = 已完成条数，与任务面板「本章 X/Y」同源。
-            // 回访任务按 chapter 归属计数（去哪张地图做不影响），后期加任务只改表。
-            int done, total;
-            MainQuestSystem.ChapterMainQuestProgress(chapter, out done, out total);
-            _newStageFocusProgress.text = "章节进度 " + done + "/" + total;
+            _newStageFocusProgress.text = "章节进度 " + questDone + "/" + questTotal;
         }
         if (_newStageFocusGoHint != null)
-            _newStageFocusGoHint.text = unlocked ? "点击探索 ▸" : "先通关上一章";
+        {
+            int pct = total > 0 ? Mathf.RoundToInt(visited * 100f / total) : 0;
+            _newStageFocusGoHint.text = unlocked ? "探索度 " + pct + "%" : "先通关上一章";
+        }
+        // 【12-05 主人拍板】宝箱显隐：探索度 100% 且未领取 → 显示金箱可点；已领取 → 空箱。
+        UpdateNewStageChest(chapter, visited, total, chestClaimed);
         var stage = transform.Find("RightContent/" + NewStageNodeName);
         var title = stage != null ? stage.Find("TitleBar/ChapterTitle") : null;
         var titleText = title != null ? title.GetComponent<Text>() : null;
         if (titleText != null) titleText.text = mapName;
+        // 【12-05 主人「右侧整体是滑动列表」】选中章变了：列表行高重排 + 焦点卡挂到新选中行。
+        ApplyNewStageListFocus();
+    }
+
+    /// <summary>【12-05】焦点卡宝箱图标显隐 + 换图（100% 未领取=金箱可点，已领取=空箱，其余隐藏）。</summary>
+    void UpdateNewStageChest(int chapter, int visited, int total, bool claimed)
+    {
+        if (_newStageFocusChest == null) return;
+        bool full = total > 0 && visited >= total;
+        if (!full)
+        {
+            _newStageFocusChest.gameObject.SetActive(false);
+            return;
+        }
+        _newStageFocusChest.gameObject.SetActive(true);
+        var sp = Resources.Load<Sprite>(claimed
+            ? "UI/Art/Adventure/宝箱/金箱领取后"
+            : "UI/Art/Adventure/宝箱/金箱开启");
+        if (sp != null) _newStageFocusChest.sprite = sp;
+        // 未领取时可点领取，已领取后不可再点
+        if (_newStageFocusChestBtn != null)
+            _newStageFocusChestBtn.interactable = !claimed;
     }
 }
 
 /// <summary>
 /// 章节列表聚焦轮播代理：挂在 Newstage 滚动视口上（运行时组件，不写回 prefab）。
-/// <para>【12-04 主人口径改版】① 缩放以「选中章」为锚（NewStageSelectedIndex0）：选中行恒为最大，
-/// 按列表位置向上下每格缩 1/14（第一章选中 → 第二章才开始缩），切换时平滑过渡；</para>
-/// <para>② 透明度仍按「距视口中心」算（滚动时的远近层次），选中行保底 0.85 不被淡没；</para>
-/// <para>③ 三档色：选中 = 暖金；已解锁未选中 = 白 × 0.78；未解锁 = × 0.55 灰（预览口径，取代旧双重压暗）；
-/// 选中且已解锁的行开细金边框；</para>
-/// <para>④ 松手吸附 / 点击定位 / "哒哒" 不变。NewStageRowPop 弹跳期间让出 localScale。</para>
+/// <para>【12-05 主人口径】① 选中行恒 1.0、未选中 0.95（选中行就是焦点卡本体）；
+/// ② 透明度按「距视口中心」算，选中行保底 0.85 不被淡没；</para>
+/// <para>③ 三档色：选中 = 暖金；已解锁未选中 = 原色（12-05 主人去掉白×0.78 白罩）；未解锁 = 轻微压暗 0.85 + LockVeil 灰罩；</para>
+/// <para>④ 自由滚动（拖到哪停哪）+ 点击定位（"哒哒"音）。NewStageRowPop 弹跳期间让出 localScale。</para>
 /// </summary>
 public class NewStageSnapAgent : MonoBehaviour
 {
@@ -419,7 +683,7 @@ public class NewStageSnapAgent : MonoBehaviour
     CanvasGroup[] _groups;
     Image[] _imgs;      // 行本体（底图，prefab 深色，不再参与状态变色）
     Image[] _arts;      // 章节图（状态色画在这里：暖金 / 压暗 / 锁灰）
-    RectTransform[] _borders;
+    Image[] _veils;     // 【12-05】未解锁行的灰罩（盖图不盖字）
     NewStageRowPop[] _pops;
     AdventureUI _owner;
 
@@ -431,7 +695,7 @@ public class NewStageSnapAgent : MonoBehaviour
     int _pendingSnapFrames = -1;
 
     public void Setup(AdventureUI owner, ScrollRect scroll, RectTransform[] rows,
-        CanvasGroup[] groups, Image[] imgs, Image[] arts, RectTransform[] borders)
+        CanvasGroup[] groups, Image[] imgs, Image[] arts, Image[] veils)
     {
         _owner = owner;
         _scroll = scroll;
@@ -441,7 +705,7 @@ public class NewStageSnapAgent : MonoBehaviour
         _groups = groups;
         _imgs = imgs;
         _arts = arts;
-        _borders = borders;
+        _veils = veils;
         int n = rows.Length;
         _dy = new float[n];
         _sortBuf = new float[n];
@@ -511,12 +775,13 @@ public class NewStageSnapAgent : MonoBehaviour
         {
             var row = _rows[i];
             if (row == null) continue;
+            // 【12-05 主人「选中的是现在这么大，没选中的缩小5%」】选中行 1.0、未选中 0.95，
+            // 微弱缩放区分选中态；点击弹跳（popping）仍保留，不改它。
             bool popping = _pops[i] != null && _pops[i].IsAnimating;
             if (!popping)
             {
-                float units = Mathf.Abs(i - sel);
-                float target = Mathf.Clamp(1f - units / AdventureUI.NewStageZoomDenominator, AdventureUI.NewStageZoomMin, 1f);
-                float s = Mathf.Lerp(row.localScale.x, target, lerpT);
+                float targetScale = i == sel ? 1f : 0.95f;
+                float s = Mathf.Lerp(row.localScale.x, targetScale, lerpT);
                 row.localScale = new Vector3(s, s, 1f);
             }
             // 透明度仍按视口远近（滚动的层次感）；选中行保底 0.85，不让它在边缘被淡没。
@@ -527,17 +792,20 @@ public class NewStageSnapAgent : MonoBehaviour
             bool isSel = i == sel;
             if (isSel) alpha = Mathf.Max(alpha, 0.85f);
             if (_groups[i] != null) _groups[i].alpha = alpha;
-            Color col = isSel
-                ? AdventureUI.NewStageSelectedColor
-                : new Color(AdventureUI.NewStageDimNoSel, AdventureUI.NewStageDimNoSel, AdventureUI.NewStageDimNoSel, 1f);
+            // 【12-05 主人「去掉白色遮罩」】未选中行不再叠白×0.78：章节图保持原色，
+            // 选中/未选中只靠缩放 1.0/0.95 与透明度区分；未解锁仍走下方 ×0.85 轻微压暗 + LockVeil 灰罩。
+            Color col = isSel ? AdventureUI.NewStageSelectedColor : Color.white;
             if (!unlocked)
                 col = new Color(col.r * AdventureUI.NewStageLockBrightness, col.g * AdventureUI.NewStageLockBrightness,
                                 col.b * AdventureUI.NewStageLockBrightness, 1f);
             // 【12-04 四轮】状态色画在 Art（章节图）上，底图保持深色；旧结构 arts[i]=行本体回落。
             if (_arts[i] != null) _arts[i].color = col;
-            // 【12-04 主人「当前选中的有个边框 其他的可以没有」】边框只跟选中走，不看解锁态。
-            if (_borders[i] != null && _borders[i].gameObject.activeSelf != isSel)
-                _borders[i].gameObject.SetActive(isSel);
+            // 【12-05 主人「未解锁的不能变灰吗」】锁定灰罩：只盖未解锁的普通行（选中行本身显示焦点卡）。
+            if (_veils != null && _veils[i] != null)
+            {
+                bool wantVeil = !unlocked && !isSel;
+                if (_veils[i].gameObject.activeSelf != wantVeil) _veils[i].gameObject.SetActive(wantVeil);
+            }
         }
 
         // 【17:0x 主人口径「最上面那个显示当前选择的」】焦点卡只跟选中章（点击才变，默认=打到的章），
@@ -587,6 +855,8 @@ public class NewStageSnapAgent : MonoBehaviour
     }
 
     /// <summary>content 可移动范围（pivot/anchor 都是中心点锚：±(内容高-视口高)/2；装得下则恒居中）。</summary>
+    /// <summary>【12-05 主人「滑动列表应该显示第一章」】恢复标准 clamp [-over, over]：
+    /// 旧 bottomLimit=-(over-vpH/2) 钳到 [0, over] 导致内容只能往下移、第一章永远不可见。</summary>
     float ClampContentY(float y)
     {
         float over = (_content.rect.height - _vp.rect.height) * 0.5f;

@@ -8,12 +8,13 @@ using UnityEngine.UI;
 /// </summary>
 public class BattleWaveAnnounceUI : MonoBehaviour
 {
-    public enum Kind { NextWave, Boss }
+    public enum Kind { NextWave, Boss, Encounter }
 
     public static BattleWaveAnnounceUI Instance { get; private set; }
 
     const string PathNext = "UI/Battle/wave_next_incoming";
     const string PathBoss = "UI/Battle/wave_boss_incoming";
+    const string PathEncounter = "UI/Battle/encounter_incoming";
 
     public static float SlamDuration => UiBannerPopAnim.WaveSlamDuration;
     public static float HoldDuration => UiBannerPopAnim.WaveHoldDuration;
@@ -21,12 +22,14 @@ public class BattleWaveAnnounceUI : MonoBehaviour
 
     static Sprite _sprNext;
     static Sprite _sprBoss;
+    static Sprite _sprEncounter;
 
     /// <summary>换图后清缓存，避免运行中仍用旧 Sprite。</summary>
     public static void InvalidateSpriteCache()
     {
         _sprNext = null;
         _sprBoss = null;
+        _sprEncounter = null;
     }
 
     public static float GetPlayDuration(Kind kind) => UiBannerPopAnim.WaveIncomingTotalDuration;
@@ -197,8 +200,8 @@ public class BattleWaveAnnounceUI : MonoBehaviour
         // 【2026-11-11 主人「下一波和首领来袭图片小10%」】再整体 ×0.9：1.584×0.9×0.9=1.28304（720→923.8）。
         // 【2026-11-12 主人「下一波和首领来袭缩小20%」】再整体 ×0.8：1.584×0.9×0.9×0.8=1.026432（720→739.0）。
         float bannerTargetWidth = GameConfig.DESIGN_WIDTH * (1.584f * 0.9f * 0.9f * 0.8f);
-        // 只有「下一波」走横滑动效；「首领来袭」与关卡开场横幅仍走原来的砸入/停留/淡出。
-        if (kind == Kind.NextWave)
+        // 只有「下一波」与「遭遇战来袭」走横滑动效；「首领来袭」仍走原来的砸入/停留/淡出。
+        if (kind == Kind.NextWave || kind == Kind.Encounter)
             yield return UiBannerPopAnim.CoPlayNextWaveSlide(_image, _group, bannerTargetWidth);
         else
             yield return UiBannerPopAnim.CoPlayWaveIncoming(_image, _group, bannerTargetWidth);
@@ -210,17 +213,23 @@ public class BattleWaveAnnounceUI : MonoBehaviour
 
     static Sprite LoadSprite(Kind kind)
     {
-        string path = kind == Kind.Boss ? PathBoss : PathNext;
         if (kind == Kind.Boss)
         {
             if (_sprBoss != null) return _sprBoss;
-            _sprBoss = Resources.Load<Sprite>(path);
-            if (_sprBoss == null) _sprBoss = SpriteFromTexture(path);
+            _sprBoss = Resources.Load<Sprite>(PathBoss);
+            if (_sprBoss == null) _sprBoss = SpriteFromTexture(PathBoss);
             return _sprBoss;
         }
+        if (kind == Kind.Encounter)
+        {
+            if (_sprEncounter != null) return _sprEncounter;
+            _sprEncounter = Resources.Load<Sprite>(PathEncounter);
+            if (_sprEncounter == null) _sprEncounter = SpriteFromTexture(PathEncounter);
+            return _sprEncounter;
+        }
         if (_sprNext != null) return _sprNext;
-        _sprNext = Resources.Load<Sprite>(path);
-        if (_sprNext == null) _sprNext = SpriteFromTexture(path);
+        _sprNext = Resources.Load<Sprite>(PathNext);
+        if (_sprNext == null) _sprNext = SpriteFromTexture(PathNext);
         return _sprNext;
     }
 

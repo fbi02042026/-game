@@ -46,27 +46,37 @@ public partial class AdventureUI
     /// </summary>
     void EnsureNewStageBackdrop()
     {
-        var stage = transform.Find("RightContent/" + NewStageNodeName);
-        if (stage == null) return;
-
-        var root = stage.Find("BackdropRoot");
+        // 【12-04 主人拍板「铺满 / 图太小了」】背景改挂整页根：Newstage 自身只有 100×100，
+        // 原来挂在它下面无论怎么 cover 都只有巴掌大 → 看着「还是原来那个背景」。
+        // 现在 stretch 铺满整个冒险页，盖住原整页底图与白遮罩，仍垫在 Top / RightContent /
+        // LeftSidebar / DetailPanel 之下，不挡任何 UI。
+        var page = transform;
+        var root = page.Find("BackdropRoot");
         if (root == null)
         {
             var go = new GameObject("BackdropRoot", typeof(RectTransform), typeof(RectMask2D), typeof(NewStageBackdrop));
             var rt = (RectTransform)go.transform;
-            rt.SetParent(stage, false);
-            rt.SetAsFirstSibling();
-            // 【16:5x 修复「背景没显示」】SetAsFirstSibling 会排到 Newstage 自带底图 di (1) 的
-            // 前面（先画=垫底），整块被底图盖住 = 主人看到「跟没变一样」。垫底要垫在 di 之上：
-            // 把 di 找出来，排到它后面一格（di 不存在则维持第 0 位）。
-            var ownBg = stage.Find("di (1)") ?? stage.Find("di");
-            if (ownBg != null) rt.SetSiblingIndex(ownBg.GetSiblingIndex() + 1);
+            rt.SetParent(page, false);
+            // 插在全屏白遮罩「mask」之后、Top/RightContent 等内容之前：盖住原底图与白遮罩(a=0.78)，
+            // 不被冲淡；Top / RightContent / LeftSidebar / DetailPanel 仍在它之上，UI 一个不挡。
+            var top = page.Find("Top");
+            rt.SetSiblingIndex(top != null ? top.GetSiblingIndex() : 2);
             rt.anchorMin = Vector2.zero;
             rt.anchorMax = Vector2.one;
             rt.offsetMin = Vector2.zero;
             rt.offsetMax = Vector2.zero;
             root = rt;
         }
+
+        // 【12-05 主人「白色遮罩还在」】prefab 根下 mask 节点（全屏白图 alpha 0.78）一直 active，
+        // 背景层虽插在它之后但实际渲染被 Canvas 排序覆盖 → 直接隐藏 mask，不再依赖背景层盖住它。
+        var maskNode = page.Find("mask");
+        if (maskNode != null && maskNode.gameObject.activeSelf) maskNode.gameObject.SetActive(false);
+
+        // 只在主线模式显示：切到活动副本 / 无限裂隙时不能留下章节图底图
+        bool show = IsMainMode(_selectedMode);
+        if (root.gameObject.activeSelf != show) root.gameObject.SetActive(show);
+        if (!show) return;
 
         var bd = root.GetComponent<NewStageBackdrop>();
         if (bd == null)

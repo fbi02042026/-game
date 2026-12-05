@@ -23,12 +23,8 @@ public partial class GridMapUI
         if (cell.kind == GridCellKind.Spot) { GrantSpotReward(idx); return; }   // 【2026-12-03 探索层】采集点：踩上即得，不弹窗
         if (cell.kind == GridCellKind.Rest) { GrantRestReward(idx); return; }   // 【2026-12-03】歇脚地真回体力（一次性）
         if (cell.kind == GridCellKind.Chest) { GrantChestReward(idx); return; }
-        // 【2026-12-04 任务触发】Story 格 = 任务节点：弹当前主线任务卡（标题/描述/奖励）
-        if (cell.kind == GridCellKind.Story && _run != null)
-        {
-            ShowQuestNodeCard(idx);
-            return;
-        }
+        // 【2026-12-05 主人拍板】Story / SideQuest 格不再踩上自动触发：改为点击图标触发（见 OnTileClicked）。
+        // 玩家踩上去只走路不弹窗，点图标才弹任务卡——避免走路经过剧情/支线格被反复打断。
         // 剧情 / 事件的具体文案与图标走 grid_map_event.csv（按 contentId 取）；没绑内容回退类型默认图与文案
         Sprite icon = GetIconByName(GridMapEventNotice.IconNameOf(cell.contentId));
         if (icon == null) icon = GetIcon(cell.kind);
@@ -37,7 +33,7 @@ public partial class GridMapUI
 
     /// <summary>
     /// 【2026-12-04 任务触发】Story 格到达时弹当前主线任务卡：
-    /// 标题 = 当前第一条未完成任务的 title；正文 = AutoDesc + 奖励行；
+    /// 标题 = 当前第一条未完成任务的 title；正文 = AutoDesc（奖励行走 UI 侧渲染）；
     /// 全章任务完成 → 回退通用告知文案（「这一格和任务有关…」），不弹空卡。
     /// </summary>
     void ShowQuestNodeCard(int idx)
@@ -56,13 +52,23 @@ public partial class GridMapUI
             GridMapEventNotice.Show(GridCellKind.Story, GetIcon(GridCellKind.Story), 0);
             return;
         }
-        // 奖励行口径照 QuestPanelUI.RefreshMain
-        string reward = cur.Value.rewardStones > 0
-            ? "奖励：天赋石 ×" + cur.Value.rewardStones
-            : "奖励：随章节里程碑里程序释放";
-        if (cur.Value.rewardGold > 0)
-            reward += "　奖励：金币 ×" + cur.Value.rewardGold;
-        string body = MainQuestDefs.AutoDesc(cur.Value) + "　" + reward;
-        StaminaConfirmPopup.ShowNotice(cur.Value.title, body, "知道了", null, GetIcon(GridCellKind.Story));
+        // 【2026-12-05 主人拍板】任务卡换「任务卡」新皮（GridMapPopupUI.ShowQuest，prefab 版）；
+        // 正文只留 AutoDesc，奖励行由 UI 侧按 stones/gold 渲染（数值口径照 QuestPanelUI.RefreshMain）。
+        string body = MainQuestDefs.AutoDesc(cur.Value);
+        GridMapPopupUI.ShowQuest(cur.Value.title, body, cur.Value.rewardStones, cur.Value.rewardGold, null);
+    }
+
+    /// <summary>
+    /// 【2026-12-05 支线】SideQuest 格点击触发：弹支线任务卡（复用 GridMapEventNotice 文案+图标）。
+    /// </summary>
+    void ShowSideQuestCard(int idx)
+    {
+        var cell = _run.Data.cells[idx];
+        Sprite icon = GetIconByName(GridMapEventNotice.IconNameOf(cell.contentId));
+        if (icon == null) icon = GetIcon(GridCellKind.SideQuest);
+        GridMapEventNotice.Show(GridCellKind.SideQuest, icon, cell.contentId);
+        // 标记已查看（consumed = true，回头路不重复弹）
+        cell.consumed = true;
+        _run.Data.cells[idx] = cell;
     }
 }

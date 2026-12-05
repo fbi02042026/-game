@@ -38,6 +38,18 @@ public class GridMapRegionLock
         return r >= 0 && r < _unlocked.Length && _unlocked[r];
     }
 
+    /// <summary>
+    /// 【2026-12-05 钥匙制】钥匙解锁某区：单调只增，不重复触发 OnRegionUnlocked。
+    /// 由 GridMapKeyWallet.TryUnlock 调用，不与 ApplyQuestProgress 混用。
+    /// </summary>
+    public void UnlockRegion(int r)
+    {
+        if (r < 0 || r >= _unlocked.Length || _unlocked[r]) return;
+        _unlocked[r] = true;
+        var h = OnRegionUnlocked;
+        if (h != null) h(r);
+    }
+
     /// <summary>某格所在区是否已解锁。索引越界回 0 区（营地）。</summary>
     public bool IsCellUnlocked(int cellIndex)
     {

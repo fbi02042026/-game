@@ -68,6 +68,9 @@ public class GridMapLegendBtn : MonoBehaviour
         pImg.raycastTarget = true;
 
         BuildPanelContent();
+        // 【2026-12-04 主人拍板「左下角那个标识不要默认打开」】
+        // 面板默认收起，只有点问号才展开（Hide 里也走同一出口）。
+        _panel.SetActive(false);
     }
 
     void BuildPanelContent()

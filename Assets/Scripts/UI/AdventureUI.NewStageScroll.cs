@@ -21,8 +21,6 @@ public partial class AdventureUI
 {
     /// <summary>运行时补的视口节点名（只在内存里，不写回 prefab）。</summary>
     const string NewStageScrollViewportName = "ScrollViewport";
-    /// <summary>视口上沿与标题栏下沿的留白（像素）。</summary>
-    const float NewStageScrollTitleGap = 4f;
     /// <summary>视口下沿在框底内侧的留白，避开边框美术（像素）。</summary>
     const float NewStageScrollBottomPad = 6f;
     /// <summary>【2026-12-03 框高自适应】视口下沿收到 DetailPanel 上沿之上时留的缝（像素）：
@@ -81,32 +79,12 @@ public partial class AdventureUI
             return;
         }
 
-        // ---- 视口矩形：与 kuang 同宽同位，上沿让开标题、下沿内缩 ----
+        // ---- 视口矩形：与 kuang 同宽同位，上沿贴框顶（整块右侧都是列表）、下沿内缩 ----
         float kuangTop = kuang.anchoredPosition.y + kuang.sizeDelta.y * (1f - kuang.pivot.y);
         float kuangBottom = kuang.anchoredPosition.y - kuang.sizeDelta.y * kuang.pivot.y;
+        // 【12-05 主人「右侧整体是滑动列表」】视口顶直接贴框顶：不再给焦点卡 /「选择章节」提示 /
+        // 隐藏的 TitleBar 留位 —— 选中章的焦点内容已改为挂在列表选中行里（见 NewStageCarousel）。
         float top = kuangTop;
-        var title = stage.Find("TitleBar") as RectTransform;
-        if (title != null)
-        {
-            float titleBottom = title.anchoredPosition.y - title.sizeDelta.y * title.pivot.y;
-            top = Mathf.Min(top, titleBottom - NewStageScrollTitleGap);
-        }
-        // 【2026-12-04 聚焦轮播】标题下方是运行时焦点卡（AdventureUI.NewStageCarousel.cs），
-        // 视口上沿再让开焦点卡；焦点卡没建出来（字体缺失报错场景）则维持原行为。
-        var focus = stage.Find(NewStageFocusNodeName) as RectTransform;
-        if (focus != null)
-        {
-            float focusBottom = focus.anchoredPosition.y - focus.sizeDelta.y * focus.pivot.y;
-            top = Mathf.Min(top, focusBottom - NewStageFocusGap);
-        }
-        // 【2026-12-04】「选择章节」提示（prefab 节点，LayoutNewStageFocusCard 已定位）也在焦点卡下沿，
-        // 视口上沿再让它一档；提示没建出来（报错场景）则维持原行为。
-        var selectHint = stage.Find(NewStageSelectHintNodeName) as RectTransform;
-        if (selectHint != null)
-        {
-            float hintBottom = selectHint.anchoredPosition.y - selectHint.sizeDelta.y * selectHint.pivot.y;
-            top = Mathf.Min(top, hintBottom - NewStageScrollTitleGap);
-        }
         float bottom = kuangBottom + NewStageScrollBottomPad;
         // 【2026-12-03 框高自适应】视口下沿顶到 DetailPanel 上沿：框体照常沉到面板后面当装饰，
         // 行只出现在面板上沿以上，往下滑再从面板后面钻出来。
@@ -143,19 +121,12 @@ public partial class AdventureUI
 
         // ---- 内容包围盒（相对视口中心）：先算再建父节点，搬完不用再挪 ----
         float minX = float.MaxValue, maxX = float.MinValue, minY = float.MaxValue, maxY = float.MinValue;
-        // 【17:0x 修单位 bug】单行在「视口局部」的高。血教训：旧写法 r.height * rt.lossyScale.y
-        // 是世界单位（lossyScale 含整块 localScale 放大），而 minY/maxY 是 vp.InverseTransformPoint
-        // 的视口局部单位——整块被 FitNewStageToContainer 放大 ~1.6 倍后 pad 被放大倍数污染，
-        // 首行/尾行永远到不了视口中心 → 开局 SnapNow 被钳住停在默认中位（正好第 4/5 章之间），
-        // 主人看到的就是「一上来第四章、第一章看不到」。必须用同一套局部单位算。
-        float rowHVp = 0f;
         for (int i = 0; i < _newStageRows.Length; i++)
         {
             var img = _newStageRows[i];
             if (img == null) continue;
             var rt = (RectTransform)img.transform;
             var r = rt.rect;
-            float rowMinY = float.MaxValue, rowMaxY = float.MinValue;
             for (int c = 0; c < 4; c++)
             {
                 float cx = (c == 0 || c == 2) ? r.xMin : r.xMax;
@@ -163,19 +134,12 @@ public partial class AdventureUI
                 Vector2 p = vp.InverseTransformPoint(rt.TransformPoint(new Vector3(cx, cy, 0f)));
                 minX = Mathf.Min(minX, p.x); maxX = Mathf.Max(maxX, p.x);
                 minY = Mathf.Min(minY, p.y); maxY = Mathf.Max(maxY, p.y);
-                rowMinY = Mathf.Min(rowMinY, p.y); rowMaxY = Mathf.Max(rowMaxY, p.y);
             }
-            rowHVp = Mathf.Max(rowHVp, rowMaxY - rowMinY);
         }
 
-        // 【2026-12-04 修复「滑不到第一章」】上下各加半屏余量：首行/尾行也能吸附到视口正中。
-        // 否则 ClampContentY 只允许 ±(内容高-视口高)/2，第 1 章永远到不了中心、贴在视口顶看不全。
-        // （17:0x 修正：vpH 直接取视口局部 rect.height，与 minY/maxY/rowHVp 同单位。）
-        float vpH = vp.rect.height;
-        float pad = Mathf.Max(0f, (vpH - rowHVp) * 0.5f);
-        minY -= pad;
-        maxY += pad;
-
+        // 【12-05 主人「滑动列表一上来就第四章 / 应该显示第一章」】去掉上下半屏余量：
+        // 旧 pad 让首章能吸附到视口正中，代价是列表顶部留半屏空白、初始位置停在中间（看着像第四章开头）。
+        // 去掉后 ClampContentY 标准 [-over, over]：初始 content 顶对齐视口顶 → 第一章就在最上面。
         var contentGo = new GameObject("Content", typeof(RectTransform));
         var content = (RectTransform)contentGo.transform;
         content.SetParent(vp, false);
@@ -205,8 +169,8 @@ public partial class AdventureUI
         scroll.movementType = ScrollRect.MovementType.Elastic;
         scroll.elasticity = 0.1f;
         scroll.inertia = true;
-        scroll.decelerationRate = 0.135f;
-        scroll.scrollSensitivity = 20f;
+        scroll.decelerationRate = 0.06f;   // 【12-05 主人「不太好滑动」】0.135→0.06：松手后滑得更远更顺
+        scroll.scrollSensitivity = 30f;
 
         _newStageDrag = vpGo.AddComponent<NewStageScrollDragState>();
         _newStageScroll = scroll;
@@ -259,8 +223,9 @@ public partial class AdventureUI
     /// 【2026-12-03 主人拍板「保持条大小，自动铺满框内」】主人只改 prefab 里 kuang 的高度（700→900）时，
     /// TitleBar 与 8 条章节行是静态坐标不会自己跟上 → 这里在包滑动视口【之前】做一次运行时适配：
     /// ① TitleBar 顶到框顶（pivot (0.5,1)，y=框顶；x 留 prefab 值 —— prefab 里单独挪标题 y 不再生效，要挪就挪框顶）；
-    /// ② 8 条在「标题底-4 → 框底+6」的框内区间居中铺满，间距 = (区间高-条高)/(n-1)，
-    ///    钳到 ≥ prefab 间距（框变矮时只压到 prefab 节奏为止，装不下的部分靠视口滚动看）。
+    /// ② 8 条先在「框顶 → 框底+6」区间按 prefab 行高铺一遍当初始值；
+    ///    【12-05】真正的行高（选中行 = 焦点卡高）由 NewStageCarousel.ApplyNewStageListFocus
+    ///    包完视口后在 Content 坐标系里重排，这里只保证包裹前 bbox 合理。
     /// 只在首次包视口前生效（包完行已搬进 Content，坐标系不同不能再按 icon 局部摆）；
     /// prefab 一个字节不改，主人以后只拖框高，标题与列表自动铺满。
     /// </summary>
@@ -284,7 +249,6 @@ public partial class AdventureUI
         float kuangTop = kuang.anchoredPosition.y + kuang.sizeDelta.y * (1f - kuang.pivot.y);
         float kuangBottom = kuang.anchoredPosition.y - kuang.sizeDelta.y * kuang.pivot.y;
         title.anchoredPosition = new Vector2(title.anchoredPosition.x, kuangTop);
-        float titleBottom = title.anchoredPosition.y - title.sizeDelta.y * title.pivot.y;
 
         // 行父节点（icon）必须是点锚，局部换算才成立；prefab 结构变了就报出来，不静默
         var rowParent = rows[0].transform.parent as RectTransform;
@@ -295,35 +259,23 @@ public partial class AdventureUI
         }
         float parentY = rowParent.anchoredPosition.y;
 
-        float prefabPitch = Mathf.Abs(rows[1].anchoredPosition.y - rows[0].anchoredPosition.y);
         float rowH = rows[0].rect.height;
-        // 【2026-12-04 聚焦轮播】标题下方先给运行时焦点卡占位（LayoutNewStageFocusCard 定尺寸），
-        // 行的铺满区间从焦点卡下沿开始；节奏额外钳「每屏约 5.2 条」——内容必然超出视口，
-        // 才有滚动余量与聚焦缩放（预览同比例）。焦点卡没建出来（报错场景）时 interiorTop 仍贴标题。
-        var focus = stage.Find(NewStageFocusNodeName) as RectTransform;
-        float interiorTop = titleBottom - NewStageScrollTitleGap;
-        if (focus != null)
-        {
-            LayoutNewStageFocusCard(titleBottom, kuangBottom + NewStageScrollBottomPad);
-            float focusBottom = focus.anchoredPosition.y - focus.sizeDelta.y * focus.pivot.y;
-            interiorTop = focusBottom - NewStageFocusGap;
-            // 【2026-12-04】「选择章节」提示占焦点卡下沿一档，行铺满区间从提示底下开始。
-            var hintRt = stage.Find(NewStageSelectHintNodeName) as RectTransform;
-            if (hintRt != null)
-            {
-                float hintBottom = hintRt.anchoredPosition.y - hintRt.sizeDelta.y * hintRt.pivot.y;
-                interiorTop = Mathf.Min(interiorTop, hintBottom - NewStageScrollTitleGap);
-            }
-        }
+        // 【12-05 主人「右侧整体是滑动列表」】不再给焦点卡 /「选择章节」提示留位：
+        // 行从框顶铺起；选中行的焦点卡高度由 NewStageCarousel 包完视口后按行重排决定。
+        float interiorTop = kuangTop;
         float interiorBottom = kuangBottom + NewStageScrollBottomPad;
         float span = interiorTop - interiorBottom;
         float fillPitch = (span - rowH) / (rows.Count - 1);
-        float screenPitch = span / NewStageRowsPerScreen;
-        float pitch = Mathf.Max(prefabPitch, Mathf.Max(fillPitch, screenPitch));
-        float centerY = (interiorTop + interiorBottom) * 0.5f;
+        // 行距 = 框内铺满间距（下限钳一行高防重叠）；首行顶对齐见下方 rowTop。
+        float pitch = Mathf.Max(fillPitch, rowH + 2f);
+        // 【12-04 主人「列表最上面第一章被裁一半」】旧口径 centerY + (i-3.5)*pitch 是「居中铺满」：
+        // pitch 被下限 rowH+2 撑大后，8 行总高超框，首行顶被顶到视口上沿之上 → 第一章裁一半。
+        // 改为「顶对齐」：第一行（rows 已按 y 升序=底→顶，最后一项是第 1 章）顶边贴 interiorTop，
+        // 其余依次向下排；超出的底部行靠滚动看，不再把首行挤出视口。
+        float rowTop = interiorTop;
         for (int i = 0; i < rows.Count; i++)
         {
-            float y = centerY + (i - (rows.Count - 1) * 0.5f) * pitch;   // i=0 最底
+            float y = rowTop - (rows.Count - 1 - i) * pitch - rowH * 0.5f;
             var p = rows[i].anchoredPosition;
             rows[i].anchoredPosition = new Vector2(p.x, y - parentY);
         }

@@ -660,6 +660,10 @@ public class SaveData
     /// 任何解锁 / 进度判定禁止再读本字段（误标来源已彻底删除）。</summary>
     public List<ChapterClearCountEntry> chapterClearCounts = new List<ChapterClearCountEntry>();
 
+    /// <summary>【12-05 主人拍板】格子地图探索度：每章已走访可走格数 / 总可走格数 + 宝箱领取标记。
+    /// 探索度 = visitedCount / totalWalkable；100% 时焦点卡显示宝箱，领取后 chestClaimed=true。</summary>
+    public List<ChapterGridExploreEntry> chapterGridExplore = new List<ChapterGridExploreEntry>();
+
     // ============================================================
     // 【2026-11-05 主人拍板「两套集合彻底拆分」】章节进度双集合
     //   ① 已解锁章节（unlocked）：准入 / 展示唯一判据；一旦写入**永久保留、绝不回退**。
@@ -2192,6 +2196,12 @@ public class SaveData
         return ChapterSubsAllCleared(chapter);
     }
 
+    /// <summary>【12-05 主人拍板】取某章格子地图探索度条目（无记录返回 null）。</summary>
+    public ChapterGridExploreEntry GetGridExploreEntry(int chapter)
+    {
+        return chapterGridExplore != null ? chapterGridExplore.Find(e => e.chapter == chapter) : null;
+    }
+
     /// <summary>已真通关的篇数（进度推进 / 统计用）。</summary>
     public int TrulyClearedChapterCount()
     {
@@ -3006,6 +3016,15 @@ public class ChapterClearCountEntry
 {
     public int chapter;
     public int clearCount;
+}
+
+[Serializable]
+public class ChapterGridExploreEntry
+{
+    public int chapter;
+    public int visitedCount;
+    public int totalWalkable;
+    public bool chestClaimed;
 }
 
 [Serializable]

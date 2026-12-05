@@ -66,6 +66,9 @@ public partial class GridMapRun
     /// <summary>每走 N 步扩散一格。</summary>
     public int CorruptEveryNSteps = DefaultCorruptEveryNSteps;
 
+    /// <summary>【2026-12-05 遭遇战概率道具】遇敌概率乘数（1.0=正常，0.5=罗盘减半，2.0=诱饵翻倍）。</summary>
+    public float EncounterChanceMultiplier = 1.0f;
+
     /// <summary>
     /// 「已探索」查询钩子，由 GridMapUI 注入 GridMapFog.IsExplored（传送点只跳已探索格）。
     /// 🔴 仅用于 Portal 传送；不进 CanEnter，也不影响走格。
@@ -155,8 +158,9 @@ public partial class GridMapRun
         DispatchCell(idx, cell);
         TickWander(idx);   // 【2026-12-03 探索层】游荡怪：靠近就跑 / 步数到了自走换位
 
-        // 🔴 只有 Walkable 掷普通遇敌；掷点结果绝不写回 CanEnter（游荡怪那格不掷：弹窗别被战斗顶掉）
-        if (cell.kind == GridCellKind.Walkable && idx != _wanderCellIndex) RollEncounter(idx, cell);
+        // 【2026-12-05 主人拍板】去掉随机遭遇战：不再走 Walkable 掷点。
+        // 怪物已经以可见地块形式存在（BattleRequired/BattleOptional/Elite/Boss），
+        // 玩家点格走过去打，不需要随机冒出来挡路。
 
         AdvancePhaseIfNeeded();
         SpreadCorruptionIfNeeded();
@@ -223,7 +227,7 @@ public partial class GridMapRun
 
     void RollEncounter(int idx, GridCell cell)
     {
-        float chance = GridMapDefs.EncounterChance(_chapterId, (int)_phase);
+        float chance = GridMapDefs.EncounterChance(_chapterId, (int)_phase) * EncounterChanceMultiplier;
         if (chance <= 0f) return;
         if (_rollRnd.NextDouble() < chance)
             FireBattle(MakeAsk(idx, cell, true, false, false));

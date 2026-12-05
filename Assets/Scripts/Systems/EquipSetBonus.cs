@@ -149,6 +149,45 @@ public static class EquipSetBonus
         return 0;
     }
 
+    /// <summary>【城镇角色页装备详情用】局外随身仓库里某套装已集齐的件数（按 templateId 去重，同部位多件只算一件）。
+    /// <para>判据与 <see cref="CountPieces"/> 同源：套装名「·」前缀 + 成员 templateId 白名单，双条件。
+    /// 城镇页局内 BattleBagSystem 背包为空（肉鸽局内资产出局清零），必须从 legacyEquipPool 数，不能读 bag。</para></summary>
+    public static int OwnedPieces(string setName)
+    {
+        if (string.IsNullOrEmpty(setName)) return 0;
+        var sets = ActiveSets();
+        for (int i = 0; i < sets.Count; i++)
+        {
+            var s = sets[i];
+            if (s.name != setName) continue;
+            var pool = SaveSystem.Instance?.Data?.legacyEquipPool;
+            if (pool == null) return 0;
+            var seen = new HashSet<string>();
+            int count = 0;
+            for (int j = 0; j < pool.Count; j++)
+            {
+                var d = pool[j];
+                if (d == null || string.IsNullOrEmpty(d.equipName)) continue;
+                if (!d.equipName.StartsWith(s.name + "·", System.StringComparison.Ordinal)) continue;
+                if (!seen.Add(d.equipId)) continue;
+                foreach (var tid in s.members)
+                    if (d.equipId == tid) { count++; break; }
+            }
+            return count;
+        }
+        return 0;
+    }
+
+    /// <summary>某套装集齐所需件数（供 UI 显示「已拥有/需求」分母）；无此套装返回 0。</summary>
+    public static int RequiredPieces(string setName)
+    {
+        if (string.IsNullOrEmpty(setName)) return 0;
+        var sets = ActiveSets();
+        for (int i = 0; i < sets.Count; i++)
+            if (sets[i].name == setName) return sets[i].requiredPieces;
+        return 0;
+    }
+
     /// <summary>集齐是否达标（供 UI 点亮套装标识；默认查「远征」，传 setName 查指定套装）。</summary>
     public static bool IsComplete(BattleBagSystem bag, string setName = null)
     {

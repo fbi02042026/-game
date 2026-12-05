@@ -32,6 +32,19 @@ public partial class DailyLoginUI
                 ? DailyLoginSystem.LastStarterBaseReward
                 : DailyLoginSystem.EffectiveStarterReward(day);
             bool dbl = DailyLoginDefs.IsStarterDouble(day);
+            // 【2026-12-05 修·玩家报「登录领取的装备直接替换到已有部位上，没有提示替换」】
+            // 装备格同部位已有装备：领取已受理（格子标记已领），等替换确认弹窗结束后
+            // 再弹「获得奖励」窗——否则会出现「替换弹窗还没确认，恭喜获得先弹了」。
+            if (DailyLoginSystem.StarterEquipReplacePending)
+            {
+                Refresh();
+                StartCoroutine(DailyLoginSystem.CoResolveStarterEquipReplace(m =>
+                {
+                    GlobalToastUI.Show(m);
+                    ShowRewardPopup(r, dbl ? 2 : 1);
+                }));
+                return;
+            }
             // 【2026-10-20 主人拍板】实发佣兵本体 → 先播「获得佣兵」全屏演出，关闭后再弹奖励弹窗
             if (DailyLoginSystem.LastGrantedMercHireId != null)
                 MercGainCinematicUI.Show(DailyLoginSystem.LastGrantedMercHireId, () => ShowRewardPopup(r, dbl ? 2 : 1));

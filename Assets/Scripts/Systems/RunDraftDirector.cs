@@ -155,8 +155,8 @@ public class RunDraftDirector : MonoBehaviour
 
         RunSkillBarUI.Ensure();
         RunSkillBarUI.Refresh();
-        // 【2026-12-02 · B2c】羁绊技两个槽：挂在玩家技能槽右边（野队自动隐藏）
-        BondSkillBarUI.Ensure();
+        // 【2026-12-05 主人拍板】羁绊技两个槽已在预制体里摆好位置（icon底2/icon底3 的 jiban 子节点），
+        // 不再运行时生成 —— BondSkillBarUI.Ensure() 停用，避免多出程序生成的框。
 
         if (tutorial) return;
 

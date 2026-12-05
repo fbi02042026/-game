@@ -236,6 +236,41 @@ public static class DailyLoginSystem
         // 2026-09-22：X2 双倍日——角标之外**实发也翻倍**（佣兵类不翻，见 Doubled）
         bool dbl = DailyLoginDefs.IsStarterDouble(day);
         if (dbl) r = DailyLoginDefs.Doubled(r);
+
+        // 【2026-12-05 修·玩家报「登录领取的装备直接替换到已有部位上，没有提示替换」】
+        // 装备类奖励：同部位已有装备时先弹替换确认（主人 2026-11-12 拍板口径），
+        // 玩家确认后再发放/折金并记账；受理即记账（格子标记已领，防重复点），
+        // 结果由 UI 协程 CoResolveStarterEquipReplace 等弹窗结束后回调。
+        if (r.grant == DailyLoginDefs.Grant.Equip)
+        {
+            int lv = Hero.Instance != null ? Hero.Instance.level : 1;
+            var inst = BuildStarterEquip(r.hireId, lv);
+            if (inst == null) { msg = "装备发放失败（配置缺失）"; return false; }
+            var old = FindPoolEquipInSameSlot(inst);
+            if (old == null)
+            {
+                if (!ItemGrantSystem.GrantEquipInstance(inst))
+                {
+                    Debug.LogError("[DailyLogin] 装备入池失败（login_equip id=" + r.hireId + "）");
+                    msg = "装备入池失败";
+                    return false;
+                }
+                SetFlag(StarterKeyPrefix + day, 1);
+                MarkClaimedToday();
+                SaveSystem.Instance.Save();
+                msg = "已领取：" + inst.equipName;
+                return true;
+            }
+            PendingStarterEquipNew = inst;
+            PendingStarterEquipOld = old;
+            StarterEquipReplacePending = true;
+            SetFlag(StarterKeyPrefix + day, 1);
+            MarkClaimedToday();
+            SaveSystem.Instance.Save();
+            msg = "该部位已有装备，请确认是否换上";
+            return true;
+        }
+
         Grant(r);
         SetFlag(StarterKeyPrefix + day, 1);
         MarkClaimedToday();
@@ -245,6 +280,104 @@ public static class DailyLoginSystem
             ? CongratsMsg(GrantedMercHireId)
             : "已领取：" + r.DisplayName.Replace("\n", "、") + (dbl ? "（X2 双倍日，数量已翻倍）" : "");
         return true;
+    }
+
+    /// <summary>【2026-12-05】登录装备格：同部位已有装备 → 等玩家确认替换后再发放。受理后由 UI 协程驱动本方法。</summary>
+    public static bool StarterEquipReplacePending;
+
+    /// <summary>【2026-12-05】待确认的登录装备（新件 / 被顶旧件；弹窗确认回调里用）。</summary>
+    static EquipInstance PendingStarterEquipNew;
+    static EquipInstance PendingStarterEquipOld;
+
+    /// <summary>
+    /// 【2026-12-05】替换确认弹窗结束后结算：换上新的 → 新件入池 + 池里移除旧件；
+    /// 留着旧的 → 新件按唯一口径折金币（GameConfig.EquipScrapGold），绝不入池。
+    /// 城镇场景不会出现 Outcome.Discarded（无局收尾），兜底按「留着旧的」结算。
+    /// </summary>
+    public static System.Collections.IEnumerator CoResolveStarterEquipReplace(System.Action<string> onDone)
+    {
+        var inst = PendingStarterEquipNew;
+        var old = PendingStarterEquipOld;
+        if (inst == null || old == null)
+        {
+            Debug.LogError("[DailyLogin] 替换确认回调缺待结算装备（流程异常），本次不发放");
+            onDone?.Invoke("");
+            yield break;
+        }
+        EquipReplaceConfirmUI.Outcome outcome = EquipReplaceConfirmUI.Outcome.KeepOld;
+        var co = EquipReplaceConfirmUI.CoShow(inst, old, o => outcome = o);
+        while (co.MoveNext()) yield return co.Current;   // 手动驱动嵌套协程（不依赖 MonoBehaviour 宿主）
+        bool replace = outcome == EquipReplaceConfirmUI.Outcome.Replace;
+
+        string msg;
+        if (replace)
+        {
+            if (!ItemGrantSystem.GrantEquipInstance(inst))
+                Debug.LogError("[DailyLogin] 替换确认后新装备入池失败（login_equip id=" + inst.templateId + "）");
+            RemovePoolEquip(old);
+            msg = "已换上：" + inst.equipName;
+        }
+        else
+        {
+            int gold = GameConfig.EquipScrapGold(inst.rarity, inst.star);
+            ResourceWallet.Add(ResourceWallet.ResourceType.Gold, gold, save: true, notify: true);
+            msg = "留着旧的：" + old.equipName + "，新装备折金币 +" + gold;
+        }
+        StarterEquipReplacePending = false;
+        PendingStarterEquipNew = null;
+        PendingStarterEquipOld = null;
+        Debug.Log("[DailyLogin] 替换确认结算：" + msg);
+        onDone?.Invoke(msg);
+    }
+
+    /// <summary>【2026-12-05】按 login_equip 配置造实例（缺配置 fail closed 报出来，不发放）。</summary>
+    static EquipInstance BuildStarterEquip(string hireId, int lv)
+    {
+        if (string.IsNullOrEmpty(hireId) || !LoginEquipTable.TryGetById(hireId, out var row))
+        {
+            Debug.LogError("[DailyLogin] 装备类奖励缺配置或配置不存在（login_equip id=" + hireId + "），本格未发放");
+            return null;
+        }
+        return LoginEquipTable.BuildInstance(row, lv);
+    }
+
+    /// <summary>
+    /// 【2026-12-05】城镇同部位旧件查询（唯一判层见 BattleBagSystem.FindSameSlotEquip：
+    /// 武器走逻辑槽、防具按自身 slotType）。池里没有穿戴态，按 legacyEquipPool 凭证比对。
+    /// 返回 null = 该部位空着（直接发放，不弹窗）。
+    /// </summary>
+    static EquipInstance FindPoolEquipInSameSlot(EquipInstance inst)
+    {
+        var d = Data;
+        if (d == null || d.legacyEquipPool == null || inst == null) return null;
+        int job = (int)PlayerJobDefs.GetSelected();
+        for (int i = 0; i < d.legacyEquipPool.Count; i++)
+        {
+            var rec = d.legacyEquipPool[i];
+            if (rec == null || rec.job != job || rec.job < 0) continue;
+            var old = PersistentEquipConverter.FromPersistent(rec);
+            if (old == null) continue;
+            bool sameSlot = WeaponLoadoutRules.IsLoadoutItem(inst)
+                ? WeaponLoadoutRules.ResolveLogicalSlot(old) == WeaponLoadoutRules.ResolveLogicalSlot(inst)
+                : old.slotType == inst.slotType;
+            if (sameSlot) return old;
+        }
+        return null;
+    }
+
+    /// <summary>【2026-12-05】换上新的后从池里移除被顶旧件的凭证记录（按 templateId + 职业，取第一件）。</summary>
+    static void RemovePoolEquip(EquipInstance old)
+    {
+        var d = Data;
+        if (d == null || d.legacyEquipPool == null || old == null) return;
+        int job = (int)PlayerJobDefs.GetSelected();
+        for (int i = 0; i < d.legacyEquipPool.Count; i++)
+        {
+            var rec = d.legacyEquipPool[i];
+            if (rec == null || rec.job != job || rec.equipId != old.templateId) continue;
+            d.legacyEquipPool.RemoveAt(i);
+            return;
+        }
     }
 
     public static bool TryClaimCycle(out string msg)

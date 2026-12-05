@@ -90,12 +90,15 @@ public static class GridMapBattleSession
         // 新开一章：背包里有装备就用背包（例如刚打完仗直接进下一章），
         // 否则按当前职业生成开局展示快照（初始装备/已带出的持久装备），不再裸 SPUM。
         _costumeSnapshot = BuildInitialCostumeSnapshot();
-        RefreshHook();
+        // 【2026-12-04 修「遭遇战没进战斗」】RefreshHook 必须在 GridMapUI.Show() 之后：
+        // Show 里 Ensure() 才创建 GridMapUI.Instance；原来在此处（Show 之前）调用时
+        // Instance 恒为 null → BattleBridge 没订阅 → 点战斗格只走「桥接未接入」警告，不进战斗。
         // 【2026-12-03】只有首次进图播入场过场；战斗返回 / 体力不足恢复走 Show 默认 false。
         // 【2026-12-04 修复空手】🔴 必须把开局穿戴快照传进去：Show→ResetWalkActors→SetCostumeOverride
         // 靠它给离屏棋子的 HeroCostumeManager 当显示源；不传则 override=null，去读 BattleBagSystem
         // （城镇场景无战斗背包）→ 攻击件查不到 → 棋子空手。战斗返回/体力不足分支本来就传了。
         GridMapUI.Show(_run, _fog, playIntro: true, costume: _costumeSnapshot);
+        RefreshHook();   // Show 之后才有 Instance，桥接在此订阅（幂等，重进不重复）
         Debug.Log($"[GridMapSession] 进入第 {chapterId} 章格子地图");
     }
 
@@ -144,6 +147,10 @@ public static class GridMapBattleSession
         AdventureUI.PendingBattleChapter = _chapterId;
         AdventureUI.PendingBattleDifficulty = 0;
         AdventureUI.PendingGridEliteArena = ask.elite || ask.boss;
+        AdventureUI.PendingGridMapBattle = true;   // 【2026-12-05】所有格子地图遭遇战都算非主线，不演章节卡
+        // 【2026-12-05 主人拍板「回到冒险界面后当前章节的焦点并进格子地图前不一致」】
+        // 战前选中的章存下来，回城后 AdventureUI 新建实例自动落位时恢复，不跳到别的章。
+        AdventureUI.PendingReturnChapter = _chapterId;
         // 【2026-12-04】挑战格各自的怪 id 透传（空 = 本章表默认）；波表读后即清
         AdventureUI.PendingGridEliteArenaMonsterId = ask.eliteMonsterId;
         AdventureUI.PendingGridWeather = MapWeather(ask.weather);   // 【2026-12-03】格子天气带进战斗（雨/雪 debuff 由 WeatherBuff 自动挂）
@@ -192,6 +199,9 @@ public static class GridMapBattleSession
         _pendingCellIndex = -1;
         if (_run != null) _run.ReportBattleResult(cell, won);
 
+        // 【2026-12-05 钥匙制】遭遇战胜 → 发钥匙（15% 掉 1），刷新 HUD 钥匙计数
+        if (won) GridMapUI.Instance?.NotifyGridBattleWon();
+
         // 【2026-12-04 主人拍板】精英 / BOSS 竞技场胜负收尾：
         // 胜 = 立刻清重试窗口 + 备好一件装备（回城后弹，见 RestoreOnTown）；
         // 败 = 开/续 10 分钟重试窗口（首次失败起计，见 GridMapRetryWindow）。小怪关全路径不碰。
@@ -216,8 +226,8 @@ public static class GridMapBattleSession
         }
         Debug.Log($"[GridMapSession] 遭遇战结束 cell={cell} won={won}，回格子地图");
 
-        // 回城场景加载完成后恢复 UI（sceneLoaded 单一出口，见 WireOnce）。
-        // 统一走异步切场景，恢复只在 sceneLoaded 里做——避免同帧调用栈里 _resultConsumed 被提前归位。
+        // 【2026-12-05 主人拍板「里程奖励弹窗也去掉吧」】不再弹 BattleSettlementUI 结算面板，
+        // 直接回城恢复地图。奖励已在 ReportBattleResult / NotifyGridBattleWon 里落盘，不靠弹窗展示。
         GameSceneManager.Instance?.LoadTownScene();
         return true;
     }
@@ -313,6 +323,40 @@ public static class GridMapBattleSession
     }
 
     /// <summary>
+    /// 【12-05 主人拍板】格子地图探索度落盘：每章已走访可走格数 / 总可走格数。
+    /// 在 ExitGridMap（玩家主动回城）和 OnChapterCleared（通关）时调用。
+    /// 格子地图每次进图重新生成，visited 状态是运行时的，退出前必须落盘。
+    /// </summary>
+    public static void SaveGridExploreState()
+    {
+        if (!Enabled || _run == null || _chapterId <= 0) return;
+        var data = SaveSystem.Instance?.Data;
+        if (data == null)
+        {
+            Debug.LogError("[GridMapSession] 探索度写档失败：SaveSystem.Data 为空");
+            return;
+        }
+        int visited = 0, total = 0;
+        var cells = _run.Data.cells;
+        for (int i = 0; i < cells.Length; i++)
+        {
+            if (cells[i].kind == GridCellKind.Blocked) continue;
+            total++;
+            if (cells[i].visited) visited++;
+        }
+        var entry = data.chapterGridExplore.Find(e => e.chapter == _chapterId);
+        if (entry == null)
+        {
+            entry = new ChapterGridExploreEntry { chapter = _chapterId };
+            data.chapterGridExplore.Add(entry);
+        }
+        entry.visitedCount = visited;
+        entry.totalWalkable = total;
+        SaveSystem.Instance?.Save();
+        Debug.Log($"[GridMapSession] 第 {_chapterId} 章探索度已保存：{visited}/{total}");
+    }
+
+    /// <summary>
     /// 【2026-12-02】格子地图打通最后一环 Boss → GridMapUI 转发本章完成 → 这里写解锁档。
     /// 单一出口：只在桥接中枢写，GridMapUI 不写档；格子地图强制普通难度，故走 MarkChapterCleared。
     /// 只写「解锁集合」（CanEnter 下一章的真源），不写 clearedStages / 真通关——格子图不等于主线整篇通关。
@@ -327,6 +371,7 @@ public static class GridMapBattleSession
             return;
         }
         data.MarkChapterCleared(_chapterId);
+        SaveGridExploreState();   // 【12-05】通关时也落盘探索度
         SaveSystem.Instance?.Save();
         // 【2026-12-04 章末剧情补播】置待播旗：RestoreOnTown 遮罩收完后播一次
         _pendingPostBossStory = _chapterId;

@@ -12,14 +12,13 @@ using UnityEngine.UI;
 ///    不再随机切换（主人 2026-12-04 拍板）；
 /// 2) 摆出生点：玩家队伍在屏幕下方、Boss 线在上方（spawnPoint/endPoint 运行时重设，退出还原）；
 /// 3) 镜头：ortho 收紧到场地尺度；位置交给 <see cref="GridArenaCommand"/> 拖拽（不跟随玩家）；
-/// 4) 全屏法阵森林背景（Resources.Load，挂战斗 Canvas 底层，铺视野高×1.5 → 主人看到地图约 2/3）；
+/// 4) 背景：预制体战斗背景同源的该章图 cover 铺满 + 材质球模糊（2026-12-05 主人拍板，替代旧拉伸法阵森林图）；
 /// 5) 场上人物缩放 <see cref="GridArena.UnitScaleMul"/>、Boss 再乘 <see cref="GridArena.BossScaleMul"/>（Boss 要比人物大得多）；
 /// 6) HUD 精简（主人拍板：这模式不要抽奖/装备界面，只留技能+头像，底栏往下移腾画面）。
 /// </summary>
 public sealed class TopDownArenaPresenter : MonoBehaviour
 {
-    const string ArenaBackgroundPath = "UI/Art/background/新战斗背景/精英战法阵森林";
-    const float ArenaOrtho = 8f;          // 镜头正交半高：视野 16 世界高（背景铺 1.5×视野 → 屏幕露出地图约 2/3）
+    const float ArenaOrtho = 8f;          // 镜头正交半高：视野 16 世界高
     const float FieldHalfY = 6f;          // 出生线/Boss 线距场地中心的世界 Y
     const float LaneHalf = 4.5f;          // 车道半宽（世界 X）：≈7-8 个人物宽度
     const float CamPanMargin = 2.2f;      // 镜头可拖出场地边界的余量
@@ -127,20 +126,27 @@ public sealed class TopDownArenaPresenter : MonoBehaviour
             _parallax.enabled = false;
         }
 
-        // —— 4) 全屏背景 ——
+        // —— 4) 背景 ——
         CreateArenaBackground();
 
         Debug.Log($"[TopDownArena] 已启用：场地中心=({cx:F1},{cy:F1}) ortho={ArenaOrtho} lane=±{LaneHalf} " +
                   $"Boss 种类形态按 arena_elite_boss 表 form 列定死；镜头可拖拽、点地整队走位");
     }
 
-    /// <summary>运行时生成全屏法阵背景，挂第一个战斗 Canvas 最底层；不新增/不改任何美术文件与预制体。</summary>
+    /// <summary>
+    /// 【2026-12-05 主人拍板「直接用现在预制体里的背景加个材质球当模糊背景」】
+    /// 背景 = 预制体战斗背景同源的该章图（ChapterBackgroundPaths 路径加载），
+    /// cover 铺满 + 模糊材质球（PixelTown/UI/BlurBackdrop）当模糊背景。
+    /// 旧版专用「精英战法阵森林」图 658×1426 被放大 2.7 倍铺满 = 主人看到的「拉伸后的模糊图」，停用。
+    /// 挂第一个战斗 Canvas 最底层；不新增/不改任何美术文件与预制体。
+    /// </summary>
     void CreateArenaBackground()
     {
-        var sprite = Resources.Load<Sprite>(ArenaBackgroundPath);
+        int chapter = _bm != null ? _bm.CurrentChapter : 1;
+        var sprite = ParallaxBackground.GetChapterBackdropSprite(chapter);
         if (sprite == null)
         {
-            Debug.LogError("[TopDownArena] 法阵森林背景缺失: Resources/" + ArenaBackgroundPath);
+            Debug.LogError("[TopDownArena] 该章战斗背景缺失（ParallaxBackground.GetChapterBackdropSprite），背景未铺");
             return;
         }
         Canvas host = null;
@@ -158,23 +164,45 @@ public sealed class TopDownArenaPresenter : MonoBehaviour
             Debug.LogError("[TopDownArena] 未找到战斗 Canvas，背景未铺");
             return;
         }
-        _bgGo = new GameObject("ArenaForestBackground", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        _bgGo = new GameObject("ArenaChapterBackdrop", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         _bgGo.transform.SetParent(host.transform, false);
         _bgGo.transform.SetAsFirstSibling();
         var rt = _bgGo.GetComponent<RectTransform>();
         rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
         rt.pivot = new Vector2(0.5f, 0.5f);
         rt.anchoredPosition = Vector2.zero;
-        // 屏幕高对应视野高（2×ortho 世界单位）；背景按视野高×1.5 铺 → 屏幕正好露出地图的约 2/3
-        float viewHWorld = ArenaOrtho * 2f;
-        float pxPerWorld = GameConfig.DESIGN_HEIGHT / viewHWorld;
-        float bgH = viewHWorld * 1.5f * pxPerWorld;
-        float bgW = bgH * (sprite.rect.width / Mathf.Max(1f, sprite.rect.height));
-        rt.sizeDelta = new Vector2(bgW, bgH);
+        // cover 铺满（等比放大裁边，不拉伸变形）：按画布实际尺寸算
+        float cw = host.GetComponent<RectTransform>().rect.width;
+        float ch = host.GetComponent<RectTransform>().rect.height;
+        if (cw <= 1f || ch <= 1f) { cw = GameConfig.DESIGN_WIDTH; ch = GameConfig.DESIGN_HEIGHT; }
+        float cover = Mathf.Max(cw / Mathf.Max(1f, sprite.rect.width), ch / Mathf.Max(1f, sprite.rect.height));
+        rt.sizeDelta = new Vector2(sprite.rect.width * cover, sprite.rect.height * cover);
         var img = _bgGo.GetComponent<Image>();
         img.sprite = sprite;
         img.type = Image.Type.Simple;
         img.raycastTarget = false;    // 不挡拖拽镜头/点地走位
+        // 材质球模糊背景：该章图模糊 + 去饱和 + 压暗 当氛围底（不抢战斗）
+        var blurMat = NewStageBlurMaterialForArena();
+        if (blurMat != null) img.material = blurMat;
+    }
+
+    /// <summary>共享模糊材质（PixelTown/UI/BlurBackdrop；缺 shader LogError 返回 null，背景直出不模糊）。</summary>
+    static Material _arenaBlurMat;
+    static Material NewStageBlurMaterialForArena()
+    {
+        if (_arenaBlurMat != null) return _arenaBlurMat;
+        var sh = Shader.Find("PixelTown/UI/BlurBackdrop");
+        if (sh == null)
+        {
+            Debug.LogError("[TopDownArena] 缺 Shader PixelTown/UI/BlurBackdrop（Assets/Shaders/UIBlurBackdrop.shader），竞技场模糊背景不可用");
+            return null;
+        }
+        var m = new Material(sh) { hideFlags = HideFlags.HideAndDontSave };
+        m.SetFloat("_Radius", 4f);     // 全屏大图，±8 texel ≈ 屏幕 30~40px 模糊
+        m.SetFloat("_Desat", 0.5f);    // 去饱和，不抢战斗
+        m.SetFloat("_Darken", 0.6f);   // 压暗，保证场上单位可读
+        _arenaBlurMat = m;
+        return m;
     }
 
     void LateUpdate()

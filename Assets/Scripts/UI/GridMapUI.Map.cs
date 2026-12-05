@@ -52,8 +52,8 @@ public partial class GridMapUI
         "grid_block_forest_water_01", "grid_block_forest_water_02",
     };
 
-    // 【2026-12-04】云雾贴图（未探索迷雾用）：grid_cloud_01~06
-    Sprite[] _fogClouds;
+    // 【2026-12-04 主人拍板「云用 grid_fog_cloud 那张图」】未探索迷雾云雾贴图：单张 grid_fog_cloud
+    Sprite _fogCloud;
 
     // ─────────────────────────────────────────────────────────────
     // 资源加载（全 Resources.Load 路径；缺图 LogError，不兜底）
@@ -72,9 +72,8 @@ public partial class GridMapUI
         for (int i = 0; i < TileNames.Length; i++) _tiles[i] = Load(TileDir + TileNames[i]);
         _blocks = new Sprite[BlockNames.Length];
         for (int i = 0; i < BlockNames.Length; i++) _blocks[i] = Load(TileDir + BlockNames[i]);
-        // 【2026-12-04】云雾贴图 6 张（另一个 AI 已备好 Resources/UI/Art/格子地图/cloud/）：未探索整格盖云
-        _fogClouds = new Sprite[6];
-        for (int i = 0; i < _fogClouds.Length; i++) _fogClouds[i] = Load(TileDir + "cloud/grid_cloud_0" + (i + 1));
+        // 【2026-12-04 主人拍板「云用 grid_fog_cloud 那张图」】未探索迷雾用单张 grid_fog_cloud（与区域锁云同一张）
+        _fogCloud = Load(TileDir + "grid_fog_cloud");
 
         // 🔴 普通遭遇战不在地图上预告（规则册 §4）：这两种格不绑图标，踩上去才掷点。
         //    剑图标只在「战斗确认弹窗」里用，单独加载，不进 _icons 字典。
@@ -90,6 +89,7 @@ public partial class GridMapUI
         BindIcon(GridCellKind.Chest, "grid_icon_chest");
         BindIcon(GridCellKind.Gamble, "grid_icon_gamble");
         BindIcon(GridCellKind.Corrupt, "grid_icon_corrupt");
+        BindIcon(GridCellKind.SideQuest, "grid_icon_altar");   // 【2026-12-05】支线暂用剧情图标，后续换专属
 
         // 圆点由代码生成（与战斗 TargetIndicator.GenerateRingSprite 同口径），不新增美术文件。
         _dotSprite = GenerateDotSprite();
@@ -190,11 +190,10 @@ public partial class GridMapUI
         }
     }
 
-    /// <summary>【2026-12-04】云雾贴图按 variant 取 6 张之一；未加载完返回 null（该格退回纯 tint 云色）。</summary>
+    /// <summary>【2026-12-04 主人拍板「云用 grid_fog_cloud 那张图」】云雾贴图：单张 grid_fog_cloud。</summary>
     Sprite FogSpriteOf(GridCell cell)
     {
-        if (_fogClouds == null || _fogClouds.Length == 0) return null;
-        return _fogClouds[cell.variant % _fogClouds.Length];
+        return _fogCloud;
     }
 
     /// <summary>
@@ -207,8 +206,8 @@ public partial class GridMapUI
     static float BlockScaleOf(GridCell cell)
     {
         if (cell.blockKind == GridBlockKind.Water) return 0.78f;
-        if (cell.groundKind == GridGroundKind.Entry || cell.groundKind == GridGroundKind.BossGate)
-            return 0.5f;
+        // 【2026-12-04 主人拍板「石门应该跟格子一样大小，不要随便改动规则」】
+        // 门图与地块同为 256×256 图幅，取消原来的 0.5 缩小，按 1:1 画满一格。
         return 1f;
     }
 
@@ -298,6 +297,8 @@ public partial class GridMapUI
         Rect bounds = new Rect((-vpW * 0.5f - pad - ap.x) / s, (-vpH * 0.5f - pad - ap.y) / s,
             (vpW + pad * 2f) / s, (vpH + pad * 2f) / s);
 
+        bool tilesChanged = false;
+
         // 先回收视口外的节点（含 1 格外扩的余量）
         for (int i = _active.Count - 1; i >= 0; i--)
         {
@@ -309,6 +310,7 @@ public partial class GridMapUI
             _pool.Add(t);
             _active.RemoveAt(i);
             _activeIndices.Remove(oldIdx);
+            tilesChanged = true;
         }
 
         // 再绑定视口内还没实例的格子
@@ -332,6 +334,7 @@ public partial class GridMapUI
             // 【2026-12-04 入图涟漪】波前推进途中新绑定的格子按当前波前显现度缩放在场，避免"突然满显"露馅
             tile.SetAppear(RevealForBoundTile(i % data.cols, i / data.cols));
             _activeIndices.Add(i);
+            tilesChanged = true;
         }
 
         // 【2026-12-04 区域锁云】只对视口内锁区格铺云：先回收失效节点，再逐格 ensure。
@@ -347,7 +350,8 @@ public partial class GridMapUI
             }
         }
         // 🔴 2026-12-02 分层：层间顺序固定、层内前排压后排；排序与置顶统一在 SortTilesByLayer。
-        SortTilesByLayer();
+        // 【2026-12-05 修闪烁】只在格子增减时重排，没变化就跳过——每帧 SetAsLastSibling 会触发 UI 重建。
+        if (tilesChanged) SortTilesByLayer();
 
         _selectedTile = FindActiveTile(_selectedQuestCell);
         if (_selectedTile != null) _selectedTile.ApplyQuestHighlight(true, _pulseAlpha);

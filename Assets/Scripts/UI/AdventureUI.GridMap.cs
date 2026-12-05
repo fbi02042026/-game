@@ -8,9 +8,10 @@ using UnityEngine;
 /// </summary>
 public partial class AdventureUI
 {
-    /// <summary>玩家在格子地图里点「回城」：仅关 UI。下次 EnterChapter 会整段重初始化会话状态。</summary>
+    /// <summary>玩家在格子地图里点「回城」：落盘探索度后关 UI。下次 EnterChapter 会整段重初始化会话状态。</summary>
     public void ExitGridMap()
     {
+        GridMapBattleSession.SaveGridExploreState();   // 【12-05】回城前落盘探索度
         GridMapUI.Instance?.Hide();
     }
 }

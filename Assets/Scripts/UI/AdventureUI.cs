@@ -37,6 +37,14 @@ public partial class AdventureUI : MonoBehaviour, ITownPage, IBeginDragHandler, 
     /// 由 BattleManager 在章节战胜利/失败/撤离时写入；其它模式不写。
     /// </summary>
     public static int PendingOpenAdventureDifficulty = -1;
+    /// <summary>
+    /// 【2026-12-05 主人拍板「回到冒险界面后当前章节的焦点并进格子地图前不一致」】
+    /// 格子地图战斗回城后恢复战前选中的章（0 = 无待恢复）。ShowPage 读到即清零，只消费一次。
+    /// 由 GridMapBattleSession.OnBattleRequested 写入；ShowPage 自动落位时优先用此值，
+    /// 不按 CurrentChapterToAdvance 自动落位（格子地图战斗不推进主线章节进度，但回城后
+    /// AdventureUI 是新建实例 _selectedChapter=0，不恢复就会跳到别的章）。
+    /// </summary>
+    public static int PendingReturnChapter;
     public static bool PendingGoldDungeon;
     /// <summary>
     /// 徽记副本进本标记（2026-10-23 主人拍板「活动副本一拆二」）。
@@ -107,6 +115,14 @@ public partial class AdventureUI : MonoBehaviour, ITownPage, IBeginDragHandler, 
     public static bool PendingGridEliteArena;
 
     /// <summary>
+    /// 格子地图遭遇战进本标记（2026-12-05）：由 GridMapBattleSession.OnBattleRequested
+    /// 每次点战斗格都立 true（先 ResetPendingFlags 全清再立）。
+    /// 仅用于 HasNonMainlineIntent 判定「不演主线章节卡」，不影响 BattleManager.ResolveMode
+    /// （精英/Boss 仍走 PendingGridEliteArena → GridEliteArena 模式）。
+    /// </summary>
+    public static bool PendingGridMapBattle;
+
+    /// <summary>
     /// 【2026-12-04 主人提醒「其他挑战类的boss或精英也会出现在格子地图上」】
     /// 格子地图挑战格指定的怪 id（BattleAsk.eliteMonsterId）：精英竞技场波表优先解析它，
     /// 空 = arena_elite_boss 本章表默认。先 ResetPendingFlags 全清再立；波表读后即清。
@@ -140,6 +156,7 @@ public partial class AdventureUI : MonoBehaviour, ITownPage, IBeginDragHandler, 
         PendingFinaleStage = 0;
         PendingArenaRowIdx = -1;
         PendingGridEliteArena = false;
+        PendingGridMapBattle = false;
         PendingGridEliteArenaMonsterId = null;
         PendingGridWeather = -1;
         PendingEndlessRift = false;
@@ -156,7 +173,7 @@ public partial class AdventureUI : MonoBehaviour, ITownPage, IBeginDragHandler, 
         PendingEndlessRift || PendingArenaRowIdx >= 0 || PendingSideIsland > 0
         || PendingFinaleStage > 0 || PendingGoldDungeon || PendingBadgeDungeon
         || PendingScrollDungeon || PendingGiftDungeon || PendingBondDungeon
-        || PendingGridEliteArena;
+        || PendingGridEliteArena || PendingGridMapBattle;
 
     [Header("可替换资源")]
     public Sprite mapBackgroundSprite;
@@ -444,7 +461,15 @@ public partial class AdventureUI : MonoBehaviour, ITownPage, IBeginDragHandler, 
             : ChapterRouteTable.CurrentChapterToAdvance(SaveSystem.Instance?.Data);
         bool autoPickedChapter = _selectedChapter < 1 || _selectedChapter > 8;
         if (autoPickedChapter)
-            _selectedChapter = truthChapter;
+        {
+            // 【2026-12-05 主人拍板「回到冒险界面后当前章节的焦点并进格子地图前不一致」】
+            // 格子地图战斗回城后恢复战前选中的章，不按 CurrentChapterToAdvance 自动落位。
+            if (PendingReturnChapter >= 1 && PendingReturnChapter <= 8)
+                _selectedChapter = PendingReturnChapter;
+            else
+                _selectedChapter = truthChapter;
+            PendingReturnChapter = 0;
+        }
         HideUnfinishedEntries();
         RefreshAll();
         // 【2026-11-05 主人拍板】落位自检（放在 RefreshAll 之后：RefreshAvailableChapters 可能再修正一次）：

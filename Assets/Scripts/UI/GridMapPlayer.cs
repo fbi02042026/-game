@@ -1,3 +1,4 @@
+using System.Collections;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -15,11 +16,19 @@ public class GridMapPlayer : MonoBehaviour
 {
     /// <summary>
     /// 棋子高度。2026-12-04 主人拍板「形象太小，放大2倍」：128 → 256（= 地块源尺寸）。
-    /// 🔴 注意放大后底边仍对齐格心（pivot 0.5,0），只是头往上长；不要改 pivot / FootOffsetY。
+    /// 🔴 注意放大后底边仍对齐格心（pivot 0.5,0），只是头往上长；不要改 pivot。
+    /// 【2026-12-05】FootOffsetY 已由主人拍板改为顶面菱心偏移（见常量处注释），别再当 0 改回去。
     /// </summary>
     public const float Height = 256f;
-    /// <summary>脚下相对格心的抬升：素材是全身像，底边对齐格心即站进格子。</summary>
-    const float FootOffsetY = 0f;
+    /// <summary>
+    /// 【2026-12-05 主人拍板「中心位置不要把厚度算进去」】
+    /// 落脚点上移到「顶面菱形中心」：GridMapTile.DiamondCenterY=133 是含厚度侧面（200 高顶面+
+    /// 厚度）的口径，素材实测顶面菱形 242×200 的真实菱心在 y=127.5（Map.cs 真源）。
+    /// 133−127.5=5.5px —— 玩家脚停在顶面中心而不是陷进厚度里（主人原话「站在中心偏上点的位置」）。
+    /// </summary>
+    const float FootOffsetY = GridMapTile.DiamondCenterY - 127.5f;
+    /// <summary>RT 扫描判定"有像素"的 alpha 阈值（SPUM 边缘有抗锯齿，8/255 足够稳）。</summary>
+    const int VisibleAlpha = 8;
     /// <summary>
     /// 【2026-12-04 修正】走路速度：棋子视觉移动速度必须与逻辑每步间隔对齐——
     /// 逻辑 WalkStepInterval 秒走一格（格距约 135px），这里就用 135 / 间隔，走到正好等下一步，
@@ -62,6 +71,12 @@ public class GridMapPlayer : MonoBehaviour
     /// 那会依赖被禁用的 Hero/UnitBase）。null = 棋子没 SPUM，只靠 bob 兜底。</summary>
     SPUM_Prefabs _spum;
     PlayerState _walkAnimState = PlayerState.IDLE;
+    /// <summary>【2026-12-05 主人反馈「始终冲着左边」】朝向：+1 朝右 / -1 朝左（wanjia 原画朝左，默认 -1）。
+    /// 水平移动方向变化时翻转英雄根节点 localScale.x，RT 随之镜像。</summary>
+    float _faceDir = -1f;
+    float _lastFaceDir = -2f;   // 与 _faceDir 不同的哨兵，保证首次也写一次
+    /// <summary>英雄根节点基础缩放（BuildIfNeeded 里定稿 1.2，翻转只翻 x）。</summary>
+    const float HeroScale = 1.2f;
 
     public static GridMapPlayer Create(Transform parent)
     {
@@ -125,7 +140,7 @@ public class GridMapPlayer : MonoBehaviour
         _heroGo.name = "GridMapPlayerHero";
         DontDestroyOnLoad(_heroGo);
         _heroGo.transform.position = camGo.transform.position + new Vector3(0f, 0f, 8f);
-        _heroGo.transform.localScale = Vector3.one * 1.2f;
+        _heroGo.transform.localScale = new Vector3(_faceDir * HeroScale, HeroScale, HeroScale);
         _heroGo.transform.rotation = Quaternion.identity;
 
         foreach (var rb in _heroGo.GetComponentsInChildren<Rigidbody2D>(true))
@@ -148,6 +163,18 @@ public class GridMapPlayer : MonoBehaviour
             Debug.LogError("[GridMapPlayer] wanjia 缺 SPUM_Prefabs，棋子无法渲染战斗形象");
         // 【2026-12-04 走动动画】缓存 SPUM 供 Tick 播 MOVE/IDLE（无需 UnitAnimation/Hero）
         _spum = _costume.spumPrefabs;
+        // 【2026-12-05 主人反馈「玩家没有播放走的动画」根因】SPUM_Prefabs.StateAnimationPairs 是
+        // Dictionary —— Unity 不序列化字典，运行时永远是空的；预制体里序列化的只有
+        // IDLE_List / MOVE_List 等列表。不补 OverrideControllerInit，PlayAnimation 第一行
+        // StateAnimationPairs["MOVE"] 就抛 KeyNotFoundException，被 SetWalkAnim 的 try/catch
+        // 吞成 LogWarning → 棋子永远 IDLE（主人看到的「始终站着不动」）。
+        // 照 UnitAnimation.Awake 同口径补齐：_anim 缺失先补，再建 OverrideController（它内部
+        // 会把序列化好的 IDLE_List/MVE_List 等填进 StateAnimationPairs）。
+        if (_spum != null)
+        {
+            if (_spum._anim == null) _spum._anim = _heroGo.GetComponentInChildren<Animator>(true);
+            if (_spum.OverrideController == null && _spum._anim != null) _spum.OverrideControllerInit();
+        }
         // 不抢占全局换装单例：把 Instantiate 前摘下来的实例装回去（战斗/城镇各有自己的）。
         // 本棋子的 _costume 仍持有自己的引用，RefreshCostume 直接调它即可。
         if (HeroCostumeManager.Instance == _costume) HeroCostumeManager.Instance = previousCostume;
@@ -203,6 +230,22 @@ public class GridMapPlayer : MonoBehaviour
         else
             _visualPos += delta.normalized * step;
 
+        // 【2026-12-05 主人反馈「始终冲着左边」】水平移动方向变化时翻转英雄根节点 localScale.x，
+        // 离屏 RT 随之镜像（wanjia 原画朝左，默认 -1；朝右 = +1）。
+        if (_moving)
+        {
+            float dx = _target.x - _visualPos.x;
+            if (Mathf.Abs(dx) > 0.01f)
+            {
+                float dir = dx > 0f ? 1f : -1f;
+                if (dir != _faceDir)
+                {
+                    _faceDir = dir;
+                    _heroGo.transform.localScale = new Vector3(_faceDir * HeroScale, HeroScale, HeroScale);
+                }
+            }
+        }
+
         float bob = _moving ? Mathf.Abs(Mathf.Sin(Time.unscaledTime * WalkBobFreq)) * WalkBobAmp : 0f;
         // 涟漪位移必须叠在落点上：脚下地块下沉时人得跟着沉，不然会悬空半拍
         _rt.anchoredPosition = _visualPos + new Vector2(0f, bob + _rippleOffset);
@@ -241,12 +284,81 @@ public class GridMapPlayer : MonoBehaviour
         _rt.localScale = new Vector3(p, p, s.z);
     }
 
+    /// <summary>
+    /// 【2026-12-05 主人拍板「图片按有像素的算，透明空白不算」】
+    /// 离屏 RT 里 SPUM 人形上下留白，脚并不在 RT 底边 → 脚浮在格心上方（看着像站在图最上面）。
+    /// 渲染完扫一次 RT 的 alpha，把上下透明带裁掉（uvRect），让可见像素底边正好落在 RawImage 底边 = 格心。
+    /// 协程等一帧：相机刚 enabled 当帧还没渲染，先 yield null 再读盘。
+    /// </summary>
+    Coroutine _trimCo;
+    bool _trimmed;
+
+    IEnumerator CoTrimUvToVisible()
+    {
+        yield return null;   // 等本帧渲染落盘
+        if (_renderTex == null || _img == null) yield break;
+
+        RenderTexture prev = RenderTexture.active;
+        Texture2D probe = new Texture2D(RtW, RtH, TextureFormat.RGBA32, false);
+        RenderTexture.active = _renderTex;
+        probe.ReadPixels(new Rect(0, 0, RtW, RtH), 0, 0);
+        probe.Apply();
+        RenderTexture.active = prev;
+
+        int topPad = 0, bottomPad = 0;
+        var px = probe.GetPixels32();   // bottom-up：每像素 1 个 Color32，.a = alpha 字节
+        for (int y = 0; y < RtH; y++)
+        {
+            bool rowHasPixel = false;
+            int baseIdx = y * RtW;
+            for (int x = 0; x < RtW; x++)
+            {
+                if (px[baseIdx + x].a > VisibleAlpha) { rowHasPixel = true; break; }
+            }
+            if (rowHasPixel) { topPad = y; break; }
+        }
+        for (int y = RtH - 1; y >= 0; y--)
+        {
+            bool rowHasPixel = false;
+            int baseIdx = y * RtW;
+            for (int x = 0; x < RtW; x++)
+            {
+                if (px[baseIdx + x].a > VisibleAlpha) { rowHasPixel = true; break; }
+            }
+            if (rowHasPixel) { bottomPad = RtH - 1 - y; break; }
+        }
+        Destroy(probe);
+
+        if (topPad <= 0 && bottomPad <= 0)
+        {
+            // 【2026-12-05 修复「看不到玩家」】RT 全透明（读盘异常/相机没渲染）时，
+            // 必须重置 uvRect 为全幅，否则上一轮裁剪残留的非全幅 uvRect 会让 RawImage 显示空白。
+            _img.uvRect = new Rect(0f, 0f, 1f, 1f);
+            _trimmed = true;
+            Debug.LogWarning("[GridMapPlayer] uv 裁剪：RT 无可见像素，已重置为全幅（检查相机/RT 是否正常渲染）");
+            yield break;
+        }
+        // 【2026-12-05 修复 uvRect 裁剪轴写反】topPad 实为底部留白、bottomPad 实为顶部留白
+        // （变量名与真实含义相反，扫描方向决定）。uvRect 的 y 偏移应跳过顶部留白 = bottomPad/RtH，
+        // x 偏移应为 0（不裁横向）。旧代码把 topPad（底部留白）写进 x、0 写进 y → 横向裁切+纵向不裁。
+        float yOff = bottomPad / (float)RtH;   // 跳过顶部透明带
+        float h = (RtH - topPad - bottomPad) / (float)RtH;
+        if (h < 0.5f) { _img.uvRect = new Rect(0f, 0f, 1f, 1f); _trimmed = true; yield break; }   // 裁完剩不到一半 = 读盘异常，保持原样
+        _img.uvRect = new Rect(0f, yOff, 1f, h);
+        _trimmed = true;
+        Debug.Log("[GridMapPlayer] uv 裁剪: 底部留白=" + topPad + " 顶部留白=" + bottomPad + " uv=" + _img.uvRect);
+    }
+
     public void Show()
     {
         BuildIfNeeded();
         gameObject.SetActive(true);
         if (_cam != null) _cam.enabled = true;
         if (_costume != null) _costume.RefreshCostume();   // 每次进图重取当前装备
+        // 【2026-12-05】换装会改变可见范围，每次进图重扫一次（协程等渲染完成）
+        _trimmed = false;
+        if (_trimCo != null) StopCoroutine(_trimCo);
+        _trimCo = StartCoroutine(CoTrimUvToVisible());
     }
 
     public void Hide()

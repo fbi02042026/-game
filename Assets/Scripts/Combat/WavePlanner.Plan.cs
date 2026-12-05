@@ -574,13 +574,14 @@ public partial class WavePlanner
 
     /// <summary>
     /// 【2026-12-03 主人拍板「可以再用一个表来单独给这类战斗 怪物先用该章的精英BOSS」】
-    /// 精英竞技场（格子地图精英格俯视战斗）波次骨架：单波 1 只 Boss。
+    /// 精英竞技场（格子地图精英格俯视战斗）波次骨架：2 波小怪 + 1 波 Boss。
     /// Boss 模板走 arena_elite_boss 表（每章一行 monsterId → ConfigManager.GetMonster），
     /// 写进 wave.arenaBossTemplate 由 CoSpawnWaveMonsters 直接当模板——
     /// 绕开常规 GetWaveMonsterPool 的「非 Boss 关排除 isBoss 行」过滤
     ///（单场 Elite 关 stageInChapter=0 永远滤掉 isBoss 行 = 入口审计发现的「精英格没有 Boss」真问题）。
     /// 缺表 / id 查不到 → 回落该章 Boss 段随机（TryPickWaveMonster wantBoss 同款路径，取池按本关末节）；
     /// 再取不到 LogError，不静默吞场。判据 IsGridEliteArena，别的模式一行不碰。
+    /// 【2026-12-05 主人拍板「战斗时间太短」】从单波 Boss 改为 2 波小怪 + 1 波 Boss，打的时间长点。
     /// </summary>
     void BuildGridEliteArenaWaves()
     {
@@ -622,23 +623,30 @@ public partial class WavePlanner
             ? ArenaEliteBossTable.GetFormById(template.id)
             : ArenaEliteBossTable.GetForm(CurrentChapter);
 
-        var wave = new WaveData
+        // 【2026-12-05 主人拍板「战斗时间太短」】2 波小怪 + 1 波 Boss，打的时间长点。
+        const int minionCount = 5;
+        for (int i = 0; i < 3; i++)
         {
-            triggerX = triggerX,
-            spawnAnchor = null,
-            monsterCount = 1,
-            isBossWave = true,
-            isRoundEnd = false,
-            spawned = false,
-            aliveCount = 0,
-            arenaBossTemplate = template,
-            arenaFormIsCaster = isCaster
-        };
-        _waves.Add(wave);
-        PlanStageEvents();   // 候选波=非 Boss 且非首波：单波 Boss 天然无候选，不挂事件
+            bool boss = i == 2;
+            var wave = new WaveData
+            {
+                triggerX = boss ? triggerX : triggerX - (i + 1) * 6f,
+                spawnAnchor = null,
+                monsterCount = boss ? 1 : minionCount,
+                isBossWave = boss,
+                isRoundEnd = false,
+                spawned = false,
+                aliveCount = 0,
+                arenaBossTemplate = boss ? template : null,
+                arenaFormIsCaster = boss ? isCaster : false
+            };
+            if (!boss) wave.compositionStyle = RollWaveComposition();
+            _waves.Add(wave);
+        }
+        PlanStageEvents();
         _totalWaves = _waves.Count;
         if (template != null)
-            GamePerf.Log("[BattleManager] 精英竞技场定死波次：1 波 Boss（" + source
+            GamePerf.Log("[BattleManager] 精英竞技场定死波次：2 波小怪 + 1 波 Boss（" + source
                 + "）id=" + template.id + " sprite=" + template.spriteIndex
                 + (isCaster ? " 施法型" : " 冲锋型"));
         else

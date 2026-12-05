@@ -616,6 +616,9 @@ public partial class AdventureUI
             else
                 Debug.LogError("[AdventureUI] 裂隙层数牌缺「宝箱」节点，Boss 钻石角标无从挂载（缺真值不兜底）");
 
+            // 【2026-12-04 主人拍板】精英/Boss 层挂该章怪物头像角标（普通层不挂）；挂「岛」左上角，与钻石角标错开。
+            ApplyRiftStageBadge(slots[i], start + i);
+
             // prefab 实测：编号牌 = 槽位/bg/Text (Legacy)（fontSize 30、烤死「1-1」；
             // 取法与主线槽位 ChestNodes.cs:202 同款路径）。只改文案，牌的图/位置不动
             var plate = slots[i].Find("bg/Text (Legacy)")?.GetComponent<Text>();

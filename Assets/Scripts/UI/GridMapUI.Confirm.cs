@@ -10,7 +10,7 @@ using UnityEngine;
 ///   中途改点别处（StopWalk）自动作废确认，回到到达弹窗的老流程；</para>
 /// <para>· 必打/Boss 确认后走到照旧直接进战斗（状态机本来就不过弹窗）；</para>
 /// <para>· 遭遇战（走路随机遇敌）不确认：toast 提示后直接进战斗（OnBattleRequested 里）。</para>
-/// <para>弹窗复用 StaminaConfirmPopup.ShowChoice，文案/图标零新资源。</para>
+/// <para>· 确认窗走「首领确认窗」新皮（GridMapPopupUI.ShowLeader，prefab 版，文案/图标零新资源）。</para>
 /// </summary>
 public partial class GridMapUI
 {
@@ -127,8 +127,11 @@ public partial class GridMapUI
             if (icon == null) icon = GetIcon(kind);
         }
 
-        StaminaConfirmPopup.ShowChoice(title, body,
-            isBattle ? "过去打" : "过去看看", "先不去",
+        // 【2026-12-05 主人拍板】战斗/事件确认统一换「首领确认窗」新皮（GridMapPopupUI，prefab 版）；
+        // 战力行取 RunLoadout.TotalPower()（战斗侧真源）；取不到（0）就不显示战力行，不造数。
+        int power = RunLoadout.TotalPower();
+        GridMapPopupUI.ShowLeader(title, body,
+            power > 0 ? power.ToString() : null, icon, isBattle,
             () =>
             {
                 OnTileClickedWalk(col, row, idx);
@@ -144,8 +147,6 @@ public partial class GridMapUI
                     && (kind == GridCellKind.Portal || kind == GridCellKind.Corrupt
                         || kind == GridCellKind.Story || kind == GridCellKind.Event))
                     _noticeShown.Add(idx);
-            },
-            null,
-            icon: icon);
+            });
     }
 }
