@@ -69,7 +69,7 @@ public partial class MercObtainPopupUI : MonoBehaviour
     /// 【2026-11-14 主人拍板】该佣兵是否已获得：未获得（佣兵池图鉴预览）立绘全黑，
     /// 与佣兵池未获得列表卡同口径；已拥有/抽中/战斗头像/招募购买等入口走默认 true，外观不变。
     /// </summary>
-    bool Fill(DraftCard card, bool owned = true, bool showSquadMates = true)
+    bool Fill(DraftCard card, bool owned = true)
     {
         if (_root == null)
         {
@@ -233,9 +233,9 @@ public partial class MercObtainPopupUI : MonoBehaviour
         // 6) 技能：【2026-11-25 主人拍板】没有主动技不再藏整栏，「无技能」写在下行技能信息位；有则填名字/简介/图标
         FillSkill(def.ActiveSkillId);
 
-        // 7)【2026-12-02 主人需求】弹窗右下角同队另外两名队友头像：已拥有=亮，未拥有=灰；
-        //    抽中 / 招募购买 / 阵亡复活这些非详情入口传 showSquadMates:false 收起（见 MercObtainPopupUI.Squad.cs）。
-        ApplySquadMates(hireId, showSquadMates);
+        // 7)【2026-12-06 主人改预制体】羁绊页：两个队友头像（拥有=亮/没有=灰）+ 羁绊队名 + 主动/被动；
+        //    野队 / 不在小队写「无羁绊队伍」。数据真源 MercSquadDefs + SquadBondDefs（见 .Bond.cs）。
+        ApplyBondPage(hireId);
         return true;
     }
 

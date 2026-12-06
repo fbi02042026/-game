@@ -2,7 +2,7 @@ using System;
 
 /// <summary>
 /// 格子地图「区域锁」运行时状态（2026-12-04 主人拍板整套落地）。
-/// <para>· 5 区阶梯（起始营地→林地→裂谷→遗迹→Boss 门）：区 0 免费开放，区 1~4 按任务节点推进解锁；</para>
+/// <para>· 5 区阶梯（起始营地→林地→裂谷→遗迹→Boss 门）：区 0+1 开局免费开放，区 2~4 按任务节点推进解锁；</para>
 /// <para>· 🔴 解锁判定单调、自适应章节节点数、绝不死锁：完成第 N 个任务节点 → 解锁第 N 区
 ///   （阈值 = min(区号, questCount-1)，最后一区=Boss 区在完成倒数第二节点后开，留 Boss 可打）；</para>
 /// <para>· 🔴 通行判定唯一出口：本类把 <c>IsLocked</c> 钩子注入 <see cref="GridMapData.IsLocked"/>，
@@ -26,6 +26,10 @@ public class GridMapRegionLock
         _regionCount = 5;   // 定稿 §6：营地/林地/裂谷/遗迹/Boss 五区
         _unlocked = new bool[_regionCount];
         _unlocked[0] = true;   // 起始营地免费
+        // 【2026-12-06 主人拍板「默认的区域还是有点小 一点也没有探索的空间」】开局默认再开放区 1：
+        // 区 0 仅占地图 20%（regionCuts 0;0.20），起步探索空间太小 → 开局解锁前两区（约占 40%），
+        // 区 2~4 仍按任务节点/钥匙解锁，五区结构与配表不动。
+        _unlocked[1] = true;
         if (_map != null) _map.IsLocked = this.IsLocked;
     }
 

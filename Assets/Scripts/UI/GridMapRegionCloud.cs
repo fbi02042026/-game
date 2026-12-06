@@ -6,9 +6,11 @@ using UnityEngine.UI;
 /// 格子地图「区域锁云遮挡」渲染层（2026-12-04 主人拍板落地）。
 /// <para>· 未解锁区域：不画事件图标/底框（由 GridMapTile 侧藏），只留地块 + 阻挡，再叠一层云雾；</para>
 /// <para>· 云按格心放置，用主人调好尺寸的整张图（256×256 图幅），alpha×0.8（80% 不透，透出地形轮廓）；</para>
-/// <para>· 🔴 无缝：图四边全透明、云团只占 64%，单格放会露缝 → 每格云放大到 &gt; 格距(2×StepX=238 / 2×StepY=130)
+/// <para>· 🔴 无缝：图四边全透明、云团只占 64%，单格放会露缝 → 每格云放大到 &gt; 格距(2×StepX=238 / 2×StepY=170)
 ///   让相邻云团重叠盖缝；【2026-12-04 主人反馈「云太大了」】CloudScale 1.15→1.0，用原始尺寸。</para>
-/// <para>· 动态 A「缓漂 + 错落」（主人 12-04 选）：整层缓慢右移 + 逐行正弦上下浮动，云不死板；</para>
+/// <para>· 动态 A「缓漂 + 错落」（主人 12-04 选）：整层正弦缓摆 + 逐行正弦上下浮动，云不死板；
+///   【2026-12-06 修】原「整层右移」按时间线性累加（7×t），云会越漂越远最终离开所在格 →
+///   改为有界摆动，云永远待在遮挡的地块上；</para>
 /// <para>· 挂 _content 下独立层容器，只实例化视口内的锁区格，滚出即回池；raycastTarget=false 不拦点击。</para>
 /// </summary>
 public class GridMapRegionCloud : MonoBehaviour
@@ -21,8 +23,10 @@ public class GridMapRegionCloud : MonoBehaviour
     const float CloudAlpha = 0.8f;
 
     // ── A 缓漂 + 错落 参数（调动态只动这几个数）──
-    /// <summary>整层横向漂移速度（content 单位/秒，缓慢）。</summary>
-    const float DriftSpeed = 7f;
+    /// <summary>整层横向缓摆幅度（content 单位，正弦有界——云不离开所在格）。</summary>
+    const float DriftAmp = 10f;
+    /// <summary>整层缓摆角速度（rad/s，周期约 40s）。</summary>
+    const float DriftFreq = 0.15f;
     /// <summary>逐行上下浮动幅度（content 单位）。</summary>
     const float BobAmplitude = 7f;
     /// <summary>逐行浮动的相位间隔（相邻 row 错开，形成错落）。</summary>
@@ -150,7 +154,7 @@ public class GridMapRegionCloud : MonoBehaviour
         _byCell[cellIndex] = u;
     }
 
-    /// <summary>逐帧 A 缓漂 + 错落：整层右移 + 逐行正弦浮动。</summary>
+    /// <summary>逐帧 A 缓漂 + 错落：整层正弦缓摆（有界，不离格）+ 逐行正弦浮动。</summary>
     public void Tick(float dt)
     {
         if (_active.Count == 0) return;
@@ -160,9 +164,9 @@ public class GridMapRegionCloud : MonoBehaviour
 
     void ApplyUnit(CloudUnit u, float t)
     {
-        float drift = DriftSpeed * t;
+        float sway = Mathf.Sin(t * DriftFreq) * DriftAmp;
         float bob = Mathf.Sin(t * BobFreq + u.Row * BobRowPhase) * BobAmplitude;
-        u.Node.anchoredPosition = u.BasePos + new Vector2(drift, bob);
+        u.Node.anchoredPosition = u.BasePos + new Vector2(sway, bob);
     }
 
     void OnDestroy()

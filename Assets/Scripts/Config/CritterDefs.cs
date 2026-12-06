@@ -37,8 +37,15 @@ public static class CritterDefs
     public static readonly string[] ChestColors = { "brown", "blue", "purple", "red" };
     public const int ChestShakeFrames = 8;
     public const int ChestOpenFrames = 8;
-    /// <summary>宝箱显示高（px）：比事件图标（82）大一档，读作"地上有只箱子"。</summary>
+    /// <summary>宝箱显示高（px）：比事件图标大一档，读作"地上有只箱子"。</summary>
     public const float ChestHeightPx = 118f;
+    /// <summary>
+    /// 【2026-12-06 主人「宝箱什么的也一起放大，跟营地一样大」】宝箱专用宽度上限，
+    /// 与 GridMapTile.IconMaxWidth 同值。原来宝箱误用 CritterMaxWidthPx=96 被反缩到 96×88，
+    /// 比营地小一截；放宽到 142 后帧图 304×279 按 118 高得 128.6 宽，不再被压。
+    /// 小生物仍走 CritterMaxWidthPx=96，不受影响。
+    /// </summary>
+    public const float ChestMaxWidthPx = 142f;
 
     /// <summary>
     /// 一种小生物的素材事实。

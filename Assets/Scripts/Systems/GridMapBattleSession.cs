@@ -18,6 +18,8 @@ public static class GridMapBattleSession
     static GridMapRun _run;
     static GridMapFog _fog;
     static int _chapterId;
+    /// <summary>【2026-12-06】本图生成 seed：存档按它认"同一张图"，seed 不同就不恢复格号。</summary>
+    static int _seed;
     static int _pendingCellIndex = -1;
     static bool _awaitingResult;      // 战斗进行中，等胜负
     static bool _resultConsumed;      // 本场胜负已被消费（防同一场多次调用出口时误走正常结算）
@@ -59,6 +61,13 @@ public static class GridMapBattleSession
     public static bool IsGridBattle => Enabled && _awaitingResult;
 
     /// <summary>
+    /// 【2026-12-06】正在从格子地图战斗回城（TryFinish 置 true → RestoreOnTown 置 false）。
+    /// TownHubController.CoWarmupPages 用它跳过预热——不依赖 GridMapUI/GridMapEntryLoading 的时序，
+    /// 因为 _returningToTown 在切场景前就置好，协程跑不到"回城了但地图还没恢复"的窗口。
+    /// </summary>
+    public static bool IsReturningToTown => _returningToTown;
+
+    /// <summary>
     /// 进入一章的开放地图：生成 run + fog 并显示。格子地图唯一开图入口，
     /// 由冒险页 NewStage 节点（主人接线）调用；不碰 AdventureUI 的进本标记。
     /// <para>【2026-12-03 主人拍板】先走一遍 loading02 遮罩（GridMapEntryLoading）再开图：
@@ -78,8 +87,21 @@ public static class GridMapBattleSession
     static void EnterChapterHeavy(int chapterId, int seed)
     {
         WireOnce();
-        _run = GridMapRun.Generate(chapterId, seed);
+        // 【2026-12-06 主人反馈「重新进了地图又回到出生点，没有记录玩家上回的位置」】
+        // 进图前先看存档：同章 + 同 seed 才沿用上次 seed/位置/迷雾位图（seed 是进图时随机给的，
+        // 不沿用就会生成另一张图，旧格号落在新图的随机地形上）。没有记录时完全走原路径。
+        var saved = SaveSystem.Instance?.Data?.GetGridExploreEntry(chapterId);
+        bool resume = saved != null && saved.lastSeed != 0;
+        _seed = resume ? saved.lastSeed : seed;
+        _run = GridMapRun.Generate(chapterId, _seed);
         _fog = new GridMapFog(_run.Data);
+        if (resume)
+        {
+            if (saved.exploredBits != null && saved.exploredBits.Count > 0)
+                _fog.RestoreExplored(GridMapFog.FromBitList(saved.exploredBits, _run.Data.cells.Length));
+            if (!_run.RestorePosition(saved.lastCellIndex))
+                Debug.LogWarning($"[GridMapSession] 存档位置不可进入，落回出生点 cell={saved.lastCellIndex}");
+        }
         _chapterId = chapterId;
         _pendingCellIndex = -1;
         _awaitingResult = false;
@@ -139,6 +161,26 @@ public static class GridMapBattleSession
         _arenaIsBoss = ask.boss;
         GridMapUI.Instance?.Hide();       // 地图 UI 在 Town 场景 Canvas 下，进战斗前收起；run 由本类持有不销毁
 
+        // 【2026-12-06 主人拍板】精英/Boss 战前三选一事件：从 8 个事件中随机抽 3 张、玩家必选 1 张。
+        // 选完再进战斗；普通战斗不弹。
+        if (_arenaBattle)
+        {
+            int seed = ask.cellIndex * 733 ^ _run.Seed * 31 ^ _chapterId * 104729;
+            var picks = GridMapGambleDefs.RollPickAll(3, seed);
+            GridMapEventChoiceUI.Show(picks, picked =>
+            {
+                Debug.Log($"[GridMapSession] 精英/Boss 战前选事件 {picked.Name}（{picked.BuffText} - {picked.CostText}）");
+                // TODO: 注入战斗 buff（后续接战斗侧 buff 系统）
+                StartGridBattle(ask);
+            }, seed);
+            return;
+        }
+
+        StartGridBattle(ask);
+    }
+
+    static void StartGridBattle(GridMapRun.BattleAsk ask)
+    {
         // 借既有主线入口进本：清标记后设章号 + 普通难度，保证 ResolveMode 走 Normal。
         // 【2026-12-03】精英格 → 俯视竞技场模式；其余战斗格保持原主线入口一字不变。
         // 【2026-12-04 主人拍板分层】小怪/普通遭遇 = 横版；最终 Boss / 精英 / 挑战类 = 俯视上半区战斗。
@@ -189,6 +231,7 @@ public static class GridMapBattleSession
     /// </summary>
     public static bool TryFinish(bool won)
     {
+        Debug.Log($"[GridMapDiag] TryFinish called won={won} _returningToTown={_returningToTown} _awaitingResult={_awaitingResult}");
         // 已消费的本场重复调用也要短路（返回 true 但不再回传），否则会漏进主线结算链。
         if (_resultConsumed) return true;
         if (!IsGridBattle) return false;
@@ -201,6 +244,14 @@ public static class GridMapBattleSession
 
         // 【2026-12-05 钥匙制】遭遇战胜 → 发钥匙（15% 掉 1），刷新 HUD 钥匙计数
         if (won) GridMapUI.Instance?.NotifyGridBattleWon();
+
+        // 【2026-12-06 主人拍板】战斗产出抽奖币：普通 +1、精英 +3、Boss +5。
+        // 赌坊唯一产出口 = 战斗结算，商店买不到，形成「打→赚币→抽」闭环。
+        if (won)
+        {
+            int coins = _arenaIsBoss ? 5 : _arenaBattle ? 3 : 1;
+            GridMapUI.AddGambleCoins(coins);
+        }
 
         // 【2026-12-04 主人拍板】精英 / BOSS 竞技场胜负收尾：
         // 胜 = 立刻清重试窗口 + 备好一件装备（回城后弹，见 RestoreOnTown）；
@@ -228,6 +279,11 @@ public static class GridMapBattleSession
 
         // 【2026-12-05 主人拍板「里程奖励弹窗也去掉吧」】不再弹 BattleSettlementUI 结算面板，
         // 直接回城恢复地图。奖励已在 ReportBattleResult / NotifyGridBattleWon 里落盘，不靠弹窗展示。
+        // 【2026-12-06 修「战后回到冒险界面」】切场景前清掉回城自动开冒险的旗：
+        // RestoreOnTown 里也清了一道，但 TownHubController.Start() 的 ConsumePendingAdventure
+        // 可能先于 sceneLoaded 回调执行 → 旗还在 true → 自动开冒险页盖住地图。
+        // 在源头（切场景前）清掉，两道保险。
+        TownHubController.PendingOpenAdventure = false;
         GameSceneManager.Instance?.LoadTownScene();
         return true;
     }
@@ -258,6 +314,7 @@ public static class GridMapBattleSession
 
     static void RestoreOnTown()
     {
+        Debug.Log("[GridMapDiag] RestoreOnTown called _returningToTown=" + _returningToTown);
         if (!_returningToTown) return;
         _returningToTown = false;
         _resultConsumed = false;   // 回程完成：本场已消费标志归位，避免后续正常主线结算被误短路
@@ -267,6 +324,9 @@ public static class GridMapBattleSession
         //（图用 loading03，与进图的 loading02 区分），盖住回城后的地图重建重活。
         int storyChapter = _pendingPostBossStory;
         _pendingPostBossStory = 0;   // 先取后清，防重入
+        // 【2026-12-06 主人反馈「战后怎么回到冒险界面，没有自动回地图」】格子战胜利出口已短路主线结算，
+        // 但回城页默认会消费 PendingOpenAdventure 自动开冒险页盖住地图；这里在恢复地图前清掉它。
+        TownHubController.PendingOpenAdventure = false;
         GridMapEntryLoading.RunWithLoading(
             () =>
             {
@@ -284,6 +344,9 @@ public static class GridMapBattleSession
             // 【2026-12-04 章末剧情补播】遮罩收完后播章末剧情（GridMapUI.MonoBehaviour 可起协程）
             () =>
             {
+                // 预热/切页可能在这之后把 Town 页签拉到最前：遮罩收完再压一次，确保玩家看到的是地图。
+                if (GridMapUI.Instance != null)
+                    GridMapUI.Instance.transform.SetAsLastSibling();
                 if (storyChapter > 0)
                 {
                     var ui = GridMapUI.Instance;
@@ -291,6 +354,19 @@ public static class GridMapBattleSession
                         ui.PlayPostBossStory(storyChapter);
                     else
                         Debug.LogWarning("[GridMapSession] 章末剧情补播：GridMapUI 未就绪，跳过");
+                }
+                // 【2026-12-06 支线线索链】战后回图：遮罩收完播收尾剧情（奖励已在 ReportBattleResult 落盘）
+                var sqRun = _run;
+                if (sqRun != null && sqRun.SideQuestOutroPending)
+                {
+                    var sqUi = GridMapUI.Instance;
+                    if (sqUi != null)
+                    {
+                        sqRun.ClearSideQuestOutro();
+                        sqUi.PlaySideQuestOutro();
+                    }
+                    else
+                        Debug.LogWarning("[GridMapSession] 支线收尾剧情：GridMapUI 未就绪，待下次回图再播");
                 }
             });
     }
@@ -352,6 +428,10 @@ public static class GridMapBattleSession
         }
         entry.visitedCount = visited;
         entry.totalWalkable = total;
+        // 【2026-12-06】位置 + seed + 已探索位图一并落盘，下次同 seed 重进才能接着上回走。
+        entry.lastSeed = _seed;
+        entry.lastCellIndex = _run != null ? _run.CurCellIndex : -1;
+        entry.exploredBits = _fog != null ? _fog.ToBitList() : new List<int>();
         SaveSystem.Instance?.Save();
         Debug.Log($"[GridMapSession] 第 {_chapterId} 章探索度已保存：{visited}/{total}");
     }

@@ -2,58 +2,13 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// 格子地图「区域斑块」分片（2026-12-04 主人拍板）：
-/// 细支路之外长出 3×3~4×4 的林间空地，制造「一块块可探索区域」。
-/// <para>🔴 只挖 Blocked、遇已有路就停 → 整张图仍是树拓扑，绝不成环，
-/// 必经门卫照旧绕不开（CarveMainPath / CarveOneBranch 的口径不变）。</para>
-/// <para>🔴 同 seed 同结果：所有随机走 Generate 传入的 rnd；循环带 guard 上限防死循环。</para>
+/// 格子地图「区域」分片（2026-12-04 主人拍板）：
+/// 按主路路线切区（盆地、小路、死胡同都有区号），任务/战斗/事件配额全按区落位。
+/// <para>🔴 只读格子状态填区号，不动 kind；生成期钩子为 null 不影响，换章重建一份。</para>
+/// <para>🔴 同 seed 同结果：所有随机走 Generate 传入的 rnd；切区是确定性 BFS。</para>
 /// </summary>
 public static partial class GridMapDefs
 {
-    /// <summary>
-    /// 【2026-12-04 主人拍板「留出一块块可探索的区域才有意思」】
-    /// 从随机一个可走格出发，向四周的 Blocked 格扩出一块空地：
-    /// 30% 概率成 4×4 空地，否则 3×3；frontier 随机取，挖满或没得挖就停。
-    /// 🔴 空地只是「挖开」，不种任务/战斗/事件（那些各有落位步骤），这里只动 kind。
-    /// </summary>
-    static void CarveOneClearing(GridMapData map, System.Random rnd)
-    {
-        int n = map.cells.Length;
-        var starts = new List<int>();
-        for (int i = 0; i < n; i++)
-            if (map.cells[i].kind == GridCellKind.Walkable) starts.Add(i);
-        if (starts.Count == 0) return;
-
-        int pick = starts[rnd.Next(starts.Count)];
-        int col = pick % map.cols, row = pick / map.cols;
-
-        int side = rnd.Next(100) < 30 ? 4 : 3;   // 3×3 为主，偶尔 4×4
-        var cells = new List<int> { pick };
-        Carve(map, col, row);
-
-        int guard = 0;
-        while (cells.Count < side * side && guard++ < n)
-        {
-            var frontier = new List<int>();
-            for (int q = 0; q < cells.Count; q++)
-            {
-                int c = cells[q] % map.cols, r = cells[q] / map.cols;
-                for (int d = 0; d < 4; d++)
-                {
-                    int nc = c + DirCol[d], nr = r + DirRow[d];
-                    if (!map.InBounds(nc, nr)) continue;
-                    int ni = map.Index(nc, nr);
-                    if (map.cells[ni].kind == GridCellKind.Blocked && !frontier.Contains(ni))
-                        frontier.Add(ni);
-                }
-            }
-            if (frontier.Count == 0) break;
-            int next = frontier[rnd.Next(frontier.Count)];
-            cells.Add(next);
-            Carve(map, next % map.cols, next / map.cols);
-        }
-    }
-
     /// <summary>
     /// 【2026-12-04 B 方案】按主路路线切区：盆地、小路一律算「区域」，区号 = 该格最近的主路锚点
     /// 在主路上的推进进度 t（0 起点 → 1 Boss）→ RegionOfProgress 五区。

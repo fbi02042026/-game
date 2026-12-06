@@ -59,7 +59,7 @@ public partial class MercDrawPoolUI : MonoBehaviour
     const int GridCols = 5;
     const float CardW = 200f;
     const float CardH = 150f;
-    const float GridGap = 10f;
+    const float GridGap = 4f;   // 【2026-12-06 主人拍板】列表卡间隔由 10 收紧为 4
     const float GridPad = 10f;
 
     public static MercDrawPoolUI Instance => _instance;

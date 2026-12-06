@@ -108,6 +108,9 @@ public partial class EndlessRunGame
         }
 
         // 与 UnitAnimation.Awake 同口径：OverrideController 未建则建（PlayAnimation 内部会写它）。
+        // 【2026-12-06 修复】预制体序列化的动画列表可能为空（未跑 PopulateAnimationLists），
+        // 照 SPUM 示例 PlayerObj.cs：先检查 allListsHaveItemsExist，空则 PopulateAnimationLists 加载 clips。
+        if (!spum.allListsHaveItemsExist()) spum.PopulateAnimationLists();
         if (spum.OverrideController == null) spum.OverrideControllerInit();
 
         // 跑酷是世界向前滚、角色一直在跑 → 默认 MOVE；该预制体没配 MOVE 才退回 IDLE。

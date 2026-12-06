@@ -197,6 +197,17 @@ public partial class BattleManager
     /// </summary>
     void EnterLiveStartPhase()
     {
+        // 【2026-12-06 主人「进了战斗直接开始战斗 不要开始战斗按钮了」】
+        // 只限格子地图普通战（截图那张带立绘/羁绊/技能栏的横版面板）：面板照常建，
+        // 但「开始战斗」按钮不显示。开打时机不放在本处 —— 本协程走到这里时章节卡/遮罩还没收，
+        // 提前刷首波会在黑卡底下抢跑；改由 BattleStartSequenceCoroutine 队伍进场后
+        // 走同一下面 Waves.cs 补消费分支触发 OnLiveStartFight → DoStartFight。
+        // 精英/BOSS 是俯视竞技场（IsGridEliteArena），仍走原「仅开战」按钮，一字不变。
+        if (AdventureUI.PendingGridMapBattle && !IsGridEliteArena)
+        {
+            BattleEntryDraftPanel.EnterFightOnly(null, hideFightButton: true);
+            return;
+        }
         // 【2026-12-04 主人拍板「精英和BOSS不能抽奖 点开始战斗直接战斗」】
         // 俯视竞技场（格子精英 / 挑战 / 最终 Boss）走「仅开战」面板：逻辑层就不建抽奖按钮，
         // 从根上断掉实时抽入口；其余玩法一字不动走原 LiveMode。判据唯一出口 = IsGridEliteArena。

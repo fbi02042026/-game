@@ -43,6 +43,12 @@ public static class GridMapPopupUI
     const float LeaderPanelMinH = 560f;
     const float ScrollMinH = 300f;
 
+    /// <summary>【2026-12-06 主人要求】格子地图弹窗整体上移量（逻辑像素）：面板中心锚点上抬，prefab 排版不动。</summary>
+    const float PopupVerticalLift = 60f;
+
+    /// <summary>当前由本类开出的弹窗（同类/异类都只留一份，新窗开时旧窗当场收掉）。</summary>
+    static GameObject _activePopup;
+
     /// <summary>任务卡：title ≤6 字、body ≤2 行×14 字；stones/gold 为 0 时奖励行显示里程碑说明。</summary>
     public static void ShowQuest(string title, string body, int stones, int gold, Action onGo = null)
     {
@@ -74,14 +80,15 @@ public static class GridMapPopupUI
     /// 首领确认窗：isBattle=true 显示战力行 + 「过去打」；false 隐藏战力行 + 「过去看看」。
     /// powerText = 玩家战力数字串（"3400"）；null/空 = 不显示战力行。
     /// icon = 首领/精英头像（Events 图标），null 时隐藏头像槽。
+    /// mandatory=true 时隐藏关闭钮 + 暗底点击无效，只留主按钮（必须打/必须去）。
     /// </summary>
     public static void ShowLeader(string title, string body, string powerText, Sprite icon,
-        bool isBattle, Action onFight = null, Action onClose = null)
+        bool isBattle, Action onFight = null, Action onClose = null, bool mandatory = false)
     {
         var go = Spawn(LeaderPath, "GridMapLeaderConfirm");
         if (go == null)
         {
-            StaminaConfirmPopup.ShowChoice(title, body, isBattle ? "过去打" : "过去看看", "先不去",
+            StaminaConfirmPopup.ShowChoice(title, body, isBattle ? "战斗" : "过去看看", "先不去",
                 onFight, onClose);
             return;
         }
@@ -109,9 +116,35 @@ public static class GridMapPopupUI
         if (btnFight != null)
         {
             var lf = btnFight.transform.Find("Label")?.GetComponent<Text>();
-            if (lf != null) lf.text = isBattle ? "过去打" : "过去看看";
+            if (lf != null) lf.text = isBattle ? "战斗" : "过去看看";
         }
-        Wire(go, onClose);
+        if (mandatory)
+        {
+            // 必打：隐藏关闭钮 + 角标 X + 暗底点击无效，只留主按钮
+            var closeBtn = FindBtn(go, "BtnClose");
+            if (closeBtn != null) closeBtn.gameObject.SetActive(false);
+            var closeX = UiFind.Deep(go.transform, "CloseX")?.gameObject;
+            if (closeX != null) closeX.SetActive(false);
+            var dim = UiFind.Deep(go.transform, "Dim")?.GetComponent<Button>();
+            if (dim != null) dim.onClick.RemoveAllListeners();
+            // 关闭钮藏掉后主按钮不能留在右半边（prefab 锚点 0.68）：锚点改 0.5 即居中，
+            // anchoredPosition.x 本来就是 0，不用写布局坐标。
+            // 【2026-12-06 主人「按钮还有点偏下」】底锚 y 53.6 → 83.6：只推纵向 y，
+            // 锚点/canvas 一处不动（铁律 20：纵向 y 排版可留）。
+            if (btnFight != null)
+            {
+                var rt = btnFight.transform as RectTransform;
+                if (rt != null)
+                {
+                    rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0f);
+                    rt.anchoredPosition = new Vector2(rt.anchoredPosition.x, rt.anchoredPosition.y + 30f);
+                }
+            }
+        }
+        else
+        {
+            Wire(go, onClose);
+        }
         WirePrimary(go, "BtnFight", onFight);
     }
 
@@ -157,11 +190,22 @@ public static class GridMapPopupUI
                            "——请先在 Unity 跑 Tools/格子地图/生成弹窗预制体（一次性，生成后禁重跑）。");
             return null;
         }
+        // 【2026-12-06 修「弹窗叠了好几个，点一次只关一个」】同一时刻只留一张格子地图弹窗：
+        // 点格确认窗、到达告知窗等连续触发时，后开的先把前一张收掉，不让玩家逐层点关闭。
+        if (_activePopup != null) UnityEngine.Object.Destroy(_activePopup);
         var go = UnityEngine.Object.Instantiate(prefab);
         go.name = name;
+        _activePopup = go;
         var canvas = go.GetComponent<Canvas>();
         if (canvas != null) UICanvasSetup.RefreshPopup(canvas, GameConfig.UiSort.TownConfirm);
         ApplyArt(go);   // 素材 guid 是 56 字符串，prefab 引用必 Missing——按节点名路径加载赋图（铁律 16）
+        // 【2026-12-06 主人要求「地图上的弹窗往上移一些」】面板中心锚点上抬（任务卡/首领窗=Panel，
+        // 卷轴窗=Scroll）；锚点/prefab 排版不动，只推纵向 y（铁律 20：纵向 y 排版可留）。
+        var popupPanel = go.transform.Find("Panel") as RectTransform;
+        if (popupPanel == null) popupPanel = go.transform.Find("Scroll") as RectTransform;
+        if (popupPanel != null)
+            popupPanel.anchoredPosition =
+                new Vector2(popupPanel.anchoredPosition.x, popupPanel.anchoredPosition.y + PopupVerticalLift);
         return go;
     }
 
@@ -188,12 +232,18 @@ public static class GridMapPopupUI
         }
     }
 
-    /// <summary>接线唯一出口：Dim / 副按钮（首领窗「关闭」）= 关窗 + onClose。</summary>
+    /// <summary>接线唯一出口：Dim / 右上角 X / 副按钮（首领窗「关闭」）= 关窗 + onClose。</summary>
     static void Wire(GameObject go, Action onClose)
     {
         var dim = UiFind.Deep(go.transform, "Dim")?.GetComponent<Button>();
         if (dim != null)
             dim.onClick.AddListener(() => { UnityEngine.Object.Destroy(go); onClose?.Invoke(); });
+
+        // 【2026-12-06 主人报「点右上角关闭无反应」】CloseX 在 prefab 里有 Button 但从没接过监听，
+        // 补到这里：与 Dim/副按钮同一出口（先关窗再回调）。mandatory 分支走不到 Wire（CloseX 已隐藏），不受影响。
+        var closeX = FindBtn(go, "CloseX");
+        if (closeX != null)
+            closeX.onClick.AddListener(() => { UnityEngine.Object.Destroy(go); onClose?.Invoke(); });
 
         var secondary = FindBtn(go, "BtnClose");
         if (secondary != null)
@@ -223,7 +273,10 @@ public static class GridMapPopupUI
         if (panel == null) return;
         Canvas.ForceUpdateCanvases();
         float shift = body.preferredHeight - bodyDefaultH;
-        if (Mathf.Abs(shift) < 1f) return;
+        // 【2026-12-06 修「正文和装饰重叠」】正文比默认短时不再收紧面板、把 Divider/Power 往上推：
+        // 原来的负 shift 会把分隔线推进行文区，视觉上就是字压着装饰。短文本留空即可。
+        if (shift < 0f) shift = 0f;
+        if (shift < 1f) return;
 
         var size = panel.sizeDelta;
         size.y = Mathf.Max(minH, size.y + shift);

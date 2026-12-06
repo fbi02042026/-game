@@ -1,3 +1,4 @@
+using System.Collections;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -20,8 +21,16 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
     /// 2026-12-02 主人复测定为 26（装饰最下像素与地块对齐后再上抬 26px，正好）。只影响遮挡，不影响地块。
     /// </summary>
     public const float BlockLift = 26f;
-    public const float IconHeight = 82f;
-    public const float IconMaxWidth = 122f;
+    /// <summary>
+    /// 【2026-12-06 主人拍板「石门再往上移一点」】门图在通用 BlockLift(26) 之上的额外上抬（px）。
+    /// 12-06 门图 0.5→0.8 放大后底边会自然下沉约 38px，上抬把拱门拉回视觉中心。只作用于 entry/bossgate 门格。
+    /// </summary>
+    public const float GateLiftExtra = 20f;
+    // 【2026-12-06 主人「营地什么的图标再大一点」】82→96 / 122→142（约 +17%），
+    // 所有走 _icon 的事件图标（营地/商店/休息/剧情/事件等）经 IconSizeOf 等比放大；
+    // 宝箱(118)与小生物(66)是独立实体，不走此值，保持原样。
+    public const float IconHeight = 96f;
+    public const float IconMaxWidth = 142f;
 
     // 【2026-12-04 主人拍板】未探索不再是黑色遮罩，改成浅色云雾：
     // 按格 variant 抖出 4 档明暗（像云的厚薄），冷色偏蓝；已探索 6 成记忆，视野内全亮。
@@ -32,7 +41,9 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
         new Color(0.88f, 0.90f, 0.95f),
         new Color(0.78f, 0.83f, 0.91f),
     };
-    const float FogTintExplored = 0.62f;
+    // 【2026-12-06 主人反馈「开放的地块应该始终都是亮的」】曾经走过（Explored）与当前视野内（Visible）
+    // 同亮度：不再按玩家周围一圈分级压暗；只有未探索（Hidden）才盖云雾。
+    const float FogTintExplored = 1f;
     // 不可走格 / 已消耗图标的固有色（原有口径不变，与迷雾明度相乘合成）
     const float BlockedGroundTint = 0.72f;
     const float ConsumedIconTint = 0.55f;
@@ -61,7 +72,7 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
     // 0 = 完全不显示（波前还没到），1 = 正常大小。显现时整格各层一起从 0 放大弹出。
     float _blockBaseScale = 1f;
     float _appear = 1f;
-    // 【2026-12-04 门图层级】当前格的装饰层上移量：普通装饰 26，entry/bossgate 门图 0（对准地面）
+    // 【2026-12-06 更新】当前格的装饰层上移量：普通装饰 26；entry/bossgate 门图 26+GateLiftExtra（Bind 里叠加）。
     float _blockLift = BlockLift;
     // 迷雾状态与两个固有压暗口径分开存，颜色统一在 ApplyTint 合成，互不覆盖
     GridFogState _fogState = GridFogState.Visible;
@@ -73,6 +84,8 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
     bool _consumed;
     // 该格"有没有事件图标"的固有状态：与 enabled 分开，Hidden 关掉后 Visible 才能再打开
     bool _hasIcon;
+    // 【2026-12-06 主人拍板】所有格子都不要白底图标框，图标直接放地块上
+    bool _hideIconBg;
 
     public int Col { get { return _col; } }
     public int Row { get { return _row; } }
@@ -112,6 +125,11 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
 
         tile._icon = tile.MakeImage(iconParent, "Icon", Vector2.zero, new Vector2(IconHeight, IconHeight));
         tile._iconRt = tile._icon.rectTransform;
+        // 【2026-12-06 主人拍板】白底框全去掉后图标直接贴地块：营地等事件图标统一加黑描边，
+        // 与草地拉开轮廓。挂在 _icon 上随节点池化复用；enabled / 缩放 / consumed 灰度由 Image 自身驱动，描边自动跟随。
+        var iconOutline = tile._icon.gameObject.AddComponent<Outline>();
+        iconOutline.effectColor = new Color(0f, 0f, 0f, 0.85f);
+        iconOutline.effectDistance = new Vector2(1.2f, -1.2f);
         // 🔴 2026-12-03：定稿 §3.4b/预览 ICON_FOOT=0 —— 图标底边中点必须落在菱形中心(格心)，
         // 旧代码在 Bind 里多写 +10 让所有图标整体飘高 10px，与预览不一致。
         tile._iconRt.pivot = new Vector2(0.5f, 0f);
@@ -152,6 +170,8 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
         _row = row;
         _blocked = cell.kind == GridCellKind.Blocked;
         _consumed = cell.consumed;
+        // 【2026-12-06 主人拍板】所有格子都不要白底图标框，图标直接放地块上
+        _hideIconBg = true;
         // 【2026-12-04】云雾档位：variant 低 2 位取 4 档明暗，未探索格按它抖出云的厚薄
         _mistIdx = cell.variant % 4;
         _fogSprite = fogSprite;
@@ -165,6 +185,10 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
         // 【2026-12-04 主人二次拍板】门图要在装饰层"跟其他装饰一样"处理：统一用 BlockLift 上移。
         // 【2026-12-04 主人反馈】水面是平的，不应上移：Water → 0（贴地），其余装饰 → BlockLift(26)。
         _blockLift = cell.blockKind == GridBlockKind.Water ? 0f : BlockLift;
+        // 【2026-12-06 主人拍板「石门再往上移一点」】门格在通用上移之上再抬 GateLiftExtra；
+        // 普通装饰（树/石/崖/水）不受影响。
+        if (cell.groundKind == GridGroundKind.Entry || cell.groundKind == GridGroundKind.BossGate)
+            _blockLift += GateLiftExtra;
         _appear = 1f;
         Root.anchoredPosition = basePos;
         if (Root != null) Root.localScale = Vector3.one;
@@ -201,8 +225,9 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
             if (show)
             {
                 _iconRt.sizeDelta = iconSize;
-                // basePos.y = tileCenter.y + 5（菱心补偿），再减 5 → 图标底边正好落在格心
-                _iconRt.anchoredPosition = basePos + new Vector2(0f, -5f);
+                // 【12-06 主人「营地图标在地块上的位置往上点」】-5 → +10：图标底边从格心抬到格心上方
+                // 15px（basePos.y 已含菱心补偿 +5）。只动 y，尺寸/锚点/x 不变。
+                _iconRt.anchoredPosition = basePos + new Vector2(0f, 10f);
                 _iconBasePos = _iconRt.anchoredPosition;
                 // 颜色不在这里定：consumed × 迷雾在 ApplyTint 一次合成
             }
@@ -211,7 +236,8 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
         if (_iconBg != null)
         {
             // 底框 = 图标尺寸四周各外扩 Pad，中心对齐图标；没图标的格（含阻挡格）一律不画
-            bool showBg = cell.kind != GridCellKind.Blocked && icon != null;
+            // 【2026-12-06】全部格子不要白底框（_hideIconBg 恒 true）
+            bool showBg = cell.kind != GridCellKind.Blocked && icon != null && !_hideIconBg;
             _iconBg.enabled = showBg;
             if (showBg)
             {
@@ -295,7 +321,7 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
         }
         if (_iconBg != null)
         {
-            _iconBg.enabled = _hasIcon && !hidden;
+            _iconBg.enabled = _hasIcon && !hidden && !_hideIconBg;
             if (_iconBg.enabled)
             {
                 float b = _fogState == GridFogState.Explored ? FogTintExplored : 1f;
@@ -353,9 +379,48 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
         if (_fogRt != null) _fogRt.localScale = new Vector3(p, p, 1f);
     }
 
+    /// <summary>
+    /// 【2026-12-06 主人拍板】踩地脉冲：玩家踩上一格，整格向下沉再回弹（easeOutBack 轻微过冲）。
+    /// 复用 SetRippleOffset 的四层同走机制（Ground/装饰/图标/迷雾一起动），不新增节点。
+    /// </summary>
+    const float StepSinkDepth = 6f;
+    const float StepSinkDown = 0.08f;
+    const float StepSinkUp = 0.16f;
+    Coroutine _sinkCo;
+
+    public void PlayStepSink()
+    {
+        if (_sinkCo != null) StopCoroutine(_sinkCo);
+        _sinkCo = StartCoroutine(CoStepSink());
+    }
+
+    IEnumerator CoStepSink()
+    {
+        float t = 0f;
+        while (t < StepSinkDown)
+        {
+            t += Time.unscaledDeltaTime;
+            SetRippleOffset(-StepSinkDepth * Mathf.SmoothStep(0f, 1f, t / StepSinkDown));
+            yield return null;
+        }
+        t = 0f;
+        while (t < StepSinkUp)
+        {
+            t += Time.unscaledDeltaTime;
+            float p = t / StepSinkUp;
+            const float s = 1.70158f;   // 标准 back 过冲
+            float os = 1f + (s + 1f) * (p - 1f) * (p - 1f) * (p - 1f) + s * (p - 1f) * (p - 1f);
+            SetRippleOffset(-StepSinkDepth * (1f - os));   // 【2026-12-06 修】回弹阶段：1-os 从 1→0，offset 从 -6→0（原来 os 0→1 导致又往下沉）
+            yield return null;
+        }
+        SetRippleOffset(0f);
+        _sinkCo = null;
+    }
+
     /// <summary>回收到池：解除绑定并隐藏，不销毁节点。</summary>
     public void Recycle()
     {
+        if (_sinkCo != null) { StopCoroutine(_sinkCo); _sinkCo = null; }   // 踩地动画别写到已回池的节点上
         _col = -1;
         _row = -1;
         _hasIcon = false;
@@ -394,7 +459,7 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
     /// <summary>
     /// 【2026-12-03 主人反馈"点 A 走到的不是 A"】热区必须是菱形，不能是 256×256 方形。
     /// Ground 是方形 Image，相邻格的方形角会互相盖住，点在缝隙里会命中后面/前面的格子。
-    /// 这里按真实顶面菱形（半宽 121.5 / 半高 100，菱心在贴图上相对图幅中心下移 5px）做命中判定。
+    /// 这里按真实顶面菱形（半宽 121.5 / 半高 100）做命中判定。
     /// </summary>
     public bool IsRaycastLocationValid(Vector2 sp, Camera eventCamera)
     {
@@ -402,14 +467,15 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
         Vector2 local;
         if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(_ground.rectTransform, sp, eventCamera, out local))
             return false;
-        // _ground 根节点中心 = 格心 + 5 补偿；菱心在贴图上比图幅中心低 5px，
-        // 所以菱心在 _ground 局部坐标里是 (0, -5)，不能直接拿 local.y 当菱心偏移。
-        // 不补这 5px 时热区整体比画面上的菱形高 5px，点贴着下沿会落到相邻格。
-        // 【2026-12-04 修「点 A 走到的不是 A」】热区分母必须用「格心间距」而不是「图像菱形尺寸」：
-        // 图像菱形半宽 121.5 / 半高 100，但格心 Voronoi 实际只到 119 / 65（StepX/StepY）。
-        // 用图像尺寸会让相邻格热区大片重叠，点在两格之间就命中上层格 → 坐标偏一格。
-        float nx = Mathf.Abs(local.x) / 119f;
-        float ny = Mathf.Abs(local.y + 5f) / 65f;
+        // 🔴 2026-12-06 修「点击坐标有时偏移」：菱心补偿必须用「顶面菱形实测菱心」(Map.cs 真源 y=127.5)，
+        // 不能用 DiamondCenterY=133（含厚度侧面口径）。两者差 5.5px：
+        // 旧代码 local.y+5 假设菱心在 local.y=-5（贴图 y=133），但玩家看到/点的是顶面菱形（贴图 y=127.5 → local.y=+0.5）。
+        // 热区比可见菱形低了 5.5px → 点菱形上沿 miss（命中上面格）、点下沿外误命中下面格。
+        // 改为 local.y-0.5，热区与可见菱形对齐。
+        // 热区分母仍是图像菱形 121.5/100（不是格心间距 119/85）：StepY=85 < 半高 100，相邻行重叠 ~30px，
+        // 用格心间距时重叠区前排判不中、后排判中 → 点下面那格命中上面一格。121.5/100 + 层内排序修正。
+        float nx = Mathf.Abs(local.x) / GridMapUI.TileHalfW;
+        float ny = Mathf.Abs(local.y - 0.5f) / GridMapUI.TileHalfH;
         return nx + ny <= 1f;
     }
 }

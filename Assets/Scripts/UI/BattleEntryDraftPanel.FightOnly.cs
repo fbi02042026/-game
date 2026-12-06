@@ -15,8 +15,12 @@ public partial class BattleEntryDraftPanel
     /// <summary>
     /// 仅开战入口：建面板、只亮「开始战斗」按钮，零抽奖入口。
     /// 拿不到面板直接回调开打（与 <see cref="EnterLiveStart"/> 同款防卡死口径）。
+    /// <para>hideFightButton=true（2026-12-06 格子地图普通战「进战斗直接开打」）：面板照常建、
+    /// 但「开始战斗」按钮整块不显示；开打时机由 BattleManager 在队伍进场后走同一出口触发，
+    /// 本处只管藏按钮、不提前刷首波（否则会在章节卡/遮罩底下抢跑）。
+    /// 精英/BOSS 走默认 false，按钮与行为一字不变。</para>
     /// </summary>
-    public static void EnterFightOnly(Action onFight)
+    public static void EnterFightOnly(Action onFight, bool hideFightButton = false)
     {
         var ui = Ensure();
         if (ui == null || !ui.gameObject.activeInHierarchy)
@@ -26,10 +30,10 @@ public partial class BattleEntryDraftPanel
             onFight?.Invoke();
             return;
         }
-        ui.BeginFightOnly(onFight);
+        ui.BeginFightOnly(onFight, hideFightButton);
     }
 
-    void BeginFightOnly(Action onFight)
+    void BeginFightOnly(Action onFight, bool hideFightButton = false)
     {
         Build();
         // 与 BeginLive 同构的状态落位，但 _liveMode=false：不进实时抽体系
@@ -49,11 +53,13 @@ public partial class BattleEntryDraftPanel
         if (_backpackBtn != null) _backpackBtn.gameObject.SetActive(false);
 
         // 面板几何按展开态一步落位（不播动画，10-31 口径），但顶部只留「开始战斗」
-        if (_continueBtn != null) _continueBtn.gameObject.SetActive(true);
+        // 【2026-12-06 主人「进战斗直接开打 不要开始战斗按钮」】hideFightButton 时按钮整块不显示。
+        if (_continueBtn != null) _continueBtn.gameObject.SetActive(!hideFightButton);
         _expanded = true;
         ApplyPanelState(1f);
         _liveDrawHintShown = true;   // 压住「币够没抽」引导（本模式无抽奖，永不该弹）
         _liveDrawnThisStage = true;
-        Debug.Log("[BattleEntryDraftPanel] 仅开战模式：抽奖入口已全部关闭，等待点「开始战斗」");
+        Debug.Log("[BattleEntryDraftPanel] 仅开战模式：抽奖入口已全部关闭，"
+                  + (hideFightButton ? "格子地图普通战不显示「开始战斗」" : "等待点「开始战斗」"));
     }
 }

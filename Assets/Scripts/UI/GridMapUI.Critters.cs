@@ -22,7 +22,7 @@ public partial class GridMapUI
     const float CritterFleeStepSec = 0.13f;   // 逃跑每步耗时
     const int CritterFleeSteps = 3;           // 跑几步后消失
     const float CritterNoPathFadeSec = 0.35f; // 无路可逃时原地缩没的时长
-    const float FogTintMulExplored = 0.62f;   // 与 GridMapTile.FogTintExplored 同口径
+    const float FogTintMulExplored = 1f;      // 与 GridMapTile.FogTintExplored 同口径：开放地块恒亮
     const float CritterGroundPivotPx = 8f;    // 落地类画布底 8px 对齐格心（主人切图口径）
 
     class CritterView
@@ -109,7 +109,12 @@ public partial class GridMapUI
             };
             if (c.closedF == null || c.closedF[0] == null) continue;
             if (!MakeCritterImage(i, out c.img, out c.rt)) continue;
-            ApplyFramePivot(c.img, c.closedF[0], CritterDefs.ChestHeightPx, 0f);   // 箱底落格心
+            // 【2026-12-06 主人拍板】宝箱描边跟营地统一：与 GridMapTile.Create 的 _icon 同款黑 Outline
+            // （黑 0.85、1.2px）。只给宝箱挂，小生物不加——MakeCritterImage 是两者共用出口。
+            var chestOutline = c.img.gameObject.AddComponent<Outline>();
+            chestOutline.effectColor = new Color(0f, 0f, 0f, 0.85f);
+            chestOutline.effectDistance = new Vector2(1.2f, -1.2f);
+            ApplyFramePivot(c.img, c.closedF[0], CritterDefs.ChestHeightPx, 0f, CritterDefs.ChestMaxWidthPx);   // 箱底落格心
             c.mode = 0;
             c.shakeCooldown = Random.Range(2.5f, 6.5f);   // 摇晃时机是纯表现，不入 seed
             _chestViews.Add(c);
@@ -158,14 +163,17 @@ public partial class GridMapUI
     /// 统一换帧出口：按帧图比例定显示尺寸（超宽按 CritterMaxWidthPx 反缩）并设枢轴。
     /// pivotY ≥ 0 直接用；pivotY < 0 = 落地类按画布底 8px 动态算（主人切图口径）。
     /// </summary>
-    static void ApplyFramePivot(Image img, Sprite s, float heightPx, float pivotY)
+    static void ApplyFramePivot(Image img, Sprite s, float heightPx, float pivotY, float maxWidthPx = 0f)
     {
         if (s == null) { img.enabled = false; return; }
         img.sprite = s;
         float w = s.rect.width * heightPx / Mathf.Max(1f, s.rect.height);
-        if (w > CritterDefs.CritterMaxWidthPx)
+        // 【2026-12-06】宝箱传 ChestMaxWidthPx(142)，不再被小生物的 96 上限反缩；
+        // 不传(0)的小生物保持 CritterMaxWidthPx=96 原样。
+        float limit = maxWidthPx > 0f ? maxWidthPx : CritterDefs.CritterMaxWidthPx;
+        if (w > limit)
         {
-            w = CritterDefs.CritterMaxWidthPx;
+            w = limit;
             heightPx = s.rect.height * w / Mathf.Max(1f, s.rect.width);
         }
         img.rectTransform.sizeDelta = new Vector2(w, heightPx);
@@ -295,7 +303,7 @@ public partial class GridMapUI
                     {
                         c.mode = 0;
                         c.frame = 0;
-                        ApplyFramePivot(c.img, c.closedF[0], CritterDefs.ChestHeightPx, 0f);
+                        ApplyFramePivot(c.img, c.closedF[0], CritterDefs.ChestHeightPx, 0f, CritterDefs.ChestMaxWidthPx);
                         c.shakeCooldown = Random.Range(4f, 8f);
                     }
                     break;
@@ -341,7 +349,7 @@ public partial class GridMapUI
                 done = true;
             }
         }
-        ApplyFramePivot(c.img, frames[c.frame], CritterDefs.ChestHeightPx, 0f);
+        ApplyFramePivot(c.img, frames[c.frame], CritterDefs.ChestHeightPx, 0f, CritterDefs.ChestMaxWidthPx);
         return done;
     }
 

@@ -293,7 +293,7 @@ public partial class MercObtainPopupUI : MonoBehaviour
             // 这里的 Star 不再参与显示；沿用 offer.star 只是把卡数据填完整。
             Star = Mathf.Clamp(offer.star < 1 ? 1 : offer.star, 1, MaxStarNodes)
         };
-        if (!ui.Fill(card, showSquadMates: false)) { ui.Close(); return; }
+        if (!ui.Fill(card)) { ui.Close(); return; }
         ui._recruitMode = true;
         ui._tryBuy = tryBuy;
         ui._onReplace = null;

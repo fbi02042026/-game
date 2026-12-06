@@ -13,16 +13,27 @@ using UnityEngine;
 /// </summary>
 public static class GridMapChapterBg
 {
-    const string Dir = "UI/Art/世界地图/";
+    // 【12-06 主人拍板】格子地图背景改用冒险页整页图 + 同款模糊材质；旧 CPU 模糊流水线停用但不删。
+    const string Dir = "UI/Art/Adventure/StageIcons/Big/";
     const int ChapterCount = 8;
+    // 数组按 1~8 章顺序；Resources.Load 路径省略 .jpg 扩展名（与 AdventureUI 同口径）。
+    static readonly string[] ChapterFiles = { "森林", "亡灵", "雨林", "田野", "海岸", "洞穴", "熔岩", "冰川" };
 
-    /// <summary>模糊后贴图的长边像素：越小越糊。64 在 720 宽屏上是一团柔光，正好。</summary>
-    const int BlurLongSide = 64;
-    /// <summary>降采样后再跑几遍 3×3 均值。2 遍足够抹掉像素块，再多就成一坨色斑。</summary>
-    const int BlurPasses = 2;
+    /// <summary>
+    /// 模糊后贴图的长边像素。
+    /// 【12-06 主人选 C「保持浮岛、把模糊背景做得更像场景」】64 太糊，整屏就是一团绿叶色斑、看不出是什么；
+    /// 提到 160 后树冠/瀑布/浮岛轮廓都能辨认，才像"远方的山河"。仍由 Tint 0.62 压暗、暗角压边，不抢地图。
+    /// </summary>
+    const int BlurLongSide = 160;
+    /// <summary>降采样后跑 1 遍 3×3 均值即可：160 分辨率下 2 遍会把刚显出的轮廓又抹平回色斑。</summary>
+    const int BlurPasses = 1;
 
-    /// <summary>整体压暗 + 略偏冷：背景只做氛围，不能比地图亮。</summary>
-    public static readonly Color Tint = new Color(0.40f, 0.42f, 0.48f, 1f);
+    /// <summary>
+    /// 【2026-12-06 三次修「背景怎么还是黑的」】原 0.40 压太狠：模糊图合成后亮度仅 ~38/255，
+    /// 整屏读成一片黑，主人两次反馈「黑的」。提到 0.62——模糊插画能看清轮廓与色块，
+    /// 仍比地图 tiles 暗，不会抢地图。
+    /// </summary>
+    public static readonly Color Tint = new Color(0.62f, 0.64f, 0.68f, 1f);
 
     static readonly Dictionary<int, Sprite> _cache = new Dictionary<int, Sprite>();
 
@@ -32,25 +43,16 @@ public static class GridMapChapterBg
         int ch = Mathf.Clamp(chapter, 1, ChapterCount);
         if (_cache.TryGetValue(ch, out Sprite cached) && cached != null) return cached;
 
-        Sprite src = Resources.Load<Sprite>(Dir + ch);
+        string path = Dir + ChapterFiles[ch - 1];
+        Sprite src = Resources.Load<Sprite>(path);
         if (src == null || src.texture == null)
         {
-            Debug.LogError("[GridMapChapterBg] 缺图: " + Dir + ch);
+            Debug.LogError("[GridMapChapterBg] 缺图: " + path);
             return null;
         }
 
-        Texture2D tex = BuildBlurred(src.texture);
-        if (tex == null)
-        {
-            Debug.LogError("[GridMapChapterBg] 模糊贴图生成失败: " + Dir + ch);
-            return null;
-        }
-
-        Sprite sp = Sprite.Create(tex, new Rect(0f, 0f, tex.width, tex.height),
-            new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
-        sp.name = "GridMapChapterBg_" + ch;
-        _cache[ch] = sp;
-        return sp;
+        _cache[ch] = src;
+        return src;
     }
 
     // ─────────────────────────────────────────────────────────────
@@ -70,6 +72,34 @@ public static class GridMapChapterBg
 
         Color32[] small = Downsample(full, sw, sh, dw, dh);
         Blur3x3(small, dw, dh, BlurPasses);
+
+        // 【2026-12-06 二次修「左下角还是有大片黑的区域」】
+        // 上次只把 alpha 强制 255 不够：Downsample 对「完全透明块」写入的是 RGB=(0,0,0)，
+        // 强制不透明后浮岛轮廓外就成了纯黑，再叠暗角/Dim → 截图采样 (3,3,5) 近纯黑。
+        // 正解：透明区填「可见区平均色 × 压暗系数」，让它像远处雾中的雨林而不是黑洞。
+        float rSum = 0f, gSum = 0f, bSum = 0f, aSum = 0f;
+        for (int i = 0; i < small.Length; i++)
+        {
+            Color32 c = small[i];
+            float a = c.a / 255f;
+            rSum += c.r * a; gSum += c.g * a; bSum += c.b * a; aSum += a;
+        }
+        if (aSum <= 0.001f)
+        {
+            Debug.LogError("[GridMapChapterBg] 章节插画全透明，无法取氛围色: " + Dir);
+            return null;
+        }
+        float invA = 1f / aSum;
+        const float FillDarken = 0.85f;   // 氛围色整体压暗，不能比地图亮（0.72 偏黑，提到 0.85）
+        byte fr = (byte)Mathf.Clamp(Mathf.RoundToInt(rSum * invA * FillDarken), 0, 255);
+        byte fg = (byte)Mathf.Clamp(Mathf.RoundToInt(gSum * invA * FillDarken), 0, 255);
+        byte fb = (byte)Mathf.Clamp(Mathf.RoundToInt(bSum * invA * FillDarken), 0, 255);
+        for (int i = 0; i < small.Length; i++)
+        {
+            Color32 c = small[i];
+            if (c.a < 8) c = new Color32(fr, fg, fb, 255);   // 近全透明像素（含边缘）统一铺氛围色
+            small[i] = new Color32(c.r, c.g, c.b, 255);
+        }
 
         var tex = new Texture2D(dw, dh, TextureFormat.RGBA32, false);
         tex.name = "GridMapChapterBgBlur";

@@ -31,9 +31,10 @@ public partial class AdventureUI
             else if (main)
             {
                 // 【2026-12-03 主人「不是全换成新章节玩法了吗，第4关是哪来的」】
-                // 主线已整章改为格子地图玩法：信息面板标题不再写「第N关 / 第N关 关名」，
-                // 只写选中的章节地图名（与顶部 Newstage 标题同源 GetChapterMapName）。
-                stageNameLabel.text = GameConfig.GetChapterMapName(_selectedChapter);
+                // 主线已整章改为格子地图玩法：信息面板标题不再写「第N关 / 第N关 关名」。
+                // 【12-05 主人「这个应该带上第1章」】标题带章号：GetChapterTitleText
+                // （「第一章  暮影森林」），与 Newstage 章节条同源；牌宽 209.5 放得下，字号不动。
+                stageNameLabel.text = GameConfig.GetChapterTitleText(_selectedChapter);
             }
             else stageNameLabel.text = ModeLabel(_selectedMode);
         }

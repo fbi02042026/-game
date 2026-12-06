@@ -23,9 +23,11 @@ public partial class GridMapUI
         if (cell.kind == GridCellKind.Spot) { GrantSpotReward(idx); return; }   // 【2026-12-03 探索层】采集点：踩上即得，不弹窗
         if (cell.kind == GridCellKind.Rest) { GrantRestReward(idx); return; }   // 【2026-12-03】歇脚地真回体力（一次性）
         if (cell.kind == GridCellKind.Chest) { GrantChestReward(idx); return; }
-        // 【2026-12-05 主人拍板】Story / SideQuest 格不再踩上自动触发：改为点击图标触发（见 OnTileClicked）。
-        // 玩家踩上去只走路不弹窗，点图标才弹任务卡——避免走路经过剧情/支线格被反复打断。
-        // 剧情 / 事件的具体文案与图标走 grid_map_event.csv（按 contentId 取）；没绑内容回退类型默认图与文案
+        // 【2026-12-06 主人「点击地块不立即弹窗，走到该地块再弹」】剧情格只在踩上时弹任务卡；
+        // 点击图标不再立即弹（见 OnTileClicked 的 Story 分支：只铺路 + 标记），到这里才弹。
+        if (cell.kind == GridCellKind.Story) { ShowQuestNodeCard(idx); return; }
+        // 剧情/支线已各有专属出口（Story=任务卡，SideQuest=SideQuest.cs 线索链）；
+        // 这里只处理其余事件格告知。文案与图标走 grid_map_event.csv（按 contentId 取）；没绑内容回退类型默认图与文案。
         Sprite icon = GetIconByName(GridMapEventNotice.IconNameOf(cell.contentId));
         if (icon == null) icon = GetIcon(cell.kind);
         GridMapEventNotice.Show(cell.kind, icon, cell.contentId);
@@ -55,20 +57,14 @@ public partial class GridMapUI
         // 【2026-12-05 主人拍板】任务卡换「任务卡」新皮（GridMapPopupUI.ShowQuest，prefab 版）；
         // 正文只留 AutoDesc，奖励行由 UI 侧按 stones/gold 渲染（数值口径照 QuestPanelUI.RefreshMain）。
         string body = MainQuestDefs.AutoDesc(cur.Value);
-        GridMapPopupUI.ShowQuest(cur.Value.title, body, cur.Value.rewardStones, cur.Value.rewardGold, null);
+        // 【2026-12-06 主人拍板「前往=自动走」】点前往：关窗后自动寻路到当前主线目标格并一路走过去。
+        // 复用 OnTileClickedWalk（A* 铺路 + CoWalk 连续走），与玩家手动点格同一出口。
+        GridMapPopupUI.ShowQuest(cur.Value.title, body, cur.Value.rewardStones, cur.Value.rewardGold,
+            () =>
+            {
+                if (_run == null || !_run.CurrentQuestCell(out int col, out int row)) return;
+                OnTileClickedWalk(col, row, _run.Data.Index(col, row));
+            });
     }
-
-    /// <summary>
-    /// 【2026-12-05 支线】SideQuest 格点击触发：弹支线任务卡（复用 GridMapEventNotice 文案+图标）。
-    /// </summary>
-    void ShowSideQuestCard(int idx)
-    {
-        var cell = _run.Data.cells[idx];
-        Sprite icon = GetIconByName(GridMapEventNotice.IconNameOf(cell.contentId));
-        if (icon == null) icon = GetIcon(GridCellKind.SideQuest);
-        GridMapEventNotice.Show(GridCellKind.SideQuest, icon, cell.contentId);
-        // 标记已查看（consumed = true，回头路不重复弹）
-        cell.consumed = true;
-        _run.Data.cells[idx] = cell;
-    }
+    // 【2026-12-06】支线格点击逻辑已搬至 GridMapUI.SideQuest.cs（线索链自闭环），旧"弹一句就 consumed"实现删净。
 }

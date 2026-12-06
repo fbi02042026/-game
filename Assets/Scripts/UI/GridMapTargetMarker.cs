@@ -12,14 +12,17 @@ public class GridMapTargetMarker : MonoBehaviour
 {
     const string MarkerPath = "UI/Art/格子地图/grid_mark_arrow";
     const float MarkerSize = 88f;       // 与地块比例：素材 128 画布、内容约 69×93
-    const float DropFromY = 92f;        // 起点在格心上方
+    /// <summary>【2026-12-06 主人「点击地块的箭头动画整体往上20%」】起点/终点抬高量统一 ×1.2：
+    /// 92→110.4、34.4→41.28。主人反馈「还是没有往上移」，再追加 ×1.2：
+    /// 110.4→132.48、41.28→49.536。只改落点高度，尺寸/缩放/时长/素材一律不动。</summary>
+    const float DropFromY = 132.48f;    // 起点在格心上方（原 92 → 110.4 → 132.48）
     /// <summary>
     /// 【2026-12-05 主人拍板「箭头尖端落在地块顶面中心，不算厚度」】
     /// 素材实测（alpha 扫描）：内容 bbox (17,17)-(114,115)，即箭头尖端在画布 y=114，
     /// pivot(0.5,0.5)=64 → 尖端在 pivot 下方 50px；MarkerSize=88 时画布偏移 = 50×88/128 = 34.4px。
-    /// 落点抬高 34.4，尖端正好停在格心（顶面菱心=地面中心），不会扎进地块厚度里。
+    /// 落点抬高 49.536（原 34.4 → 41.28 → 49.536，主人 12-06 两次要求上移），尖端比格心更高。
     /// </summary>
-    const float TipRaiseY = 34.4f;
+    const float TipRaiseY = 49.536f;
     const float StartScale = 1.45f;     // 从上到下同步 大→小
     const float EndScale = 0.72f;
     const float Duration = 0.42f;

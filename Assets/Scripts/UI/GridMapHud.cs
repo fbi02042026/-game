@@ -23,11 +23,23 @@ public class GridMapHud : MonoBehaviour
     const float SettingsBtnW = 88f;
     const float SettingsBtnH = 44f;
     const float SettingsBtnRight = 16f;
-    const float SettingsBtnTop = 112f;
+    // 【2026-12-06 修「设置按钮压在体力资源条上」】旧值 80（按钮顶 80、底 124）整段落在资源条
+    // （复用大厅 TopBar，底≈132）里，齿轮盖住体力数字。下移到资源条底之下；抽奖币行按此值跟随。
+    const float SettingsBtnTop = 140f;
+    /// <summary>【2026-12-06 主人拍板】罗盘/诱饵购买价（金币）与持续时间（秒）。</summary>
+    const int CompassPrice = 100;
+    const int BaitPrice = 100;
+    const float ItemDuration = 600f;   // 10 分钟
+    /// <summary>罗盘/诱饵图标边长（旧 80×28 扁条，preserveAspect 后可见很小；改 64×64 方形放大）。</summary>
+    const float CompassBaitIcon = 64f;
 
-    Text _level;
-    Text _quest;
     Text _keyCount;
+    Text _gambleCoinText;
+    Text _tileBuffText;
+    Text _compassTimer;
+    Text _baitTimer;
+    GridMapNameplate _nameplate;
+    GridMapQuestBar _questBar;
     GridMapChapterLabel _chapterLabel;
     GridMapSquadBar _squadBar;
     GridMapLegendBtn _legendBtn;
@@ -48,110 +60,92 @@ public class GridMapHud : MonoBehaviour
         root.offsetMin = Vector2.zero;
         root.offsetMax = Vector2.zero;
 
-        // 头像：复用统一出口（mask + icon + kuang 三层），不另画一套。
-        var av = new GameObject("Avatar", typeof(RectTransform), typeof(Image));
-        av.transform.SetParent(go.transform, false);
-        var avRt = av.GetComponent<RectTransform>();
-        avRt.anchorMin = avRt.anchorMax = new Vector2(0f, 1f);
-        avRt.pivot = new Vector2(0f, 1f);
-        avRt.anchoredPosition = new Vector2(LeftInset, -TopInset);
-        avRt.sizeDelta = new Vector2(AvatarBox, AvatarBox);
-        var avImg = av.GetComponent<Image>();
-        avImg.raycastTarget = false;
-        // 【2026-12-04 主人拍板「顶条头像要复用」】与主界面名牌 / 角色页 / 竞技场同真源：
-        // 当前选中的头像槽（AvatarDefs.CurrentSlot），不再写死 "player"。玩家换头像后重进图即同步。
-        AvatarNodeUI.Apply(avImg, AvatarDefs.HireIdOf(AvatarDefs.CurrentSlot()));
+        // 【2026-12-06 主人拍板「主界面的玩家头像名称经验复制过来」】
+        // 整块克隆主界面「玩家名牌」（金框 + 头像1 三件套 + Name + Level），取代原先自画的
+        // 96×96 头像 + Lv 角标。外观、数据出口都与主界面同源；不另画一套。
+        h._nameplate = GridMapNameplate.Create(go.transform);
 
-        // 等级角标（2026-12-03 主人要求「玩家头像等级」）：半透黑底 + Lv.X，挂头像右下角，
-        // 只新增垫底/文字节点，不动头像框本身。真源 = LevelSystem.CurrentLevel（存档唯一等级）。
-        var lvBg = new GameObject("LevelBadge", typeof(RectTransform), typeof(Image));
-        lvBg.transform.SetParent(av.transform, false);
-        var lvRt = lvBg.GetComponent<RectTransform>();
-        lvRt.anchorMin = lvRt.anchorMax = new Vector2(1f, 0f);
-        lvRt.pivot = new Vector2(1f, 0.5f);
-        lvRt.anchoredPosition = new Vector2(2f, 14f);
-        lvRt.sizeDelta = new Vector2(64f, 28f);
-        var lvBgImg = lvBg.GetComponent<Image>();
-        lvBgImg.color = new Color(0f, 0f, 0f, 0.55f);
-        lvBgImg.raycastTarget = false;
-        var lvTxtGo = new GameObject("LevelText", typeof(RectTransform), typeof(Text));
-        lvTxtGo.transform.SetParent(lvBg.transform, false);
-        h._level = lvTxtGo.GetComponent<Text>();
-        var lvTxtRt = h._level.rectTransform;
-        lvTxtRt.anchorMin = Vector2.zero;
-        lvTxtRt.anchorMax = Vector2.one;
-        lvTxtRt.offsetMin = Vector2.zero;
-        lvTxtRt.offsetMax = Vector2.zero;
-        h._level.font = GameFonts.GetChinese();
-        h._level.fontSize = 19;
-        h._level.alignment = TextAnchor.MiddleCenter;
-        h._level.color = new Color(1f, 0.95f, 0.75f);
-        h._level.raycastTarget = false;
+        // 【2026-12-06 主人拍板「任务条从主界面复制过来」】用 GridMapQuestBar 克隆主界面完整三行任务栏，
+        // 取代原先那行自画简易 QuestBar（外观/数据/美术与主界面同源，点行仍走罗盘指引）。
+        h._questBar = GridMapQuestBar.Create(go.transform);
 
-        // 左侧任务条：头像下方，只显示当前主线名（不重建整套任务栏）
-        // 【2026-12-05 指引箭头】任务条可点击 → 亮罗盘指引当前主线任务
-        var questGo = new GameObject("QuestBar", typeof(RectTransform), typeof(Image), typeof(Button));
-        questGo.transform.SetParent(go.transform, false);
-        var questRt = questGo.GetComponent<RectTransform>();
-        questRt.anchorMin = questRt.anchorMax = new Vector2(0f, 1f);
-        questRt.pivot = new Vector2(0f, 1f);
-        questRt.anchoredPosition = new Vector2(LeftInset, -TopInset - AvatarBox - 8f);
-        questRt.sizeDelta = new Vector2(BarW, 60f);
-        var questBgImg = questGo.GetComponent<Image>();
-        questBgImg.color = new Color(0f, 0f, 0f, 0.35f);   // 半透黑底，可点击区域明确
-        var questBtn = questGo.GetComponent<Button>();
-        questBtn.onClick.AddListener(h.OnQuestBarClicked);
-        h._quest = MakeText(questGo.transform, "QuestLine", Vector2.zero, Vector2.zero,
-            new Vector2(-8f, 4f), new Vector2(BarW - 16f, 52f), 19,
-            new Color(0.98f, 0.96f, 0.88f));
+        // 【2026-12-05 钥匙制 / 12-06 换钥匙图标】钥匙计数：任务条下方，显示「钥匙图标 × N」
+        var keyRow = new GameObject("KeyRow", typeof(RectTransform));
+        keyRow.transform.SetParent(go.transform, false);
+        var keyRowRt = keyRow.GetComponent<RectTransform>();
+        keyRowRt.anchorMin = keyRowRt.anchorMax = new Vector2(0f, 1f);
+        keyRowRt.pivot = new Vector2(0f, 1f);
+        keyRowRt.anchoredPosition = new Vector2(LeftInset, -TopInset - AvatarBox - 8f - 60f - 4f);
+        keyRowRt.sizeDelta = new Vector2(BarW, 28f);
+        var keyIconGo = new GameObject("KeyIcon", typeof(RectTransform), typeof(Image));
+        keyIconGo.transform.SetParent(keyRow.transform, false);
+        var keyIconRt = keyIconGo.GetComponent<RectTransform>();
+        keyIconRt.anchorMin = keyIconRt.anchorMax = new Vector2(0f, 0.5f);
+        keyIconRt.pivot = new Vector2(0f, 0.5f);
+        keyIconRt.anchoredPosition = Vector2.zero;
+        keyIconRt.sizeDelta = new Vector2(30f, 30f);
+        var keyIconImg = keyIconGo.GetComponent<Image>();
+        keyIconImg.sprite = Resources.Load<Sprite>("UI/Art/设置/钥匙");
+        if (keyIconImg.sprite == null) Debug.LogError("[GridMapHud] 缺图: UI/Art/设置/钥匙（不兜底）");
+        keyIconImg.preserveAspect = true;
+        keyIconImg.raycastTarget = false;
+        h._keyCount = MakeText(keyRow.transform, "KeyCount", new Vector2(0f, 1f), new Vector2(0f, 1f),
+            new Vector2(34f, 0f), new Vector2(BarW - 34f, 28f), 17, new Color(1f, 0.9f, 0.5f));
 
-        // 【2026-12-05 钥匙制】钥匙计数：任务条下方，显示「🔑 × N」
-        h._keyCount = MakeText(go.transform, "KeyCount", new Vector2(0f, 1f), new Vector2(0f, 1f),
-            new Vector2(LeftInset, -TopInset - AvatarBox - 8f - 60f - 4f), new Vector2(BarW, 28f), 17,
-            new Color(1f, 0.9f, 0.5f));
+        // 【2026-12-06 主人拍板「抽奖币资源条放到地图顶部」】抽奖币计数：右上角设置按钮下方
+        // （撤离石门 12-06 已移到左下角，这里的落位仍按设置按钮算，不受影响）
+        var gcGo = new GameObject("GambleCoinRow", typeof(RectTransform));
+        gcGo.transform.SetParent(go.transform, false);
+        var gcRt = gcGo.GetComponent<RectTransform>();
+        gcRt.anchorMin = gcRt.anchorMax = new Vector2(1f, 1f);
+        gcRt.pivot = new Vector2(1f, 1f);
+        gcRt.anchoredPosition = new Vector2(-SettingsBtnRight, -SettingsBtnTop - SettingsBtnH - 8f - 28f);
+        gcRt.sizeDelta = new Vector2(120, 28f);
+        var gcIconGo = new GameObject("Icon", typeof(RectTransform), typeof(Image));
+        gcIconGo.transform.SetParent(gcGo.transform, false);
+        var gcIconRt = gcIconGo.GetComponent<RectTransform>();
+        gcIconRt.anchorMin = gcIconRt.anchorMax = new Vector2(0f, 0.5f);
+        gcIconRt.pivot = new Vector2(0f, 0.5f);
+        gcIconRt.anchoredPosition = Vector2.zero;
+        gcIconRt.sizeDelta = new Vector2(24f, 24f);
+        var gcIconImg = gcIconGo.GetComponent<Image>();
+        gcIconImg.sprite = Resources.Load<Sprite>("UI/Art/格子地图/grid_icon_gamble");
+        if (gcIconImg.sprite == null) Debug.LogError("[GridMapHud] 缺图: UI/Art/格子地图/grid_icon_gamble（不兜底）");
+        gcIconImg.preserveAspect = true;
+        gcIconImg.raycastTarget = false;
+        h._gambleCoinText = MakeText(gcGo.transform, "GambleCoinText", new Vector2(0f, 1f), new Vector2(0f, 1f),
+            new Vector2(28f, 0f), new Vector2(90f, 28f), 16, new Color(1f, 0.85f, 0.4f));
+        h._gambleCoinText.alignment = TextAnchor.MiddleLeft;
 
-        // 【2026-12-05 遭遇战概率道具】两个切换按钮：罗盘(×0.5) / 诱饵(×2.0)
-        var compassGo = new GameObject("CompassBtn", typeof(RectTransform), typeof(Image), typeof(Button));
-        compassGo.transform.SetParent(go.transform, false);
-        var compassRt = compassGo.GetComponent<RectTransform>();
-        compassRt.anchorMin = compassRt.anchorMax = new Vector2(0f, 1f);
-        compassRt.pivot = new Vector2(0f, 1f);
-        compassRt.anchoredPosition = new Vector2(LeftInset, -TopInset - AvatarBox - 8f - 60f - 4f - 28f - 4f);
-        compassRt.sizeDelta = new Vector2(80f, 28f);
-        var compassImg = compassGo.GetComponent<Image>();
-        compassImg.color = new Color(0f, 0f, 0f, 0.35f);
-        var compassBtn = compassGo.GetComponent<Button>();
-        compassBtn.onClick.AddListener(h.OnCompassToggle);
-        var compassTxtGo = new GameObject("Text", typeof(RectTransform), typeof(Text));
-        compassTxtGo.transform.SetParent(compassGo.transform, false);
-        var compassTxt = compassTxtGo.GetComponent<Text>();
-        var compassTxtRt = compassTxt.rectTransform;
-        compassTxtRt.anchorMin = Vector2.zero; compassTxtRt.anchorMax = Vector2.one;
-        compassTxtRt.offsetMin = Vector2.zero; compassTxtRt.offsetMax = Vector2.zero;
-        compassTxt.font = GameFonts.GetChinese(); compassTxt.fontSize = 14;
-        compassTxt.alignment = TextAnchor.MiddleCenter; compassTxt.color = Color.white;
-        compassTxt.raycastTarget = false; compassTxt.text = "罗盘";
+        // 【2026-12-06 主人拍板】屏幕中下常驻一行「当前地块 buff」：站营地显示营地效果，
+        // 离开/其它格隐藏。文案口径主人示例「营地恢复血量每秒1%」；效果数值后续再定，先只显示。
+        var buffGo = new GameObject("TileBuffRow", typeof(RectTransform), typeof(Text));
+        buffGo.transform.SetParent(go.transform, false);
+        var buffRt = buffGo.GetComponent<RectTransform>();
+        buffRt.anchorMin = buffRt.anchorMax = new Vector2(0.5f, 0f);
+        buffRt.pivot = new Vector2(0.5f, 0f);
+        buffRt.anchoredPosition = new Vector2(0f, 120f);
+        buffRt.sizeDelta = new Vector2(420f, 30f);
+        h._tileBuffText = buffGo.GetComponent<Text>();
+        h._tileBuffText.font = GameFonts.GetChinese();
+        h._tileBuffText.fontSize = 17;
+        h._tileBuffText.alignment = TextAnchor.MiddleCenter;
+        h._tileBuffText.color = new Color(1f, 0.9f, 0.5f);
+        h._tileBuffText.raycastTarget = false;
+        buffGo.SetActive(false);
 
-        var baitGo = new GameObject("BaitBtn", typeof(RectTransform), typeof(Image), typeof(Button));
-        baitGo.transform.SetParent(go.transform, false);
-        var baitRt = baitGo.GetComponent<RectTransform>();
-        baitRt.anchorMin = baitRt.anchorMax = new Vector2(0f, 1f);
-        baitRt.pivot = new Vector2(0f, 1f);
-        baitRt.anchoredPosition = new Vector2(LeftInset + 84f, -TopInset - AvatarBox - 8f - 60f - 4f - 28f - 4f);
-        baitRt.sizeDelta = new Vector2(80f, 28f);
-        var baitImg = baitGo.GetComponent<Image>();
-        baitImg.color = new Color(0f, 0f, 0f, 0.35f);
-        var baitBtn = baitGo.GetComponent<Button>();
-        baitBtn.onClick.AddListener(h.OnBaitToggle);
-        var baitTxtGo = new GameObject("Text", typeof(RectTransform), typeof(Text));
-        baitTxtGo.transform.SetParent(baitGo.transform, false);
-        var baitTxt = baitTxtGo.GetComponent<Text>();
-        var baitTxtRt = baitTxt.rectTransform;
-        baitTxtRt.anchorMin = Vector2.zero; baitTxtRt.anchorMax = Vector2.one;
-        baitTxtRt.offsetMin = Vector2.zero; baitTxtRt.offsetMax = Vector2.zero;
-        baitTxt.font = GameFonts.GetChinese(); baitTxt.fontSize = 14;
-        baitTxt.alignment = TextAnchor.MiddleCenter; baitTxt.color = Color.white;
-        baitTxt.raycastTarget = false; baitTxt.text = "诱饵";
+        // 【2026-12-05 遭遇战概率道具 / 12-06 换图标】两个道具按钮：罗盘(×0.5) / 诱饵(×2.0)
+        // 【12-06 修「罗盘诱饵和任务条重叠」】任务条已换成主界面三行克隆（主线/支线/日常，各 60 高），
+        // 旧 y=-212 只按单行算 → 压在日常行上。按三行任务条高度(60×3)重算，落到任务条之下。
+        // 【2026-12-06 主人拍板】点图标弹购买窗（金币购买限时生效），图标放大到 64×64，
+        // 购买后在图标下方显示剩余倒计时（mm:ss）。
+        const float CompassBaitTop = -TopInset - AvatarBox - 8f - 60f * 3 - 4f - 28f - 4f;
+        var compassBtn = MakeIconButton(go.transform, "CompassBtn", "UI/Art/设置/罗盘",
+            new Vector2(LeftInset, CompassBaitTop), h.OnCompassClick, false, CompassBaitIcon, CompassBaitIcon);
+        var baitBtn = MakeIconButton(go.transform, "BaitBtn", "UI/Art/设置/诱饵",
+            new Vector2(LeftInset + CompassBaitIcon + 8f, CompassBaitTop), h.OnBaitClick, false, CompassBaitIcon, CompassBaitIcon);
+        h._compassTimer = MakeTimerText(compassBtn, "CompassTimer");
+        h._baitTimer = MakeTimerText(baitBtn, "BaitTimer");
 
         // 章节名（2026-12-04 主人要求）：顶条居中，只显示「第X章」
         h._chapterLabel = GridMapChapterLabel.Create(go.transform);
@@ -162,51 +156,31 @@ public class GridMapHud : MonoBehaviour
         // 左下角事件图标图例（2026-12-04 主人要求）：问号按钮 + 弹出面板
         h._legendBtn = GridMapLegendBtn.Create(go.transform);
 
-        // 设置按钮（2026-12-03 主人要求）：复用 SettingsPopupUI（DDOL 弹窗自带 Canvas，自会盖在地图之上）。
-        var btnGo = new GameObject("SettingsButton", typeof(RectTransform), typeof(Image), typeof(Button));
-        btnGo.transform.SetParent(go.transform, false);
-        var btnRt = btnGo.GetComponent<RectTransform>();
-        btnRt.anchorMin = btnRt.anchorMax = new Vector2(1f, 1f);
-        btnRt.pivot = new Vector2(1f, 1f);
-        btnRt.anchoredPosition = new Vector2(-SettingsBtnRight, -SettingsBtnTop);
-        btnRt.sizeDelta = new Vector2(SettingsBtnW, SettingsBtnH);
-        var btnImg = btnGo.GetComponent<Image>();
-        btnImg.color = new Color(0f, 0f, 0f, 0.5f);   // 半透黑底，压得住花花绿绿的地图背景
-        var btn = btnGo.GetComponent<Button>();
-        btn.onClick.AddListener(h.OnOpenSettings);
-        var btnTxtGo = new GameObject("Text", typeof(RectTransform), typeof(Text));
-        btnTxtGo.transform.SetParent(btnGo.transform, false);
-        var btnTxt = btnTxtGo.GetComponent<Text>();
-        var btnTxtRt = btnTxt.rectTransform;
-        btnTxtRt.anchorMin = Vector2.zero;
-        btnTxtRt.anchorMax = Vector2.one;
-        btnTxtRt.offsetMin = Vector2.zero;
-        btnTxtRt.offsetMax = Vector2.zero;
-        btnTxt.font = GameFonts.GetChinese();
-        btnTxt.fontSize = 22;
-        btnTxt.alignment = TextAnchor.MiddleCenter;
-        btnTxt.color = Color.white;
-        btnTxt.raycastTarget = false;
-        btnTxt.text = "设置";
-
-        // 【2026-12-04 主人拍板「少一个退出地图的按钮，先复用一个撤离按钮」】
-        // 复用 UI/Art/设置/撤离.png（400×108，与设置键同款动作按钮底图），
-        // 点击走 AdventureUI.ExitGridMap() 唯一出口（仅关地图 UI，不动会话状态）。
+        // 【2026-12-06 主人拍板「撤离按钮放到左下角、规则按钮下面、大一倍」】
+        // 原在右上角：88×44 框里石门图 preserveAspect 后可见只有 44×44。现移到左下角贴底，
+        // 改成 96×96 → 可见石门大一倍；规则按钮（GridMapLegendBtn）在其正上方 8px 处。
+        // 点击仍走 AdventureUI.ExitGridMap() 唯一出口（落盘探索度 → 关地图 → 回城曲）。
         var exitGo = new GameObject("ExitGridButton", typeof(RectTransform), typeof(Image), typeof(Button));
         exitGo.transform.SetParent(go.transform, false);
         var exitRt = exitGo.GetComponent<RectTransform>();
-        exitRt.anchorMin = exitRt.anchorMax = new Vector2(1f, 1f);
-        exitRt.pivot = new Vector2(1f, 1f);
-        // 顶条之下、设置键左侧并排，不压住现有设置/活动键
-        exitRt.anchoredPosition = new Vector2(-SettingsBtnRight - SettingsBtnW - 8f, -SettingsBtnTop);
-        exitRt.sizeDelta = new Vector2(SettingsBtnW, SettingsBtnH);
+        exitRt.anchorMin = exitRt.anchorMax = new Vector2(0f, 0f);
+        exitRt.pivot = new Vector2(0f, 0f);
+        exitRt.anchoredPosition = new Vector2(LeftInset, 16f);
+        exitRt.sizeDelta = new Vector2(96f, 96f);
         var exitImg = exitGo.GetComponent<Image>();
-        exitImg.sprite = Resources.Load<Sprite>("UI/Art/设置/撤离");
-        if (exitImg.sprite == null) Debug.LogError("[GridMapHud] 缺图: UI/Art/设置/撤离（不兜底）");
+        exitImg.sprite = Resources.Load<Sprite>("UI/Art/设置/撤离石门");
+        if (exitImg.sprite == null) Debug.LogError("[GridMapHud] 缺图: UI/Art/设置/撤离石门（不兜底）");
         exitImg.type = Image.Type.Simple;
         exitImg.preserveAspect = true;
-        var exitBtn = exitGo.GetComponent<Button>();
-        exitBtn.onClick.AddListener(h.OnExitGrid);
+        exitGo.GetComponent<Button>().onClick.AddListener(h.OnExitGrid);
+
+        // 【2026-12-06 主人拍板「最后一个设置按钮换到游戏里那个设置」】地图页新增一颗齿轮设置按钮，
+        // 摆在撤离按钮左侧；打开的设置面板走 Town 口径（与游戏里那个设置同一出口 SettingsPopupUI），
+        // 但地图页不放删档入口——Open 后清掉 clearDataButton，避免误触删本地存档。
+        MakeIconButton(go.transform, "SettingsButton", "UI/Art/设置/齿轮设置",
+            new Vector2(-SettingsBtnRight - SettingsBtnW - 8f, -SettingsBtnTop), h.OnOpenSettings, true);
+        // 【12-06 主人「设置按钮先隐藏」】节点/点击链保留，只先不显示；以后要开只删这一行。
+        go.transform.Find("SettingsButton").gameObject.SetActive(false);
 
         // 节日/活动入口（2026-12-04 主人要求）：资源条下方小图标，暂用文字按钮占位
         var festGo = new GameObject("FestivalBtn", typeof(RectTransform), typeof(Image), typeof(Button));
@@ -233,44 +207,91 @@ public class GridMapHud : MonoBehaviour
         festTxt.color = new Color(1f, 0.85f, 0.4f);
         festTxt.raycastTarget = false;
         festTxt.text = "活动";
+        // 【2026-12-06 主人「那个活动图标先隐藏」】入口代码整段保留，只是先不显示；
+        // 以后要开只把这一行去掉，不重建节点/接线。
+        festGo.SetActive(false);
 
         go.SetActive(false);
         return h;
     }
 
-    void OnOpenSettings()
-    {
-        // 格子地图在城镇场景内开图 → 走城镇口径（显「确定」钮，不显战斗撤离）
-        SettingsPopupUI.Ensure().Open(SettingsHost.Town);
-    }
-
-    /// <summary>【2026-12-05 指引箭头】点任务条 → 亮罗盘指引当前主线任务。</summary>
-    void OnQuestBarClicked()
-    {
-        var ui = GridMapUI.Instance;
-        if (ui != null) ui.ShowGuideFromHud();
-    }
-
-    /// <summary>【2026-12-05 遭遇战概率道具】罗盘切换：遇敌概率 ×0.5（减半）。</summary>
-    void OnCompassToggle()
+    /// <summary>【2026-12-06 主人拍板】点罗盘图标：弹购买窗（金币购买，限时生效）。</summary>
+    void OnCompassClick()
     {
         var run = GridMapBattleSession.CurrentRun;
         if (run == null) return;
-        float cur = run.EncounterChanceMultiplier;
-        float next = cur > 0.9f && cur < 0.6f ? 1.0f : 0.5f;   // 0.5 → 1.0，1.0 → 0.5
-        run.EncounterChanceMultiplier = next;
-        UIManager.Instance?.ShowToast(next < 0.6f ? "罗盘已开启：遭遇战概率减半" : "罗盘已关闭：遭遇战概率恢复正常");
+        // 【2026-12-06 主人「加个倒计时，诱饵过期了能直接买罗盘」】诱饵生效中时拦下，
+        // 但把剩余倒计时直接演给玩家看——到期即可购买，不用等 toast 猜。
+        if (run.BaitRemain > 0f)
+        {
+            StaminaConfirmPopup.ShowNotice("诱饵生效中",
+                "诱饵剩余 " + FormatRemain(run.BaitRemain) + "，到期后即可购买罗盘。", "知道了", null);
+            return;
+        }
+        bool active = run.CompassRemain > 0f;
+        string body = active
+            ? "罗盘生效中，剩余 " + FormatRemain(run.CompassRemain) + "。续购延长 " + ItemDuration / 60f + " 分钟。"
+            : "花费 " + CompassPrice + " 金币开启罗盘，" + ItemDuration / 60f + " 分钟内遭遇战概率减半。";
+        StaminaConfirmPopup.ShowChoice("罗盘", body, active ? "续时 " + CompassPrice + " 金币" : "购买 " + CompassPrice + " 金币", "取消",
+            () => BuyItem(run, true, CompassPrice),
+            null);
     }
 
-    /// <summary>【2026-12-05 遭遇战概率道具】诱饵切换：遇敌概率 ×2.0（翻倍）。</summary>
-    void OnBaitToggle()
+    /// <summary>【2026-12-06 主人拍板】点诱饵图标：弹购买窗（金币购买，限时生效）。</summary>
+    void OnBaitClick()
     {
         var run = GridMapBattleSession.CurrentRun;
         if (run == null) return;
-        float cur = run.EncounterChanceMultiplier;
-        float next = cur > 1.9f ? 1.0f : 2.0f;   // 2.0 → 1.0，1.0 → 2.0
-        run.EncounterChanceMultiplier = next;
-        UIManager.Instance?.ShowToast(next > 1.9f ? "诱饵已投放：遭遇战概率翻倍" : "诱饵已收起：遭遇战概率恢复正常");
+        // 同上：罗盘生效中时拦下并显示剩余倒计时。
+        if (run.CompassRemain > 0f)
+        {
+            StaminaConfirmPopup.ShowNotice("罗盘生效中",
+                "罗盘剩余 " + FormatRemain(run.CompassRemain) + "，到期后即可购买诱饵。", "知道了", null);
+            return;
+        }
+        bool active = run.BaitRemain > 0f;
+        string body = active
+            ? "诱饵生效中，剩余 " + FormatRemain(run.BaitRemain) + "。续购延长 " + ItemDuration / 60f + " 分钟。"
+            : "花费 " + BaitPrice + " 金币投放诱饵，" + ItemDuration / 60f + " 分钟内遭遇战概率翻倍。";
+        StaminaConfirmPopup.ShowChoice("诱饵", body, active ? "续时 " + BaitPrice + " 金币" : "购买 " + BaitPrice + " 金币", "取消",
+            () => BuyItem(run, false, BaitPrice),
+            null);
+    }
+
+    /// <summary>购买唯一出口：金币不足提示不扣。互斥拦截在 OnCompassClick/OnBaitClick 入口（带倒计时提示）。</summary>
+    void BuyItem(GridMapRun run, bool compass, int price)
+    {
+        if (!ResourceWallet.TrySpend(ResourceWallet.ResourceType.Gold, price, save: true, notify: true))
+        {
+            UIManager.Instance?.ShowToast("金币不够，先攒一攒。");
+            return;
+        }
+        if (compass)
+        {
+            run.CompassRemain += ItemDuration;   // 续购叠加
+            UIManager.Instance?.ShowToast("罗盘已开启：遭遇战概率减半");
+        }
+        else
+        {
+            run.BaitRemain += ItemDuration;
+            UIManager.Instance?.ShowToast("诱饵已投放：遭遇战概率翻倍");
+        }
+        RefreshEncounterMultiplier(run);
+    }
+
+    /// <summary>按剩余时间刷新遇敌乘数：诱饵优先（×2），其次罗盘（×0.5），都无 = 1.0。</summary>
+    static void RefreshEncounterMultiplier(GridMapRun run)
+    {
+        run.EncounterChanceMultiplier = run.BaitRemain > 0f ? 2.0f
+                                     : run.CompassRemain > 0f ? 0.5f : 1.0f;
+    }
+
+    /// <summary>秒 → mm:ss（向上取整，最后一秒也看得见）。</summary>
+    static string FormatRemain(float sec)
+    {
+        int total = Mathf.CeilToInt(Mathf.Max(0f, sec));
+        int m = total / 60, s = total % 60;
+        return m.ToString("00") + ":" + s.ToString("00");
     }
 
     void OnExitGrid()
@@ -278,6 +299,55 @@ public class GridMapHud : MonoBehaviour
         // 唯一出口：AdventureUI.Instance.ExitGridMap() → GridMapUI.Instance.Hide()
         // ExitGridMap 是实例方法，必须走单例 Instance（静态调用会 CS0120）。
         AdventureUI.Instance?.ExitGridMap();
+    }
+
+    /// <summary>【2026-12-06 主人拍板】地图页设置：走游戏里同一个 SettingsPopupUI（Town 口径），
+    /// 但清掉 clearDataButton，地图页不给删档入口。</summary>
+    void OnOpenSettings()
+    {
+        var panel = SettingsPopupUI.Ensure();
+        panel.Open(SettingsHost.Town);
+        if (panel.clearDataButton != null) panel.clearDataButton.gameObject.SetActive(false);
+    }
+
+    /// <summary>纯图标按钮：一张图 + Button，无底框无文字（对齐主人给的图标组口径）。</summary>
+    static RectTransform MakeIconButton(Transform parent, string name, string spritePath, Vector2 pos,
+        UnityEngine.Events.UnityAction onClick, bool rightTop = false, float w = 80f, float h = 28f)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button));
+        go.transform.SetParent(parent, false);
+        var rt = go.GetComponent<RectTransform>();
+        rt.anchorMin = rt.anchorMax = rightTop ? new Vector2(1f, 1f) : new Vector2(0f, 1f);
+        rt.pivot = rightTop ? new Vector2(1f, 1f) : new Vector2(0f, 1f);
+        rt.anchoredPosition = pos;
+        rt.sizeDelta = new Vector2(rightTop ? SettingsBtnW : w, rightTop ? SettingsBtnH : h);
+        var img = go.GetComponent<Image>();
+        img.sprite = Resources.Load<Sprite>(spritePath);
+        if (img.sprite == null) Debug.LogError("[GridMapHud] 缺图: " + spritePath + "（不兜底）");
+        img.type = Image.Type.Simple;
+        img.preserveAspect = true;
+        go.GetComponent<Button>().onClick.AddListener(onClick);
+        return rt;
+    }
+
+    /// <summary>【2026-12-06】道具图标下方的倒计时文字（购买后显示 mm:ss，未生效隐藏）。</summary>
+    static Text MakeTimerText(RectTransform iconRt, string name)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(Text));
+        go.transform.SetParent(iconRt, false);
+        var rt = go.GetComponent<RectTransform>();
+        rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0f);
+        rt.pivot = new Vector2(0.5f, 1f);
+        rt.anchoredPosition = new Vector2(0f, -2f);
+        rt.sizeDelta = new Vector2(CompassBaitIcon, 20f);
+        var t = go.GetComponent<Text>();
+        t.font = GameFonts.GetChinese();
+        t.fontSize = 14;
+        t.alignment = TextAnchor.MiddleCenter;
+        t.color = new Color(1f, 0.92f, 0.55f);
+        t.raycastTarget = false;
+        go.SetActive(false);
+        return t;
     }
 
     static Text MakeText(Transform parent, string name, Vector2 anchor, Vector2 pivot,
@@ -307,13 +377,13 @@ public class GridMapHud : MonoBehaviour
         if (_chapterLabel != null) _chapterLabel.Show();
         if (_squadBar != null) _squadBar.Show();
         if (_legendBtn != null) _legendBtn.Show();
-        Debug.Log("[GridMapHud] Show active=" + gameObject.activeSelf + " avatar=" + (transform.Find("Avatar") != null) + " quest=" + (_quest != null) + " chapter=" + (_chapterLabel != null) + " squad=" + (_squadBar != null) + " legend=" + (_legendBtn != null));
+        Debug.Log("[GridMapHud] Show active=" + gameObject.activeSelf + " nameplate=" + (_nameplate != null) + " questBar=" + (_questBar != null) + " chapter=" + (_chapterLabel != null) + " squad=" + (_squadBar != null) + " legend=" + (_legendBtn != null));
     }
 
     /// <summary>【2026-12-05 钥匙制】刷新钥匙计数显示。由 GridMapUI 在发钥匙/花钥匙后调用。</summary>
     public void RefreshKeyCount(int count)
     {
-        if (_keyCount != null) _keyCount.text = "🔑 × " + count;
+        if (_keyCount != null) _keyCount.text = "× " + count;
     }
     public void Hide()
     {
@@ -333,13 +403,63 @@ public class GridMapHud : MonoBehaviour
 
     void Refresh()
     {
-        if (_level != null) _level.text = "Lv." + Mathf.Max(1, LevelSystem.CurrentLevel);
+        // 名牌（头像/名字/等级）由 GridMapNameplate 自管刷新，这里不再单刷 Lv 角标。
+        // 【2026-12-06】抽奖币计数轮询
+        if (_gambleCoinText != null)
+            _gambleCoinText.text = "× " + GridMapUI.GambleCoins;
 
-        if (_quest != null)
+        // 【2026-12-06】当前地块 buff 行：站营地显示营地效果，其它格隐藏
+        if (_tileBuffText != null)
         {
-            var snap = QuestBarData.Build();
-            var main = snap.main;
-            _quest.text = main != null && main.def.id != null ? "主线 · " + main.Desc : "主线 · 本章已完成";
+            var run = GridMapBattleSession.CurrentRun;
+            bool onCamp = run != null && run.CurCellIndex >= 0
+                && run.CurCellIndex < run.Data.cells.Length
+                && run.Data.cells[run.CurCellIndex].kind == GridCellKind.Camp;
+            _tileBuffText.gameObject.SetActive(onCamp);
+            if (onCamp) _tileBuffText.text = "营地：恢复血量每秒1%";
+        }
+
+        // 【2026-12-06】罗盘/诱饵倒计时：每秒递减（轮询 0.5s 足够 mm:ss 显示），到期自动恢复乘数
+        var r = GridMapBattleSession.CurrentRun;
+        if (r != null)
+        {
+            bool expired = TickItemTimers(r);
+            if (expired) RefreshEncounterMultiplier(r);
+            RefreshItemTimers(r);
+        }
+    }
+
+    /// <summary>倒计时递减（按真实时间差，不依赖帧率）；有道具到期返回 true。</summary>
+    bool TickItemTimers(GridMapRun run)
+    {
+        bool expired = false;
+        if (run.CompassRemain > 0f)
+        {
+            run.CompassRemain = Mathf.Max(0f, run.CompassRemain - Time.unscaledDeltaTime);
+            if (run.CompassRemain <= 0f) expired = true;
+        }
+        if (run.BaitRemain > 0f)
+        {
+            run.BaitRemain = Mathf.Max(0f, run.BaitRemain - Time.unscaledDeltaTime);
+            if (run.BaitRemain <= 0f) expired = true;
+        }
+        return expired;
+    }
+
+    /// <summary>倒计时文字：生效中显示 mm:ss，未生效隐藏。</summary>
+    void RefreshItemTimers(GridMapRun run)
+    {
+        if (_compassTimer != null)
+        {
+            bool on = run.CompassRemain > 0f;
+            _compassTimer.gameObject.SetActive(on);
+            if (on) _compassTimer.text = FormatRemain(run.CompassRemain);
+        }
+        if (_baitTimer != null)
+        {
+            bool on = run.BaitRemain > 0f;
+            _baitTimer.gameObject.SetActive(on);
+            if (on) _baitTimer.text = FormatRemain(run.BaitRemain);
         }
     }
 }

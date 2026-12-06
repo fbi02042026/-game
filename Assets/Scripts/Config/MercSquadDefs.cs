@@ -37,53 +37,56 @@ public static class MercSquadDefs
     /// <summary>全部小队，**按强度从弱到强**排列（图鉴从上到下就是这个顺序）。</summary>
     static readonly MercSquadDef[] Squads =
     {
-        // —— 野队（凑不成配方，纯属性）——
+        // 【2026-12-06 主人「不要有重复的羁绊领域」】8 队职位组合互不相同、各占一条专属羁绊：
+        // 24 人各编一队不重不漏；队内三人稀有度之和仍 0→1→2→2→3→4→4→6，强度顺序未变。
+        // —— 野路缠斗：Melee + Berserker + Magic（普+普+普 = 0）——
         new MercSquadDef
         {
-            Id = "squad_zapai", Name = "杂牌军", Bond = SquadBondId.None,
+            Id = "squad_zapai", Name = "杂牌军", Bond = SquadBondId.WildBrawl,
             Members = new[] { "H001", "H007", "H011" }        // 马库斯(盾) / 布罗克(狂战) / 路加(牧)
         },
+        // —— 远袭：Bow + Magic x2（普+稀+普 = 1）——
         new MercSquadDef
         {
-            Id = "squad_dajiangyou", Name = "打酱油", Bond = SquadBondId.None,
+            Id = "squad_dajiangyou", Name = "打酱油", Bond = SquadBondId.LongRange,
             Members = new[] { "H005", "H017", "H019" }        // 米娅(弓) / 莉娜(牧) / 艾琳(法)
         },
 
-        // —— 万金油：Melee + Bow + Magic ——
+        // —— 万金油：Melee + Bow + Magic（普+稀+稀 = 2）——
         new MercSquadDef
         {
             Id = "squad_baida", Name = "百搭组", Bond = SquadBondId.AllRounder,
             Members = new[] { "H018", "H015", "H020" }        // 布朗(盾) / 艾拉(弓) / 凯尔(法)
         },
-        // —— 菜刀：Berserker x2 + Polearm ——
+        // —— 菜刀：Berserker x2 + Polearm（稀+稀+普 = 2）——
         new MercSquadDef
         {
             Id = "squad_mangfu", Name = "莽夫团", Bond = SquadBondId.Blades,
             Members = new[] { "H008", "H009", "H021" }        // 古恩 / 莫丁 / 格拉克斯
         },
-        // —— 防反：Melee x2 + Magic ——
+        // —— 防反：Melee x2 + Magic（稀+稀+稀 = 3）——
         new MercSquadDef
         {
             Id = "squad_tietong", Name = "铁桶阵", Bond = SquadBondId.Bulwark,
-            Members = new[] { "H002", "H023", "H012" }        // 洛恩 / 加百列 / 塞拉
+            Members = new[] { "H002", "H003", "H012" }        // 洛恩 / 塔克 / 塞拉（原 H023 加百列移出，见断头台）
         },
-        // —— 万金油：Melee + Bow + Magic ——
+        // —— 破阵：Berserker + Bow + Polearm（传+稀+稀 = 4）——
         new MercSquadDef
         {
-            Id = "squad_sancha", Name = "三叉戟", Bond = SquadBondId.AllRounder,
-            Members = new[] { "H003", "H006", "H013" }        // 塔克 / 希尔 / 莫娜
+            Id = "squad_sancha", Name = "三叉戟", Bond = SquadBondId.Breach,
+            Members = new[] { "H010", "H006", "H022" }        // 凯恩(狂) / 希尔(弓) / 索尔(重武)
         },
-        // —— 菜刀：Berserker x2 + Polearm ——
+        // —— 重锋：Melee x2 + Berserker（稀+稀+传 = 4）——
         new MercSquadDef
         {
-            Id = "squad_duantou", Name = "断头台", Bond = SquadBondId.Blades,
-            Members = new[] { "H010", "H016", "H022" }        // 凯恩 / 杜娅 / 索尔
+            Id = "squad_duantou", Name = "断头台", Bond = SquadBondId.HeavyCharge,
+            Members = new[] { "H016", "H023", "H024" }        // 杜娅(狂) / 加百列(盾) / 奥蕾莉亚(盾)
         },
-        // —— 防反：Melee x2 + Magic（三个传奇，最强） ——
+        // —— 双法：Melee + Magic x2（三个传奇，传+传+传 = 6，最强）——
         new MercSquadDef
         {
-            Id = "squad_tieqiang", Name = "铁蔷薇", Bond = SquadBondId.Bulwark,
-            Members = new[] { "H004", "H024", "H014" }        // 维克 / 奥蕾莉亚 / 伊芙
+            Id = "squad_tieqiang", Name = "铁蔷薇", Bond = SquadBondId.TwinArts,
+            Members = new[] { "H004", "H013", "H014" }        // 维克(盾) / 莫娜(法) / 伊芙(法)
         },
     };
 

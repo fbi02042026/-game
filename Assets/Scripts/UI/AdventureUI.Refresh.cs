@@ -173,9 +173,49 @@ public partial class AdventureUI
             mapBg.sprite = overrideBg;
         SoftenMapBgOverHall();
 
+        // 【2026-12-06 主人拍板】全屏模糊章节背景（与格子地图同一套虚化插画）。
+        ApplyChapterBlurBg();
+
         RefreshMapLayers();
         EnsureWorldMapEntry();
         RefreshWorldMapGuide();
+    }
+
+    /// <summary>
+    /// 【2026-12-06 主人拍板「冒险界面也换成全屏模糊章节背景」】全屏铺当前章的虚化插画。
+    /// 铁律 48 口径：cover 按整个 root 算（不是内容区/视口），锚点=父中心 + anchoredPosition=0
+    /// 即全屏居中；提亮压暗只动 Tint，位置永远走这一条。取不到资源整层隐藏（不兜底假图）。
+    /// </summary>
+    void ApplyChapterBlurBg()
+    {
+        if (_chapterBlurBg == null) return;
+        int chapter = Mathf.Clamp(_selectedChapter, 1, 8);
+        Sprite sp = GridMapChapterBg.SpriteOf(chapter);
+        if (sp == null)
+        {
+            _chapterBlurBg.enabled = false;
+            return;
+        }
+        _chapterBlurBg.enabled = true;
+        _chapterBlurBg.sprite = sp;
+        _chapterBlurBg.color = GridMapChapterBg.Tint;
+
+        // 内容区底框（MapBg）压半透：否则它不透明，会把刚铺的全屏模糊图整个盖掉，
+        // 「换成全屏背景」就白做了。0.5 保底（SoftenMapBgOverHall 的 0.35 更优时保留）。
+        if (mapBg != null)
+        {
+            var mc = mapBg.color;
+            mc.a = Mathf.Min(mc.a, 0.5f);
+            mapBg.color = mc;
+        }
+
+        var rt = _chapterBlurBg.rectTransform;
+        var root = rt.parent as RectTransform;
+        float rw = root != null && root.rect.width > 1f ? root.rect.width : 720f;
+        float rh = root != null && root.rect.height > 1f ? root.rect.height : 1280f;
+        float aspect = sp.rect.width / Mathf.Max(1f, sp.rect.height);
+        rt.sizeDelta = new Vector2(Mathf.Max(rw, rh * aspect), Mathf.Max(rh, rw / aspect));
+        rt.anchoredPosition = Vector2.zero;   // 锚点=父中心 → 居父中心即全屏居中
     }
 
     // ────────────────────────────────────────────────────

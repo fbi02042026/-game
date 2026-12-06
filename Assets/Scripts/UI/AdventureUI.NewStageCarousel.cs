@@ -7,7 +7,7 @@ using UnityEngine.UI;
 /// 焦点卡不再钉在框顶：整块右侧只剩一条列表，选中行在列表原位长高成焦点卡（其余行 90 高原样），
 /// 卡片挂进选中行铺满；列表占满框内（视口顶 = 框顶），进页滚到当前选中章。</para>
 /// <para>【12-04 口径保留】① 选中行缩放 1.0、未选中 0.95；② 透明度按「距视口中心」算，
-/// 选中行保底 0.85；③ 已解锁未选中 = 原色不罩（12-05 主人去掉白×0.78 染色）；未解锁 = 轻微压暗 + LockVeil 灰罩 + 锁；
+/// 选中行保底 0.85；③ 已解锁未选中 = 原色不罩（12-05 主人去掉白×0.78 染色）；未解锁 = 轻微压暗 + 锁（LockVeil 灰罩 12-05 已删）；
 /// ④ 点击定位（"哒哒"音）+ 自由滚动（拖到哪停哪，不吸附）；章名居中黑描边。</para>
 /// <para>不碰：顶部资源条 / 左侧模式 Tab / 底部 DetailPanel / prefab 已下发节点（FocusCard/SelectHint 只绑定不改结构）。</para>
 /// <para>回退：删掉本文件并还原 NewStage.cs / NewStageScroll.cs 的小改即回 12-03 静态滚动列表。</para>
@@ -28,8 +28,10 @@ public partial class AdventureUI
     /// <summary>【12-05 主人「去掉白色遮罩」】已解锁未选中行的白×0.78 染色已去掉（保持原色），
     /// 此常量暂无引用，留档不清理。</summary>
     internal const float NewStageDimNoSel = 0.78f;
-    /// <summary>【12-05 主人「未解锁的不能变灰吗」】未解锁行亮度：灰度交给 LockVeil 灰罩做
-    /// （Image.color 只能压亮度、压不出灰），这里回到 0.85 只做轻微压暗，避免灰罩 + 压暗双黑。</summary>
+    /// <summary>
+    /// 【12-05 主人「未解锁的不能变灰吗」→ 同日主人「把LockVeil这个删掉」】未解锁行亮度：
+    /// 灰罩 LockVeil 已整条删除（主人拍板），锁定态只剩这一档轻微压暗 0.85。
+    /// </summary>
     internal const float NewStageLockBrightness = 0.85f;
     /// <summary>吸附"哒哒"音量（复用 ui_click 素材，比全局点击音 0.7 轻）。</summary>
     const float NewStageTickVolume = 0.4f;
@@ -370,33 +372,6 @@ public partial class AdventureUI
     }
 
     /// <summary>
-    /// 【12-05 主人「未解锁的不能变灰吗」】锁定灰罩：整行铺满的半透明灰 Image。
-    /// Image.color 只能压亮度压不出灰，叠一层灰罩才是真「变灰」；插在 Art 之后、章名之前，
-    /// 只压图不压字（字仍可读），只在未解锁行显示。
-    /// </summary>
-    static Image EnsureNewStageLockVeil(RectTransform row, Image art)
-    {
-        var existing = row.Find("LockVeil") as RectTransform;
-        if (existing != null) return existing.GetComponent<Image>();
-        var go = new GameObject("LockVeil", typeof(RectTransform), typeof(Image));
-        var rt = (RectTransform)go.transform;
-        rt.SetParent(row, false);
-        rt.anchorMin = Vector2.zero;
-        rt.anchorMax = Vector2.one;
-        rt.pivot = new Vector2(0.5f, 0.5f);
-        rt.offsetMin = Vector2.zero;
-        rt.offsetMax = Vector2.zero;
-        var img = go.GetComponent<Image>();
-        img.color = new Color(0.5f, 0.5f, 0.5f, 0.55f);
-        img.raycastTarget = false;
-        // 只压 Art：排在 Art 之后、章名之前（旧回落结构 Art 就是行本体时不调层级）。
-        int idx = art != null && art.transform.parent == row ? art.transform.GetSiblingIndex() + 1 : 0;
-        rt.SetSiblingIndex(Mathf.Min(idx, row.childCount - 1));
-        go.SetActive(false);
-        return img;
-    }
-
-    /// <summary>
     /// 【12-04 主人拍板「图放大不要看到原来的框」】焦点卡图 cover 放大：
     /// 按 FocusCard 矩形把图等比 cover 铺满，再乘放大系数让原图自带的金框整圈出界，
     /// 超出的边由 FocusCard 上的 RectMask2D 裁掉（不拉伸变形、不显示边框）。
@@ -474,7 +449,6 @@ public partial class AdventureUI
             var groups = new CanvasGroup[n];
             var imgs = new Image[n];
             var arts = new Image[n];
-            var veils = new Image[n];
             _rowBaseHeights = new float[n];
             _rowNames = new Text[n];
             for (int i = 0; i < n; i++)
@@ -494,11 +468,9 @@ public partial class AdventureUI
                 // 【12-05 主人「已选中间那个字也看不清 能不能加个描边」】章名黑描边。
                 _rowNames[i] = img.transform.Find("RowName")?.GetComponent<Text>();
                 EnsureNewStageTextOutline(_rowNames[i]);
-                // 【12-05 主人「未解锁的不能变灰吗」】锁定灰罩（盖图不盖字）。
-                veils[i] = EnsureNewStageLockVeil(rt, arts[i]);
             }
             _newStageSnap = vp.gameObject.AddComponent<NewStageSnapAgent>();
-            _newStageSnap.Setup(this, _newStageScroll, rows, groups, imgs, arts, veils);
+            _newStageSnap.Setup(this, _newStageScroll, rows, groups, imgs, arts);
             // 【12-05】焦点卡高度按视口高算（沿用旧口径 26%，钳 90~150）：选中行长高成卡片就用它。
             _newStageFocusCardH = Mathf.Clamp(vp.rect.height * 0.26f, 90f, 150f);
         }
@@ -671,7 +643,7 @@ public partial class AdventureUI
 /// 章节列表聚焦轮播代理：挂在 Newstage 滚动视口上（运行时组件，不写回 prefab）。
 /// <para>【12-05 主人口径】① 选中行恒 1.0、未选中 0.95（选中行就是焦点卡本体）；
 /// ② 透明度按「距视口中心」算，选中行保底 0.85 不被淡没；</para>
-/// <para>③ 三档色：选中 = 暖金；已解锁未选中 = 原色（12-05 主人去掉白×0.78 白罩）；未解锁 = 轻微压暗 0.85 + LockVeil 灰罩；</para>
+/// <para>③ 三档色：选中 = 暖金；已解锁未选中 = 原色（12-05 主人去掉白×0.78 白罩）；未解锁 = 轻微压暗 0.85（LockVeil 灰罩 12-05 已删）；</para>
 /// <para>④ 自由滚动（拖到哪停哪）+ 点击定位（"哒哒"音）。NewStageRowPop 弹跳期间让出 localScale。</para>
 /// </summary>
 public class NewStageSnapAgent : MonoBehaviour
@@ -683,7 +655,6 @@ public class NewStageSnapAgent : MonoBehaviour
     CanvasGroup[] _groups;
     Image[] _imgs;      // 行本体（底图，prefab 深色，不再参与状态变色）
     Image[] _arts;      // 章节图（状态色画在这里：暖金 / 压暗 / 锁灰）
-    Image[] _veils;     // 【12-05】未解锁行的灰罩（盖图不盖字）
     NewStageRowPop[] _pops;
     AdventureUI _owner;
 
@@ -695,7 +666,7 @@ public class NewStageSnapAgent : MonoBehaviour
     int _pendingSnapFrames = -1;
 
     public void Setup(AdventureUI owner, ScrollRect scroll, RectTransform[] rows,
-        CanvasGroup[] groups, Image[] imgs, Image[] arts, Image[] veils)
+        CanvasGroup[] groups, Image[] imgs, Image[] arts)
     {
         _owner = owner;
         _scroll = scroll;
@@ -705,7 +676,6 @@ public class NewStageSnapAgent : MonoBehaviour
         _groups = groups;
         _imgs = imgs;
         _arts = arts;
-        _veils = veils;
         int n = rows.Length;
         _dy = new float[n];
         _sortBuf = new float[n];
@@ -793,19 +763,13 @@ public class NewStageSnapAgent : MonoBehaviour
             if (isSel) alpha = Mathf.Max(alpha, 0.85f);
             if (_groups[i] != null) _groups[i].alpha = alpha;
             // 【12-05 主人「去掉白色遮罩」】未选中行不再叠白×0.78：章节图保持原色，
-            // 选中/未选中只靠缩放 1.0/0.95 与透明度区分；未解锁仍走下方 ×0.85 轻微压暗 + LockVeil 灰罩。
+            // 选中/未选中只靠缩放 1.0/0.95 与透明度区分；未解锁走下方 ×0.85 轻微压暗（LockVeil 灰罩已删）。
             Color col = isSel ? AdventureUI.NewStageSelectedColor : Color.white;
             if (!unlocked)
                 col = new Color(col.r * AdventureUI.NewStageLockBrightness, col.g * AdventureUI.NewStageLockBrightness,
                                 col.b * AdventureUI.NewStageLockBrightness, 1f);
             // 【12-04 四轮】状态色画在 Art（章节图）上，底图保持深色；旧结构 arts[i]=行本体回落。
             if (_arts[i] != null) _arts[i].color = col;
-            // 【12-05 主人「未解锁的不能变灰吗」】锁定灰罩：只盖未解锁的普通行（选中行本身显示焦点卡）。
-            if (_veils != null && _veils[i] != null)
-            {
-                bool wantVeil = !unlocked && !isSel;
-                if (_veils[i].gameObject.activeSelf != wantVeil) _veils[i].gameObject.SetActive(wantVeil);
-            }
         }
 
         // 【17:0x 主人口径「最上面那个显示当前选择的」】焦点卡只跟选中章（点击才变，默认=打到的章），

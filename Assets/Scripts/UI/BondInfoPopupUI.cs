@@ -260,6 +260,12 @@ public class BondInfoPopupUI : MonoBehaviour
             case SquadBondId.AllRounder: return "剑盾 + 弓手 + 法系";
             case SquadBondId.Blades: return "狂战 x2 + 重武";
             case SquadBondId.Bulwark: return "剑盾 x2 + 法系";
+            // 【2026-12-06】五套新组合（与 SquadBondDefs.Recipe 文案一一对应）
+            case SquadBondId.WildBrawl: return "剑盾 + 狂战 + 法系";
+            case SquadBondId.LongRange: return "弓手 + 法系 x2";
+            case SquadBondId.Breach: return "狂战 + 弓手 + 重武";
+            case SquadBondId.HeavyCharge: return "剑盾 x2 + 狂战";
+            case SquadBondId.TwinArts: return "剑盾 + 法系 x2";
             default: return "无";
         }
     }

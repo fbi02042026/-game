@@ -316,6 +316,8 @@ public partial class BattleUI : MonoBehaviour
     {
         Transform dd = FindDeepChildIgnoreCase(transform, "DraftDisplay");
         if (dd == null) return;
+        // 【2026-12-06 主人拍板「把抽奖币去掉」】抽奖下线后顶栏抽奖币条隐藏
+        if (BattleEventSystem.Enabled) { dd.gameObject.SetActive(false); return; }
         if (draftCoinText == null)
         {
             Transform t = FindDeepChildIgnoreCase(dd, "DraftCoinText");

@@ -8,13 +8,13 @@ public static partial class GameConfig
 {
     [Header("刷怪数量公式（首关10~15，后期随机顶到30~35）")]
     /// <summary>单波最少怪物数</summary>
-    public const int WAVE_MONSTER_MIN = 2;
+    public const int WAVE_MONSTER_MIN = 3;
     /// <summary>单波最多怪物数</summary>
-    public const int WAVE_MONSTER_MAX = 4;
+    public const int WAVE_MONSTER_MAX = 5;
     /// <summary>一关最少波次</summary>
-    public const int STAGE_WAVE_MIN = 3;
+    public const int STAGE_WAVE_MIN = 2;
     /// <summary>一关最多波次</summary>
-    public const int STAGE_WAVE_MAX = 9;
+    public const int STAGE_WAVE_MAX = 4;
 
     // —— 2026-09-29 主人拍板重做总怪数曲线 ——
     // 旧曲线（GetStageMonsterTotal）是「第 1 关 15.6 只、第 2 关 10.4 只」，

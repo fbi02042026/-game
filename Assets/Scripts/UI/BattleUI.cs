@@ -230,6 +230,14 @@ public partial class BattleUI : MonoBehaviour
         {
             settingsButton.onClick.RemoveListener(OnOpenSettings);
             settingsButton.onClick.AddListener(OnOpenSettings);
+            // 【2026-12-06 主人拍板「齿轮设置按钮换到游戏里那个设置」】只换图标，位置/尺寸/点击链不动。
+            var setImg = settingsButton.GetComponent<Image>();
+            if (setImg != null)
+            {
+                setImg.sprite = Resources.Load<Sprite>("UI/Art/设置/齿轮设置");
+                if (setImg.sprite == null) Debug.LogError("[BattleUI] 缺图: UI/Art/设置/齿轮设置（不兜底）");
+                setImg.preserveAspect = true;
+            }
         }
         // 拾取模式的「确定」：平时隐藏，不需要整理按钮
         if (lootConfirmButton != null)

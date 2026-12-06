@@ -3025,6 +3025,11 @@ public class ChapterGridExploreEntry
     public int visitedCount;
     public int totalWalkable;
     public bool chestClaimed;
+    // 【2026-12-06】重进地图恢复上次位置：同 seed 才恢复（seed 变了地图重排，格号没有意义）。
+    public int lastSeed;
+    public int lastCellIndex = -1;
+    /// <summary>已探索位图（每 int 32 格，GridMapFog.ToBitList 口径）。</summary>
+    public List<int> exploredBits = new List<int>();
 }
 
 [Serializable]

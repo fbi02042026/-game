@@ -68,6 +68,10 @@ public partial class GridMapRun
 
     /// <summary>【2026-12-05 遭遇战概率道具】遇敌概率乘数（1.0=正常，0.5=罗盘减半，2.0=诱饵翻倍）。</summary>
     public float EncounterChanceMultiplier = 1.0f;
+    /// <summary>【2026-12-06 主人拍板】罗盘剩余秒数（0=未生效）。购买后限时生效，期间遇敌概率 ×0.5。</summary>
+    public float CompassRemain = 0f;
+    /// <summary>【2026-12-06 主人拍板】诱饵剩余秒数（0=未生效）。购买后限时生效，期间遇敌概率 ×2.0。</summary>
+    public float BaitRemain = 0f;
 
     /// <summary>
     /// 「已探索」查询钩子，由 GridMapUI 注入 GridMapFog.IsExplored（传送点只跳已探索格）。
@@ -325,6 +329,8 @@ public partial class GridMapRun
         _pendingBattleIndex = -1;
         _pendingBattle = default(BattleAsk);
         _battleCleared.Add(cellIndex);
+        // 【2026-12-06 支线线索链】打赢的是线索目标 → 发奖、支线格消耗、回图播收尾剧情
+        OnSideQuestBattleWon(cellIndex);
         ClearWanderIfDefeated(cellIndex);   // 【2026-12-03 探索层】游荡怪被打赢：清位，图标消失
 
         var cell = _data.Get(ask.col, ask.row);
@@ -393,6 +399,25 @@ public partial class GridMapRun
         if (p != null) p(_phase);
         var h = OnCampRested;
         if (h != null) h(idx);
+        return true;
+    }
+
+    /// <summary>
+    /// 【2026-12-06】重进同一张地图时把棋子放回上次格子：只写坐标 + visited，
+    /// 不派 OnCellEntered、不掷遇敌、不推进昼夜、不碰任务链（和 TryPortal 的"不算走格"同口径）。
+    /// 只在同 seed 的存档恢复路径调用；格子不可进入时直接拒绝，不硬塞。
+    /// </summary>
+    public bool RestorePosition(int cellIndex)
+    {
+        if (_completed || cellIndex < 0 || cellIndex >= _data.cells.Length) return false;
+        int col = cellIndex % _data.cols;
+        int row = cellIndex / _data.cols;
+        if (!_data.CanEnter(col, row)) return false;
+        _curCol = col;
+        _curRow = row;
+        var cell = _data.Get(col, row);
+        cell.visited = true;
+        _data.Set(col, row, cell);
         return true;
     }
 

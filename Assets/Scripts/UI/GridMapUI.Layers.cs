@@ -17,16 +17,18 @@ public partial class GridMapUI
     RectTransform _actorLayer;
     RectTransform _fogLayer;
 
-    /// <summary>在 _content 下按 地面→装饰→图标→圆点→角色→迷雾 的顺序建六层；点击标记层随后置最上。</summary>
+    /// <summary>在 _content 下按 地面→装饰→图标→迷雾→圆点→角色 的顺序建六层；点击标记层随后置最上。
+    /// 【2026-12-06 主人反馈「移动的时候的路线还是没有」】圆点层移到迷雾层之上：
+    /// 原顺序圆点在迷雾下方，前方未探索格的圆点被迷雾遮住看不见。</summary>
     void BuildLayerContainers()
     {
         _groundLayer = MakeLayer("LayerGround");
         _blockLayer = MakeLayer("LayerBlock");
         _iconLayer = MakeLayer("LayerIcon");
         _critterLayer = MakeLayer("LayerCritter");   // 【2026-12-03 小生物】图标之上、圆点之下：贴地跑动不压棋子
+        _fogLayer = MakeLayer("LayerFog");
         _dotLayer = MakeLayer("LayerDots");
         _actorLayer = MakeLayer("LayerActor");
-        _fogLayer = MakeLayer("LayerFog");
     }
 
     RectTransform MakeLayer(string name)

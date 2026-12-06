@@ -83,8 +83,8 @@ public partial class MercObtainPopupUI : MonoBehaviour
         EnsureReviveCharmHint();
         // 【2026-11-08 主人需求】购买钮货币图标：运行时补建/绑定 KeepButton/icon（默认隐藏，仅招募购买模式显示）
         EnsureBuyIcon();
-        // 【2026-12-02】右下角同队队友头像行：运行时补建一次（节点建在 Panel 下，预制体不动）
-        EnsureSquadMatesRow();
+        // 【2026-12-06 主人改预制体】右侧三页签（属性/技能/羁绊）+ 羁绊页节点：只绑既有节点，页签补 Button
+        BindTabs();
 
         _icon = _root.transform.Find("Panel/zuo/Iconmask/Icon")?.GetComponent<Image>();
         _nameText = _root.transform.Find("Panel/zuo/namebg/Name")?.GetComponent<Text>();

@@ -15,11 +15,12 @@ using UnityEngine.UI;
 public class GridMapPlayer : MonoBehaviour
 {
     /// <summary>
-    /// 棋子高度。2026-12-04 主人拍板「形象太小，放大2倍」：128 → 256（= 地块源尺寸）。
-    /// 🔴 注意放大后底边仍对齐格心（pivot 0.5,0），只是头往上长；不要改 pivot。
+    /// 棋子高度。唯一真源 = 地块源尺寸的一半（GridMapTile.SourceSize 256 ÷ 2 = 128），
+    /// 2026-12-02 主人要求「按地块一半大小」；2026-12-04 曾被误按「形象太小放大2倍」改成 256
+    ///（整块地块），12-06 主人纠正仍按半格，现回归 128。底边仍对齐格心（pivot 0.5,0），不要改 pivot。
     /// 【2026-12-05】FootOffsetY 已由主人拍板改为顶面菱心偏移（见常量处注释），别再当 0 改回去。
     /// </summary>
-    public const float Height = 256f;
+    public const float Height = GridMapTile.SourceSize * 0.5f;
     /// <summary>
     /// 【2026-12-05 主人拍板「中心位置不要把厚度算进去」】
     /// 落脚点上移到「顶面菱形中心」：GridMapTile.DiamondCenterY=133 是含厚度侧面（200 高顶面+
@@ -30,18 +31,24 @@ public class GridMapPlayer : MonoBehaviour
     /// <summary>RT 扫描判定"有像素"的 alpha 阈值（SPUM 边缘有抗锯齿，8/255 足够稳）。</summary>
     const int VisibleAlpha = 8;
     /// <summary>
-    /// 【2026-12-04 修正】走路速度：棋子视觉移动速度必须与逻辑每步间隔对齐——
-    /// 逻辑 WalkStepInterval 秒走一格（格距约 135px），这里就用 135 / 间隔，走到正好等下一步，
-    /// 不会"提前到位干等"也不会"没走到就被下一步拽走"。2026-12-03 的"快速移过去"是因为
-    /// 逻辑步频快（0.32s）+ SPUM 没有走动动画只靠位移，看起来像瞬移。步频已在 Walk.cs 放慢。
+    /// 【2026-12-06 主人拍板「走路的速率变正常点 跟战斗里一个观感」】
+    /// 格子地图世界坐标下的匀速移速（px/s）。格距约 135px，30px/s ≈ 4.5s/格，
+    /// 跟战斗里玩家移速观感一致（BASE_MOVE_SPEED=0.96 世界单位/s，角色 128px 高）。
+    /// 【2026-12-06 主人反馈「还是快 减慢一倍」】60→30。
+    /// 【2026-12-06 主人反馈「玩家走的太慢了 增加20%」】30×1.2=36。
+    /// 【2026-12-06 主人再次要求「玩家移动速度加快20%」】36×1.2=43.2。
+    /// 不再依赖 WalkStepInterval 步频——连续走不停顿，到格心立即走下一步。
     /// </summary>
-    const float WalkSpeed = GridMapUI.WalkStepInterval > 0f ? 135f / GridMapUI.WalkStepInterval : 420f;
-    const float WalkBobAmp = 3f;
-    const float WalkBobFreq = 12f;
+    const float WalkSpeed = 43.2f;
+    /// <summary>【2026-12-06 主人要求「走到下一个格子的时候下沉一下再恢复」】走路踩地脉冲幅度（px）。
+    /// 正值=向下沉（Abs(Sin) 取负 → 脚往下踩再弹回），站定归零。比旧 3px 大让踩地感明显。</summary>
+    const float WalkBobAmp = 5f;
+    const float WalkBobFreq = 6f;   // 【2026-12-06】移速减半后同步减半（12→6），踩地节奏跟上脚步
     /// <summary>
-    /// 走动动画倍率：1.5s/格已很慢，动画别再压速（0.75 会像慢动作），恢复 1.0 正常步态。
+    /// 走动动画倍率：1.0 正常步态。
+    /// 【2026-12-06 主人反馈「动画播放太快」】移速 60→30 后动画没跟着慢，1.0→0.5 同步减半。
     /// </summary>
-    const float WalkAnimSpeed = 1f;
+    const float WalkAnimSpeed = 0.5f;
 
     // 战斗形象预制体（SPUM/Resources 下，Resources.Load 跨目录可命中）
     const string HeroPrefabPath = "Units/wanjia";
@@ -112,7 +119,7 @@ public class GridMapPlayer : MonoBehaviour
         camGo.transform.position = new Vector3(OffscreenX, OffscreenY, -10f);
         _cam = camGo.AddComponent<Camera>();
         _cam.orthographic = true;
-        _cam.orthographicSize = 1.15f;
+        _cam.orthographicSize = 1.5f;
         _cam.clearFlags = CameraClearFlags.SolidColor;
         _cam.backgroundColor = new Color(0f, 0f, 0f, 0f);
         _cam.allowHDR = false;
@@ -140,7 +147,10 @@ public class GridMapPlayer : MonoBehaviour
         _heroGo.name = "GridMapPlayerHero";
         DontDestroyOnLoad(_heroGo);
         _heroGo.transform.position = camGo.transform.position + new Vector3(0f, 0f, 8f);
-        _heroGo.transform.localScale = new Vector3(_faceDir * HeroScale, HeroScale, HeroScale);
+        // 🔴 2026-12-06 修正「倒着跑」：wanjia 原画面朝左，scale.x=+1 才是朝左。
+        // _faceDir 的语义是「视觉朝向」(+1 朝右 / -1 朝左)，写进 localScale.x 必须取相反数。
+        // 直接写 _faceDir 会让目标在右时(dir=+1)仍朝左，走路看着像倒着跑。
+        _heroGo.transform.localScale = new Vector3(-_faceDir * HeroScale, HeroScale, HeroScale);
         _heroGo.transform.rotation = Quaternion.identity;
 
         foreach (var rb in _heroGo.GetComponentsInChildren<Rigidbody2D>(true))
@@ -173,6 +183,10 @@ public class GridMapPlayer : MonoBehaviour
         if (_spum != null)
         {
             if (_spum._anim == null) _spum._anim = _heroGo.GetComponentInChildren<Animator>(true);
+            // 【2026-12-06 修复「行走动画不播」】预制体序列化的动画列表可能为空（wanjia 拖入后未跑 PopulateAnimationLists），
+            // 照 SPUM 示例 PlayerObj.cs：先检查 allListsHaveItemsExist，空则 PopulateAnimationLists 加载 clips，
+            // 再 OverrideControllerInit（它把 IDLE_List/MOVE_List 等填进 StateAnimationPairs）。
+            if (!_spum.allListsHaveItemsExist()) _spum.PopulateAnimationLists();
             if (_spum.OverrideController == null && _spum._anim != null) _spum.OverrideControllerInit();
         }
         // 不抢占全局换装单例：把 Instantiate 前摘下来的实例装回去（战斗/城镇各有自己的）。
@@ -241,14 +255,22 @@ public class GridMapPlayer : MonoBehaviour
                 if (dir != _faceDir)
                 {
                     _faceDir = dir;
-                    _heroGo.transform.localScale = new Vector3(_faceDir * HeroScale, HeroScale, HeroScale);
+                    // 原画朝左：朝右(dir=+1)要镜像，故 localScale.x 取朝向的相反数（同 BuildIfNeeded）
+                    _heroGo.transform.localScale = new Vector3(-_faceDir * HeroScale, HeroScale, HeroScale);
                 }
             }
         }
 
-        float bob = _moving ? Mathf.Abs(Mathf.Sin(Time.unscaledTime * WalkBobFreq)) * WalkBobAmp : 0f;
-        // 涟漪位移必须叠在落点上：脚下地块下沉时人得跟着沉，不然会悬空半拍
+        // 【2026-12-06 主人要求「走到下一个格子的时候下沉一下再恢复」】
+        // 走路时向下踩地脉冲（取负 → 脚往下沉再弹回），站定归零；叠在落点上不悬空。
+        float bob = _moving ? -Mathf.Abs(Mathf.Sin(Time.unscaledTime * WalkBobFreq)) * WalkBobAmp : 0f;
         _rt.anchoredPosition = _visualPos + new Vector2(0f, bob + _rippleOffset);
+    }
+
+    /// <summary>【2026-12-06】棋子是否已到达当前目标格心（供 Walk.cs 判断是否走下一步）。</summary>
+    public bool HasReachedTarget()
+    {
+        return (_target - _visualPos).sqrMagnitude < 1f;
     }
 
     /// <summary>【2026-12-04】走动动画：MOVE/IDLE 只在状态切换时播一次，倍率放慢配合步频。</summary>
@@ -305,48 +327,64 @@ public class GridMapPlayer : MonoBehaviour
         probe.Apply();
         RenderTexture.active = prev;
 
-        int topPad = 0, bottomPad = 0;
+        // 🔴【2026-12-06 二次修「玩家被拉伸」】上一轮只裁 uv、没同步改物理框：
+        // 可见人形约 192×111 被塞进 192×256 的 RawImage → 纵向硬拉 2.3 倍（截图里又细又长）。
+        // 正解：扫出可见 bbox，uv 裁到 bbox 的同时把 RawImage 物理框按同一宽高比等比设置
+        //（高度仍为 Height=半格 128 不动），像素 1:1 等比放大 —— 脚落格心 + 比例不变形。
         var px = probe.GetPixels32();   // bottom-up：每像素 1 个 Color32，.a = alpha 字节
+        int xMin = RtW, xMax = -1, yMin = RtH, yMax = -1;
         for (int y = 0; y < RtH; y++)
         {
-            bool rowHasPixel = false;
             int baseIdx = y * RtW;
             for (int x = 0; x < RtW; x++)
             {
-                if (px[baseIdx + x].a > VisibleAlpha) { rowHasPixel = true; break; }
+                if (px[baseIdx + x].a <= VisibleAlpha) continue;
+                if (x < xMin) xMin = x;
+                if (x > xMax) xMax = x;
+                if (y < yMin) yMin = y;
+                if (y > yMax) yMax = y;
             }
-            if (rowHasPixel) { topPad = y; break; }
-        }
-        for (int y = RtH - 1; y >= 0; y--)
-        {
-            bool rowHasPixel = false;
-            int baseIdx = y * RtW;
-            for (int x = 0; x < RtW; x++)
-            {
-                if (px[baseIdx + x].a > VisibleAlpha) { rowHasPixel = true; break; }
-            }
-            if (rowHasPixel) { bottomPad = RtH - 1 - y; break; }
         }
         Destroy(probe);
 
-        if (topPad <= 0 && bottomPad <= 0)
+        int visW = xMax - xMin + 1, visH = yMax - yMin + 1;
+        if (visW <= 0 || visH < RtH * 0.15f)
         {
-            // 【2026-12-05 修复「看不到玩家」】RT 全透明（读盘异常/相机没渲染）时，
-            // 必须重置 uvRect 为全幅，否则上一轮裁剪残留的非全幅 uvRect 会让 RawImage 显示空白。
+            // RT 全透明 / 可见高度异常（读盘失败或相机没渲染）：回全幅 + 默认框，不硬算避免把框撑爆。
             _img.uvRect = new Rect(0f, 0f, 1f, 1f);
+            if (_rt != null) _rt.sizeDelta = new Vector2(Height * RtW / RtH, Height);
             _trimmed = true;
-            Debug.LogWarning("[GridMapPlayer] uv 裁剪：RT 无可见像素，已重置为全幅（检查相机/RT 是否正常渲染）");
+            Debug.LogWarning("[GridMapPlayer] uv 裁剪：可见区异常 " + visW + "x" + visH
+                             + "，保持全幅（检查相机/RT 是否正常渲染）");
             yield break;
         }
-        // 【2026-12-05 修复 uvRect 裁剪轴写反】topPad 实为底部留白、bottomPad 实为顶部留白
-        // （变量名与真实含义相反，扫描方向决定）。uvRect 的 y 偏移应跳过顶部留白 = bottomPad/RtH，
-        // x 偏移应为 0（不裁横向）。旧代码把 topPad（底部留白）写进 x、0 写进 y → 横向裁切+纵向不裁。
-        float yOff = bottomPad / (float)RtH;   // 跳过顶部透明带
-        float h = (RtH - topPad - bottomPad) / (float)RtH;
-        if (h < 0.5f) { _img.uvRect = new Rect(0f, 0f, 1f, 1f); _trimmed = true; yield break; }   // 裁完剩不到一半 = 读盘异常，保持原样
-        _img.uvRect = new Rect(0f, yOff, 1f, h);
+
+        // uv 原点在纹理左下角：裁到可见 bbox → 可见像素底边（脚）正好落在 RawImage 底边 = 格心。
+        // 【2026-12-06 主人拍板修「待机正常、走路被裁」】固定 bbox 的 uvRect 会裁掉走路动画
+        // 挥出的手臂/武器（待机帧边界 < 走路帧边界）→ 给 uvRect 左右各 20%、顶部 5% 余量；
+        // 底部不加——脚必须贴 RawImage 底边 = 格心（12-05 拍板，不回退）。
+        const float PadXRatio = 0.20f;
+        const float PadTopRatio = 0.05f;
+        float padX = visW * PadXRatio;
+        float padTop = visH * PadTopRatio;
+        // 【2026-12-06 主人实测】左边界不能减 padX：原 uX0=xMin-padX≈0.07（日志实测），
+        // UV 窗口整体左移、角色在框里偏右被裁；主人手动填 X=0.16（≈xMin/RtW）才显示全。
+        // 正解：padX 全加在右侧（容纳走路挥出的手臂/武器），左边界紧贴可见像素 xMin。
+        // 总宽 uW=visW+2*padX 不变 → 框(sizeDelta)/W/H 全部不动，只把窗口右移 padX。
+        float uX0 = xMin;
+        float uX1 = Mathf.Min(RtW, xMax + 1f + padX * 2f);
+        float uY0 = yMin;                       // 底边不动：脚贴 RawImage 底边 = 格心
+        float uY1 = Mathf.Min(RtH, yMax + 1f + padTop);
+        float uW = uX1 - uX0;
+        float uH = uY1 - uY0;
+        _img.uvRect = new Rect(uX0 / (float)RtW, uY0 / (float)RtH,
+                               uW / (float)RtW, uH / (float)RtH);
+        // 等比关键：框宽高比 = uvRect 宽高比（余量已含），高度固定 Height（12-04 拍板不动），宽度按比例反算，
+        // 横纵同一放大倍数 → 不再出现纵向拉伸。
+        if (_rt != null) _rt.sizeDelta = new Vector2(Height * uW / uH, Height);
         _trimmed = true;
-        Debug.Log("[GridMapPlayer] uv 裁剪: 底部留白=" + topPad + " 顶部留白=" + bottomPad + " uv=" + _img.uvRect);
+        Debug.Log("[GridMapPlayer] uv 裁剪 bbox=(" + xMin + "," + yMin + ")-(" + xMax + "," + yMax + ")"
+                  + " uv=" + _img.uvRect + " 框=" + _rt.sizeDelta);
     }
 
     public void Show()

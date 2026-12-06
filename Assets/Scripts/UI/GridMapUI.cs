@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -12,7 +13,7 @@ using UnityEngine.UI;
 /// <para>  层间固定顺序、层内按 col+row 排序——装饰整层压在地面之上，前排地面不再截断后排装饰根部；</para>
 /// <para>  Blocked 格只叠遮挡图且绝不带事件图标；迷雾顶层按状态整块切色不闪烁。</para>
 /// <para>· 点击反馈 = GridMapTargetMarker：从上方落下 + 缩小 + 淡出后消失，只标出"点的是哪一格"，不指向；</para>
-/// <para>· 路线指引 = 沿 A* 路径的均匀圆点（贴地 LayerDots）：玩家走一步消一个点，不是箭头；</para>
+/// <para>· 路线指引 = 沿 A* 路径的均匀圆点（贴地 LayerDots）：整条常驻到走完再清，不是箭头；</para>
 /// <para>· 进图默认不画圆点、不播点击标记，只在玩家主动点格子时出现。</para>
 /// </summary>
 public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler
@@ -21,8 +22,8 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
     //    贴图表（TileNames/BlockNames）、地面/遮挡选图、格子池、视口刷新全部搬到 GridMapUI.Map.cs；
     //    本文件只留交互、任务指引、走路、HUD、战斗桥接。改地图表现去 Map.cs，别往这里堆。
 
-    /// <summary>路径圆点边长（贴地显示，沿 A* 每格一个，间距随格心天然均匀）。</summary>
-    const float PathDotSize = 22f;
+    /// <summary>路径圆点边长（贴地显示，沿 A* 每格一个，间距随格心天然均匀；贴图自带深色描边，放大到 44px 便于在浅色地块上看清）。</summary>
+    const float PathDotSize = 44f;
     const float HpWidth = 360f;
     const float HpHeight = 24f;
     const int GambleStake = 10; // TODO：押注额走经济侧配表
@@ -52,6 +53,10 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
     GridMapHud _hud;
     /// <summary>章节虚化背景（铺满视口、垫在地图下面、不随拖拽动）。</summary>
     Image _chapterBg;
+    /// <summary>暗角遮罩：视口边缘渐暗，给地图四周加限定边界感（2026-12-06 主人「不要大片背景」）。</summary>
+    Image _vignette;
+    /// <summary>玩家出屏指示（头像+指向箭头，挂 Viewport 下，不随 content 移动）。</summary>
+    GridMapOffscreenIndicator _offscreen;
     Image _hpFill;
     Text _phaseText;
 
@@ -59,9 +64,6 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
     readonly List<GridMapTile> _pool = new List<GridMapTile>();
     readonly HashSet<int> _activeIndices = new HashSet<int>();
     readonly List<Image> _dotPool = new List<Image>();
-    readonly List<int> _path = new List<int>();
-    readonly List<Vector2> _dotPositions = new List<Vector2>();
-    int _dotCursor;
 
     Sprite[] _tiles;
     Sprite[] _blocks;
@@ -172,6 +174,9 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         // 但 ApplyChapterBg 可能改 ChapterBg 属性覆盖条）。
         bool stripOk = ResourceStrip.Show(ui.transform, ResourceStrip.Mode.GoldDiaStamina);
         Debug.Log("[GridMapUI] ResourceStrip.Show=" + stripOk + " hud=" + (ui._hud != null));
+        // 【2026-12-06 修复】ResourceStrip.Show 会把自身置顶，盖住 HUD 的右上角按钮（撤离/设置）。
+        // 把 HUD 拉回最上层，确保按钮可点。
+        if (ui._hud != null) ui._hud.transform.SetAsLastSibling();
         // 云层按章开关：chapter_theme_map 表 clouds 列驱动（off=无云，其余=有云），换章即生效（2026-12-03 主人要求）
         int cloudChapter = ChapterManager.Instance != null ? ChapterManager.Instance.currentChapter : 1;
         GridMapCloudLayer.SetEnabled(ChapterThemeMapTable.CloudsEnabled(cloudChapter));
@@ -198,6 +203,12 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         // 入图涟漪改成"地块从玩家格一圈圈出现"：首次进本章在这里起波，战斗返回 / 体力不足恢复（playIntro=false）
         // 不播——那些格子保持满显。🔴 不再调 PlayIntro（推近协程休眠保留，见 GridMapUI.Intro.cs）。
         if (playIntro) ui.TryPlayRipple();
+        // 【2026-12-06 主人纠正「格子地图还是播放主界面的背景音乐怎么没改」】
+        // 进格子地图 = 关卡图语义，切到专用曲「战后小歇」(bgm_stage_select)。
+        // Show 是格子地图唯一开图/回图出口（首次进 / 体力不足恢复 / 战后回图都走它），
+        // 曲子切换钉在这里一处；同曲 Play 内部 return，回图重进不会重播淡入。
+        // 🔴 不用 SetPending：这里不走场景 loading，直接 Play 即可；静音期（战斗中）Play 自带拦截。
+        GameBgm.Play(GameBgm.Track.StageSelect);
     }
 
     public void Hide()
@@ -241,12 +252,12 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         dimRt.anchorMax = Vector2.one;
         dimRt.pivot = new Vector2(0.5f, 0.5f);
         dimRt.offsetMin = Vector2.zero;
-        dimRt.offsetMax = new Vector2(0f, -132f);   // 顶部 132px 不盖（与视口 offsetMax.y 同值）
+        dimRt.offsetMax = new Vector2(0f, -132f);   // 顶部 132px 不盖（Dim 独立留边）
 
-        // 🔴 章节虚化背景：只铺视口区域（2026-12-04 主人反馈「顶部那一条深色的是什么」），
+        // 🔴 章节虚化背景：全屏铺 root（2026-12-06 主人拍板「我要的全屏的」；此前误当视口铺，
+        //    且居中坐标换算差半屏 → 大部分出屏看不见，根因见 ApplyChapterBg 注释），
         //    父节点是 root（不是 _viewport），顺序在 Dim 之后、Viewport 之前。
-        //    Dim 已改为不盖顶部 132px → 顶部 HUD 区域透出主界面顶条，不再有深色底条。
-        //    cover 尺寸由 ApplyChapterBg 按视口 rect 算，超出部分自然在屏外。
+        //    cover 尺寸由 ApplyChapterBg 按 root rect 算，超出部分自然在屏外。
         var bgGo = new GameObject("ChapterBg", typeof(RectTransform), typeof(Image));
         bgGo.transform.SetParent(transform, false);
         _chapterBg = bgGo.GetComponent<Image>();
@@ -265,14 +276,41 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         // 视口：RectMask2D 裁切（🔴 不用 Mask），拖拽只动 content
         var vpGo = new GameObject("Viewport", typeof(RectTransform), typeof(RectMask2D));
         vpGo.transform.SetParent(transform, false);
+        // 【2026-12-06 主人「玩家移动的时候有被裁的痕迹 把mask放大点」】
+        // 只把裁切框四周外扩，不动 Viewport 自身 rect ——
+        // 地图/云层/HUD 布局一律不变，棋子走到视口边缘时形象不再被切头切脚。
+        // 【2026-12-06 二次「把玩家裁切的区域再放大点」】48→96，配合走路不自动回中，给棋子更大活动余量。
+        var vpMask = vpGo.GetComponent<RectMask2D>();
+        vpMask.padding = new Vector4(-96f, -96f, -96f, -96f);
+        // 【2026-12-06 主人「玩家出屏后出现头像和箭头指向」】出屏指示器挂 Viewport 下（content 的兄弟），
+        // 用 viewport 局部坐标；必须在 _viewport 赋值后建。
+        _offscreen = GridMapOffscreenIndicator.Create(vpGo.transform);
         _viewport = vpGo.GetComponent<RectTransform>();
         _viewport.anchorMin = Vector2.zero;
         _viewport.anchorMax = Vector2.one;
         // 🔴 右侧不再留 216：原来那 216 是给自建的「任务链」面板让位的，
         //    主人 2026-12-02 拍板「任务链是主界面左边那个，不是让你新加的」→ 面板已删，地图铺满屏。
         _viewport.offsetMin = new Vector2(0f, 84f);
-        _viewport.offsetMax = new Vector2(0f, -132f);
+        _viewport.offsetMax = new Vector2(0f, 0f);   // 视口顶贴屏顶（top=0）
         _viewport.pivot = new Vector2(0.5f, 0.5f);
+
+        // 【2026-12-06 主人「不要大片背景」】暗角遮罩：边缘渐暗给地图加限定感；中间透明不遮地图 tiles。
+        // 【12-06 修「最下面一行拼接痕迹」】原挂 Viewport：Viewport 底部 offsetMin.y=84 留白段没有暗角，
+        // 露出亮青色 ChapterBg，与视口内被暗角压暗的背景形成一条水平分界线。改挂 root 全屏 Stretch，
+        // 底部同压；SetSiblingIndex 插到 Viewport 之前，保持"暗角只压背景、不压地图 tiles"的层级不变。
+        var vigGo = new GameObject("Vignette", typeof(RectTransform), typeof(Image));
+        vigGo.transform.SetParent(transform, false);
+        vigGo.transform.SetSiblingIndex(vpGo.transform.GetSiblingIndex());
+        _vignette = vigGo.GetComponent<Image>();
+        _vignette.raycastTarget = false;
+        _vignette.type = Image.Type.Simple;
+        _vignette.preserveAspect = false;
+        _vignette.sprite = GenerateVignetteSprite();
+        // 【2026-12-06 三次修「背景怎么还是黑的」】暗角 sprite 在半径 0.75 外 alpha=1，
+        // 之前 color.a=1 整片压黑、0.32 又偏重；背景已提亮到 0.62，暗角收到 0.22 只做收边，
+        // 不再往黑里压。
+        _vignette.color = new Color(0.02f, 0.03f, 0.05f, 0.22f);
+        Stretch(vigGo.GetComponent<RectTransform>());
 
         var contentGo = new GameObject("Content", typeof(RectTransform));
         contentGo.transform.SetParent(_viewport, false);
@@ -397,23 +435,24 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
 
         _chapterBg.enabled = true;
         _chapterBg.sprite = sp;
-        _chapterBg.color = GridMapChapterBg.Tint;
+        _chapterBg.material = AdventureUI.NewStageBlurMaterial;
+        _chapterBg.color = Color.white;
 
-        // 【2026-12-04 主人反馈「顶部那一条深色的是什么 去掉头像和资源那个底条」】
-        // 背景只铺视口区域（不再铺满整屏），顶部 HUD 区域不盖深色背景。
-        // cover 基准 = 视口 rect；取不到就按 720×1100 兜。
+        // 【2026-12-06 三次修「渲染了但看不见 / 主人要全屏」】
+        // 旧 bug：把「视口中心」按父级左下角坐标 (84+rootH)/2=682 直接写进 anchoredPosition，
+        // 但锚点是父级中心、anchoredPosition 相对锚点度量 → 整张模糊图被上移 rootH/2（半屏），
+        // 大部分跑到屏外，只剩顶部一条透出来（先前「只有上面显示 下面黑的」真因）。
+        // 【主人拍板】背景要全屏：cover 基准改为整个 root；锚点=父中心 ⇒ offset 写 0 即全屏居中。
+        // 资源条/HUD 是 root 内后建兄弟节点，绘制在背景之上，不会被盖住。
         RectTransform host = _chapterBg.rectTransform.parent as RectTransform;
-        float vw = _viewport != null && _viewport.rect.width > 1f ? _viewport.rect.width : 720f;
-        float vh = _viewport != null && _viewport.rect.height > 1f ? _viewport.rect.height : 1100f;
+        float rw = host != null && host.rect.width > 1f ? host.rect.width : 720f;
+        float rh = host != null && host.rect.height > 1f ? host.rect.height : 1280f;
         float aspect = sp.rect.width / Mathf.Max(1f, sp.rect.height);
         // cover：宽高各自取"能盖满"的那一档，短边不露底
-        float w = Mathf.Max(vw, vh * aspect);
-        float h = Mathf.Max(vh, vw / aspect);
+        float w = Mathf.Max(rw, rh * aspect);
+        float h = Mathf.Max(rh, rw / aspect);
         _chapterBg.rectTransform.sizeDelta = new Vector2(w, h);
-        // 居中到视口中心（root 局部坐标）：视口 offsetMin.y=84、offsetMax.y=-132
-        float rootH = host != null && host.rect.height > 1f ? host.rect.height : 1280f;
-        float vpCenterY = (84f + (rootH - 132f)) * 0.5f;   // 视口中心在 root 局部 y
-        _chapterBg.rectTransform.anchoredPosition = new Vector2(0f, vpCenterY);
+        _chapterBg.rectTransform.anchoredPosition = Vector2.zero;   // 锚点=父中心 → 居父中心即全屏居中
     }
 
     /// <summary>
@@ -436,8 +475,11 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         float minX = -(data.rows - 1) * StepX - TileHalfW;
         float maxX = (data.cols - 1) * StepX + TileHalfW;
         // 格心 y=-(col+row)×StepY：最高 = col+row==0；最低 = col+row 最大
+        // 【2026-12-06 主人反馈「行走时被裁切」】棋子 RawImage 高 128、pivot 在底边，
+        // 顶部超出格心 128px；原来 maxY 只留 TileHalfH(100)，滚到顶时棋子头被 RectMask2D 裁掉。
+        // 补上棋子高度，让视口能多滚 128px，棋子完整可见。
         float minY = -(data.cols + data.rows - 2) * StepY - TileHalfH;
-        float maxY = TileHalfH;
+        float maxY = TileHalfH + GridMapPlayer.Height;
 
         // 🔴 2026-12-03：content 默认缩到 1.5 倍，格心/余量都要同乘 s 才是屏幕坐标。
         // 旧版按 s=1 算，放大后拖不到地图边缘、玩家也会被顶出屏幕。
@@ -540,8 +582,8 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         _selectedQuest = questIndex;
         _selectedQuestCell = _run.Data.questIndices[questIndex];
         _guideUnreachableLogged = false;
+        // 【2026-12-06 主人「不要光」】不再点亮任务格，指引只留圆点。
         _selectedTile = FindActiveTile(_selectedQuestCell);
-        if (_selectedTile != null) _selectedTile.ApplyQuestHighlight(true, _pulseAlpha);
 
         List<int> path = FindPath(_run.CurCellIndex, _selectedQuestCell);
         if (path.Count == 0 && _selectedQuestCell != _run.CurCellIndex)
@@ -563,9 +605,6 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         _selectedQuest = -1;
         _selectedQuestCell = -1;
         _selectedTile = null;
-        _path.Clear();
-        _dotPositions.Clear();
-        _dotCursor = 0;
         for (int i = 0; i < _active.Count; i++) _active[i].ApplyQuestHighlight(false, 0f);
         for (int i = 0; i < _dotPool.Count; i++) _dotPool[i].enabled = false;
     }
@@ -675,43 +714,67 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         return _dotPool[i];
     }
 
-    /// <summary>路径圆点：沿 A* 每个目标格一个点，格心间距恒定 → 一条均匀点线。</summary>
+    /// <summary>路径圆点：沿 A* 每个目标格一个点，格心间距恒定 → 一条均匀点线；整条常驻到走完由 EndWalk 统一清。</summary>
     void DrawPathDots(List<int> path)
     {
         for (int i = 0; i < _dotPool.Count; i++) _dotPool[i].enabled = false;
-        _path.Clear();
-        _dotPositions.Clear();
-        _dotCursor = 0;
-        if (path == null || path.Count < 2 || _dotSprite == null || _run == null) return;
+        if (path == null || path.Count < 2 || _dotSprite == null || _run == null)
+        {
+            Debug.Log("[GridMapUI] DrawPathDots 跳过 path=" + (path == null ? "null" : path.Count.ToString()) + " dotSprite=" + (_dotSprite != null) + " run=" + (_run != null));
+            return;
+        }
+        Debug.Log("[GridMapUI] DrawPathDots 画 " + path.Count + " 个点");
 
         int cols = _run.Data.cols;
-        for (int i = 1; i < path.Count; i++)
+        // 【2026-12-06 定稿】起点也画：整条路线从脚下铺到目标格，走的过程中不消点，
+        // 避免"走一步少一点"让短路线一闪而过；收尾统一由 EndWalk 清。
+        for (int i = 0; i < path.Count; i++)
         {
             Vector2 c = TileCenter(path[i] % cols, path[i] / cols);
-            Image img = GetDot(i - 1);
+            Image img = GetDot(i);
             img.enabled = true;
             img.sprite = _dotSprite;
-            img.color = new Color(1f, 0.96f, 0.72f, 0.92f);
+            img.color = Color.white;   // 深色描边+浅色填充已烘进贴图，不再整体染色
             img.rectTransform.anchoredPosition = c;
             img.rectTransform.localEulerAngles = Vector3.zero;   // 圆点不指向
-            _dotPositions.Add(c);
-            _path.Add(path[i]);
         }
     }
 
-    /// <summary>玩家每走一步消一个点；点用完就收起整条路径。</summary>
-    void ConsumeOneDot()
-    {
-        if (_dotCursor >= _dotPositions.Count) { ClearPath(); return; }
-        _dotPool[_dotCursor].enabled = false;
-        _dotCursor++;
-        if (_dotCursor >= _dotPositions.Count) ClearPath();
-    }
-
-    /// <summary>代码生成柔和圆点贴图（不新增美术文件）。</summary>
+    /// <summary>代码生成「浅黄填充 + 深色描边」圆点贴图（不新增美术文件），浅色地块上也有清晰轮廓。</summary>
     static Sprite GenerateDotSprite()
     {
         const int size = 48;
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        tex.filterMode = FilterMode.Bilinear;
+        var px = new Color[size * size];
+        float c = (size - 1) * 0.5f;
+        float r = size * 0.5f;
+        Color fill = new Color(1f, 0.88f, 0.38f, 1f);
+        Color outline = new Color(0.12f, 0.10f, 0.08f, 1f);
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float dx = (x - c) / r;
+                float dy = (y - c) / r;
+                float d = Mathf.Sqrt(dx * dx + dy * dy);
+                Color col = Color.Lerp(fill, outline, Mathf.SmoothStep(0.58f, 0.78f, d));
+                col.a = 1f - Mathf.SmoothStep(0.78f, 1f, d);
+                px[y * size + x] = col;
+            }
+        }
+        tex.SetPixels(px);
+        tex.Apply();
+        return Sprite.Create(tex, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 100f);
+    }
+
+    /// <summary>
+    /// 【2026-12-06 主人「不要大片背景」】代码生成暗角贴图：中心透明、边缘渐暗，
+    /// 铺在视口内 Content 之下，给地图四周加限定边界感（不新增美术文件）。
+    /// </summary>
+    static Sprite GenerateVignetteSprite()
+    {
+        const int size = 256;
         var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
         tex.filterMode = FilterMode.Bilinear;
         var px = new Color[size * size];
@@ -724,7 +787,9 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
                 float dx = (x - c) / r;
                 float dy = (y - c) / r;
                 float d = Mathf.Sqrt(dx * dx + dy * dy);
-                px[y * size + x] = new Color(1f, 1f, 1f, 1f - Mathf.SmoothStep(0.62f, 1f, d));
+                // 中心 0.35 半径内全透明；0.35→0.75 渐暗；0.75 外全黑
+                float a = Mathf.SmoothStep(0.35f, 0.75f, d);
+                px[y * size + x] = new Color(0f, 0f, 0f, a);
             }
         }
         tex.SetPixels(px);
@@ -739,6 +804,8 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
     public void OnTileClicked(int col, int row)
     {
         if (_run == null) return;
+        // 【2026-12-06 双指缩放】捏合中 / 刚结束 250ms 内的点击吞掉：两指快速点按不该触发走格
+        if (_pinchActive || Time.unscaledTime - _pinchEndedAt < 0.25f) return;
         GridMapData data = _run.Data;
         int idx = data.Index(col, row);
 
@@ -764,15 +831,16 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
             return;
         }
 
-        // 【2026-12-05 主人拍板】Story 格点击触发：点图标弹任务卡（标题/描述/奖励），同时选中罗盘指引
+        // 【2026-12-06 主人「点击地块不立即弹窗，移动到该地块再弹」】Story 格点击只选中罗盘指引、
+        // 照常铺路走过去；任务卡改到玩家真正踩上该格时由 OnRunCellEntered → MaybeShowCellNotice 弹。
+        // 不再 ShowQuestNodeCard、不再预写 _noticeShown（否则到达弹窗被挡掉）。
         if (_run.IsQuestCell(idx) && data.Get(col, row).kind != GridCellKind.Boss)
         {
             for (int i = 0; i < data.questIndices.Count; i++)
                 if (data.questIndices[i] == idx)
                 {
                     SelectQuest(i);          // 罗盘指向该任务
-                    ShowQuestNodeCard(idx);  // 弹任务卡让玩家知道这是剧情相关地点
-                    return;
+                    break;                   // 只选指引，不 return：继续走过去，到达才弹卡
                 }
         }
 
@@ -794,8 +862,8 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
             return;
         }
 
-        // 【2026-12-03 主人拍板】普通格点击直接走；事件/战斗格先弹「看看是什么」确认窗——
-        // 只想看看是什么不该被强制走过去，想过去再点确认（分支实现在 GridMapUI.Confirm.cs）
+        // 【2026-12-06 主人「点击地块不立即弹窗，移动到该地块再弹」】所有走得过去的地块一律点击直接铺路走；
+        // 到达时由 OnRunCellEntered → MaybeShowCellNotice / 专属战斗·营地·赌格出口弹窗。未解锁区走不过去，前面已单独弹。
         if (NeedWalkConfirm(idx, data.Get(col, row)))
         {
             ShowWalkConfirm(col, row, idx);
@@ -803,6 +871,9 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         }
 
         // 🔴 2026-12-02 主人要求：点远处先落目标指示器，再沿 A* 一步步走过去（不是迈一步就到）。
+        // 【2026-12-06 主人拍板】点击地块（箭头出现）时下沉一次作点击反馈；走路踩到地块不再下沉（见 Walk.cs StepOnce）。
+        GridMapTile clicked = FindActiveTile(idx);
+        if (clicked != null) clicked.PlayStepSink();
         OnTileClickedWalk(col, row, idx);
     }
 
@@ -810,13 +881,16 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
     {
         // 【2026-12-05 指引箭头】玩家开始走：静止计时清零
         _standStillTime = 0f;
-        // 【2026-12-05 指引箭头】自动罗盘（静止触发）走路即清；手动罗盘（点任务条/任务格）走路保持重算
-        if (_autoGuide && !_guideManuallyTriggered) { _autoGuide = false; ClearPath(); }
-        // 【2026-12-03 主人拍板】圆点路径：玩家往前走一步，身后那个点就消失一个。
-        // 主线罗盘（_autoGuide）例外：按新位置重算剩余圆点，直到主线走完。
+        // 【2026-12-06 防抖】走路中(_walking)任何来源把自动罗盘打开都不许清路线：
+        // 手动点格铺的路线由 CoWalk 收尾统一清，中间被清 = 玩家看到「路线又没了」。
+        // _walking 期间 _autoGuide 只会由 HUD 任务条/任务格等手动入口打开（手动入口走下面重算分支，不清）。
+        // 【2026-12-06 约定】以后新增任何「自动罗盘」入口：必须照 ShowGuideFromHud 模式置
+        // _guideManuallyTriggered=true（手动语义 = 走路不自动清、每步重算），
+        // 并保证清路线只走这一行（带 !_walking 防抖）——否则清路线类回归会复活。
+        if (_autoGuide && !_guideManuallyTriggered && !_walking) { _autoGuide = false; ClearPath(); }
+        // 【2026-12-06 定稿】圆点路径整条常驻到走完：走的过程中不消点、不清路线，
+        // 收尾统一由 EndWalk 清；只有主线罗盘（_autoGuide）按新位置重算剩余圆点。
         if (_autoGuide) AutoGuideToCurrentQuest();
-        else if (_path.Count > 0) ConsumeOneDot();
-        else ClearPath();
         // 🔴 走一步揭一圈；迷雾只影响渲染，不进 TryWalk 的通行判定
         if (_fog != null) _fog.RevealAt(col, row, cell.weather, _run != null && _run.Phase == DayPhase.Night);
         _run.CheckExploreMilestone(ExplorePercent());   // 【2026-12-03 探索层】30/60/90 一次性发奖
@@ -828,12 +902,39 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
 
     void OnBattleRequested(GridMapRun.BattleAsk ask)
     {
+        // 【2026-12-06】走路中触发的战斗先缓存：TryWalk 一更新逻辑坐标就同步发请求，
+        // 此时棋子视觉位置还在上一格滑行，直接切战斗会看到「人没到就开打」。
+        // 由 CoWalk 等棋子走到触发格格心后，经 EndWalk → ForwardBattle 转发。
+        if (_walking)
+        {
+            _deferredBattleAsk = ask;
+            _hasDeferredBattle = true;
+            return;
+        }
+        ForwardBattle(ask);
+    }
+
+    /// <summary>战斗请求转发唯一出口：地块上播完横条 → toast + 桥接。</summary>
+    void ForwardBattle(GridMapRun.BattleAsk ask)
+    {
+        StartCoroutine(CoForwardBattle(ask));
+    }
+
+    /// <summary>
+    /// 【2026-12-06】遭遇战横条移到「进战斗之前的地块上」播：棋子已走到触发格格心
+    ///（走路缓存经 EndWalk 才进来），地图尚未收起。横滑条播完再转发桥接切战斗，
+    /// 战斗场景内那次播放已删，避免同一条横幅播两遍。
+    /// </summary>
+    IEnumerator CoForwardBattle(GridMapRun.BattleAsk ask)
+    {
         // 【2026-12-03 主人拍板】遭遇战不确认：toast 提示一句直接进战斗（Boss 有战前剧情，不打扰）。
         // 【自检】toast 只给普通格（RollEncounter 只在 Walkable 上掷）——必打格玩家刚点过「过去打」
         // 确认，再喊一声「遭遇敌人」纯属复读。
         var toastCell = _run != null ? _run.Data.Get(ask.col, ask.row) : default(GridCell);
         if (!ask.boss && toastCell.kind == GridCellKind.Walkable)
             UIManager.Instance?.ShowToast("遭遇敌人！战斗开始！");
+
+        yield return BattleWaveAnnounceUI.CoPlay(BattleWaveAnnounceUI.Kind.Encounter);
 
         // 🔴 不实现战斗：只把请求转给桥接挂点；可选战斗走下面的「打 / 绕开」弹窗
         var bridge = BattleBridge;
@@ -843,6 +944,14 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
 
     void OnOptionalBattleOffered(GridMapRun.BattleAsk ask)
     {
+        // 【2026-12-06 支线线索链】线索目标不再给「绕开」：玩家已接线索并点过「前往」，
+        // 走到跟前再问一次会断链（绕开后目标 consumed，支线永远完成不了）。
+        if (_run != null && _run.SideQuestStage == GridMapRun.SideQuestTracking
+            && ask.cellIndex == _run.SideQuestTargetCell)
+        {
+            _run.AcceptOptionalBattle(ask.cellIndex);
+            return;
+        }
         // 【2026-12-03 主人拍板】点击时确认过「过去打」的：到达不再弹第二次选择，直接迎战
         if (ask.cellIndex == _autoAcceptOptionalIdx)
         {
@@ -852,29 +961,58 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         }
 
         int idx = ask.cellIndex;
-        StaminaConfirmPopup.ShowChoice("战斗格",
-            ask.elite ? "精英守在这里：打（高奖励）还是绕开？" : "前方有敌人：打还是绕开？",
-            "迎战", "绕开",
+        // 【2026-12-06 主人要求】遭遇战必打：只显示「战斗」按钮，不给绕开选项。
+        GridMapPopupUI.ShowLeader(
+            ask.elite ? "精英出没" : "有敌人",
+            ask.elite ? "这头不好惹，打赢奖励丰厚。" : "前方有敌人，过去就开打。",
+            RunLoadout.TotalPower() > 0 ? RunLoadout.TotalPower().ToString() : null,
+            ask.elite ? GetIcon(GridCellKind.Elite) : _battleIcon,
+            true,   // isBattle
             () => _run.AcceptOptionalBattle(idx),
-            () => { if (_run.DeclineOptionalBattle(idx)) RebindTileAt(idx); },   // 【2026-12-03】绕开后图标立刻撤
-            icon: ask.elite ? GetIcon(GridCellKind.Elite) : _battleIcon);
+            mandatory: true);
+    }
+
+    /// <summary>【2026-12-06】抽奖币计数（运行时内存，出图清零；持久化后续接 SaveData）。</summary>
+    static int _gambleCoins;
+
+    /// <summary>当前抽奖币余额。</summary>
+    public static int GambleCoins => _gambleCoins;
+
+    /// <summary>加抽奖币（战斗结算调用）。</summary>
+    public static void AddGambleCoins(int amount)
+    {
+        if (amount <= 0) return;
+        _gambleCoins += amount;
+        Debug.Log("[GridMapUI] 抽奖币 +" + amount + " → 余额 " + _gambleCoins);
     }
 
     void OnGambleOffered(int cellIndex)
     {
-        StaminaConfirmPopup.ShowChoice("赌格", "押上 " + GambleStake + " 押注？结果由经济侧结算。",
-            "押注", "离开",
-            () =>
+        GridMapGambleUI.Show(pool =>
+        {
+            // 扣币 + 随机抽 buff + 品质
+            if (_gambleCoins < GridMapGambleUI.DrawCost)
             {
-                bool win = GambleResolver != null ? GambleResolver(cellIndex, GambleStake) : false;
-                if (GambleResolver == null)
-                    Debug.LogWarning("[GridMapUI] 赌格结算未接入（TODO），本格按未中奖消耗");
-                _run.ResolveGamble(cellIndex, win, GambleStake);
-                // 【2026-12-04 主人拍板「打开过的地块地面要变暗」】赌格是唯一没有 RebindTileAt 的消耗路径：
-                // 不重绑则 GridMapTile._consumed 不更新，地面不变暗（其它消耗路径都重绑）。补同一出口。
+                UIManager.Instance?.ShowToast("抽奖币不足，去打几场赚回来");
+                return;
+            }
+            _gambleCoins -= GridMapGambleUI.DrawCost;
+
+            var poolDefs = GridMapGambleDefs.OfPool(pool);
+            var rng = new System.Random(cellIndex * 733 ^ _run.Seed * 31 ^ _run.ChapterId * 104729);
+            int pickIdx = rng.Next(poolDefs.Count);
+            var def = poolDefs[pickIdx];
+            var quality = GridMapGambleDefs.RollQuality(cellIndex * 17 ^ _run.Seed);
+
+            // 显示结果
+            GridMapGambleUI.ShowResult(def, quality, () =>
+            {
+                // TODO: buff 写入当前地图 buff 容器（后续接战斗 buff 注入）
+                Debug.Log("[GridMapUI] 赌坊抽到 " + def.Name + " " + GambitDef.QualityName(quality));
+                _run.ResolveGamble(cellIndex, true, GridMapGambleUI.DrawCost);
                 RebindTileAt(cellIndex);
-            },
-            null);
+            });
+        });
     }
 
     void OnCampOffered(int cellIndex)
@@ -968,6 +1106,8 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
 
     public void OnBeginDrag(PointerEventData eventData)
     {
+        // 【2026-12-06 双指缩放】捏合期间的单指拖拽事件直接吞掉，避免与捏合抢 content 位移
+        if (_pinchActive) return;
         // 过场中拖地图 = 玩家等不及，直接把镜头收尾到玩家格，再正常开始拖（不吞输入）
         SkipIntro();
         _dragging = true;
@@ -975,7 +1115,7 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
 
     public void OnDrag(PointerEventData eventData)
     {
-        if (!_dragging || _content == null) return;
+        if (_pinchActive || !_dragging || _content == null) return;
         float scale = _canvas != null && _canvas.scaleFactor > 0f ? _canvas.scaleFactor : 1f;
         _content.anchoredPosition += eventData.delta / scale;
         ClampContent();
@@ -986,13 +1126,28 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
 
     void Update()
     {
-        if (!gameObject.activeSelf || _run == null) return;
+        if (!gameObject.activeSelf || _run == null)
+        {
+            // 地图收起时双指可能还按着：复位捏合状态，否则下次开图 OnBeginDrag 被永久吞掉
+            _pinchActive = false;
+            return;
+        }
+        // 【2026-12-06 双指缩放】必须在涟漪/走路之前：捏合改的是 _content 缩放与位移，
+        // 先落定再让涟漪/棋子按最终位置算，避免一帧错位。
+        TickPinch();
         // 【2026-12-03】入图涟漪：必须排在 TickWalkActors 之前 —— 棋子 Tick 会把
         // 「落点 + 涟漪位移」一次性写进 RectTransform，先算位移才不会晚一帧。
         // 也必须排在下面 _selectedQuest 早退之前，否则没选任务时涟漪不动。
         UpdateRipple(Time.unscaledDeltaTime);
         if (_regionCloud != null && _regionCloud.HasActive) _regionCloud.Tick(Time.unscaledDeltaTime);
         TickWalkActors(Time.unscaledDeltaTime);
+        // 【2026-12-06 主人「玩家出屏后出现头像和箭头指向」】走路不回中后玩家会出屏，
+        // 每帧按玩家在 viewport 的位置决定指示器显隐/贴边/箭头方向。
+        if (_offscreen != null && _content != null)
+        {
+            Vector2 pp = _content.anchoredPosition + TileCenter(_run.CurCol, _run.CurRow) * ContentScale();
+            _offscreen.Tick(pp, _viewport.rect.width, _viewport.rect.height);
+        }
         TickCritters(Time.unscaledDeltaTime);   // 【2026-12-03 小生物】待机帧动画 + 逃跑插值 + 宝箱 shake/open
         RefreshHp();
         RefreshPhaseText();
@@ -1013,10 +1168,9 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         }
 
         if (_selectedQuest < 0) return;
-        _pulseAlpha = 0.55f + 0.30f * Mathf.PingPong(Time.unscaledTime * 1.6f, 1f);
-        GridMapTile tile = FindActiveTile(_selectedQuestCell);
-        _selectedTile = tile;
-        if (tile != null) tile.ApplyQuestHighlight(true, _pulseAlpha);
+        // 【2026-12-06 主人「不要光」】任务格高亮彻底关掉：此前常亮淡黄光块已按主人要求撤除。
+        // 保留 _selectedTile 绑定供 ClearPath 清理池化残留，不再给任何格子加高亮。
+        _selectedTile = FindActiveTile(_selectedQuestCell);
     }
 
     // ─────────────────────────────────────────────────────────────

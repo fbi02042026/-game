@@ -13,5 +13,9 @@ public partial class AdventureUI
     {
         GridMapBattleSession.SaveGridExploreState();   // 【12-05】回城前落盘探索度
         GridMapUI.Instance?.Hide();
+        // 【2026-12-06 配套 BGM】玩家主动回城 = 回到主界面，恢复城镇曲。
+        // 只放这里不放 GridMapUI.Hide：进战斗前 / 重开图也会调 Hide，
+        // 那时切 Town 会闪一下（进战斗由 loading 的 pending 接管，重开图 Show 会切回关卡图曲）。
+        GameBgm.Play(GameBgm.Track.Town);
     }
 }

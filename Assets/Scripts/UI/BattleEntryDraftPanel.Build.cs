@@ -41,12 +41,11 @@ public partial class BattleEntryDraftPanel
         else
         {
             _draftRt = _draftRoot as RectTransform;
-            // 【2026-12-02 · B3】四个抽奖按钮收敛为单个「本场事件」按钮。
-            // 复用 BtnNormal 占位节点（不改预制体、不造美术）；旧四按钮代码原样留在 else 分支，
-            // 把 BattleEventSystem.Enabled 改 false 即整体回退到旧抽奖。
+            // 【2026-12-06 主人拍板「把抽奖币去掉 把抽奖按钮也隐藏」】
+            // 抽奖整体下线：DraftRoot 恒隐藏，不建任何按钮；旧四按钮代码保留不删，回退时改 Enabled 即可。
             if (BattleEventSystem.Enabled)
             {
-                AddSlot("BtnNormal", null);
+                HideLegacySlot("BtnNormal");
                 HideLegacySlot("BtnMerc");
                 HideLegacySlot("BtnEquip");
                 HideLegacySlot("BtnSkill");
@@ -62,8 +61,6 @@ public partial class BattleEntryDraftPanel
 
             // 【2026-10-13 #9】连抽提示（见 BuildComboText 注释）
             BuildComboText();
-            // 【2026-10-21 主人拍板「抽奖数都在顶部」】原 BuildPoolChip（按钮上方抽奖币计数）已拆，
-            // 余额只走顶栏 DraftDisplay 抽奖币条（BattleUI.UpdateDraftCoin）。
         }
 
         var cont = FindDeep(_panel, NodeContinue);
@@ -101,8 +98,10 @@ public partial class BattleEntryDraftPanel
         //   （同帧幂等再写一次 1f）。跳过 SetExpanded 是为守住 10-31「不走动画」拍板，
         //   也避免 IsLotteryOpen 在 LiveMode 就绪前被误判成旧面板展开。
         var bm = BattleManager.InstanceQuiet;
+        // 【2026-12-06 主人拍板】抽奖下线后 DraftRoot 恒隐藏（面板只留「继续/开战」按钮）
         bool defaultOpen = bm != null
-            && !bm.IsTutorialRun && !bm.IsBondDungeon && !bm.IsEndlessRift && !bm.IsResourceDungeon;
+            && !bm.IsTutorialRun && !bm.IsBondDungeon && !bm.IsEndlessRift && !bm.IsResourceDungeon
+            && !BattleEventSystem.Enabled;
         if (bm == null)
             Debug.LogError("[BattleEntryDraftPanel] Build 时拿不到 BattleManager，无法判定默认展开，按收起态落位");
         SetDraftVisible(defaultOpen);

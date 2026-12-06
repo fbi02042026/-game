@@ -193,6 +193,7 @@ public partial class AdventureUI : MonoBehaviour, ITownPage, IBeginDragHandler, 
     public Button  prevChapterBtn;
     public Button  nextChapterBtn;
     public Image   mapBg;             // 替换：章节地图背景图
+    Image _chapterBlurBg;             // 【2026-12-06】全屏模糊章节背景（ChapterBgFull，Build 期建）
     public Transform stageNodeContainer; // 关卡节点父节点
     public Text    progressLabel;     // "24/24"
     public Image   progressFill;
@@ -424,6 +425,7 @@ public partial class AdventureUI : MonoBehaviour, ITownPage, IBeginDragHandler, 
 
     public void ShowPage()
     {
+        Debug.Log("[GridMapDiag] AdventureUI.ShowPage called — STACK: " + new System.Diagnostics.StackTrace(1, true));
         if (!_preloaded) PreloadOnce();
         EnsureVisibleTransform();
         gameObject.SetActive(true);

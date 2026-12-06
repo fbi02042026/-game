@@ -14,21 +14,26 @@ public partial class GridMapUI
 {
     // 🔴 拼接步进 2026-12-02 拍板，勿回退：
     //   素材实测顶面菱形 242×200、菱心 (127.5,127.5)；
-    //   StepX = 半宽 121.5 收 2.5 = 119；StepY = 半高 100 − 每层下压 35 = 65。
+    //   StepX = 半宽 121.5 收 2.5 = 119；StepY = 半高 100 − 每层下压 15 = 85。
+    //   【2026-12-06 主人「地块被压的地方过多」】下压 35→15（StepY 65→85）：
+    //   相邻行图像重叠 200−2×85 = 30px（原 70px），地块露出更多；每屏约 6 格。
+    //   🔴 热区不跟着改：仍按图像菱形 121.5/100 判（GridMapTile.IsRaycastLocationValid），不是格心间距。
     //   见 Docs/《格子地图生成规则》_唯一口径_§3.4。
     const float StepX = 119f;
-    const float StepY = 65f;
+    const float StepY = 85f;
     const float ViewPad = 220f;
     /// <summary>地块菱形在屏幕上的半宽 / 半高（素材实测 242×200 → 121.5 / 100）。</summary>
-    const float TileHalfW = 121.5f;
-    const float TileHalfH = 100f;
+    /// <para>internal：GridMapTile 点击热区与 ClampContent 共用同一几何真源，避免两处各写一份数字。</para>
+    internal const float TileHalfW = 121.5f;
+    internal const float TileHalfH = 100f;
     /// <summary>
     /// 【2026-12-03 主人拍板】默认镜头拉近：一屏约上下 6 格、左右 3 格。
-    /// 同一条 col-row 线上相邻格屏幕间隔 = 2×StepY = 130 → 1064/(130×1.5) ≈ 5.5，连头尾约 6 格；
+    /// 同一条 col-row 线上相邻格屏幕间隔 = 2×StepY = 170 → 1064/170 ≈ 6.3，连头尾约 6 格；
     /// 同一条 col+row 线上相邻格间隔 = 2×StepX = 238 → 720/(238×1.5) ≈ 2.0，连头尾约 3 格。
     /// 🔴 只缩放 _content；StepX/StepY 是素材几何真源，绝不为调镜头去改。
+    /// 【2026-12-06 主人反馈「离得有点近」】1.8→1.5 回退，视角拉远；【2026-12-06 主人要求】1.5→1 再拉远。
     /// </summary>
-    const float DefaultContentScale = 1.5f;
+    const float DefaultContentScale = 1f;
     /// <summary>拖到边时允许露出的空白（px）：只留一口气，不给大片空地。</summary>
     const float EdgeMargin = 32f;
     const string TileDir = "UI/Art/格子地图/";
@@ -39,17 +44,19 @@ public partial class GridMapUI
         "grid_tile_forest_grass_04", "grid_tile_forest_grass_05", "grid_tile_forest_grass_06",
         "grid_tile_forest_bare_01", "grid_tile_forest_bare_02", "grid_tile_forest_bare_03",
         "grid_tile_forest_bare_04", "grid_tile_forest_bare_05", "grid_tile_forest_stone_01",
-        "grid_tile_forest_stone_02", "grid_tile_forest_stone_03", "grid_tile_forest_entry_01",
-        "grid_tile_forest_bossgate_01",
+        "grid_tile_forest_stone_02", "grid_tile_forest_stone_03",
     };
 
     // 0 悬崖 / 1-2 石 / 3-5 树 / 6-7 水（按 blockKind 选图）
+    // 【2026-12-06 主人拍板「石门要跟装饰阻挡一样的加载方式」】8=entry 门图 / 9=bossgate 门图：
+    // 门图从地面图数组挪进装饰图数组，走与树石完全相同的 BlockSpriteOf 路径（含 BlockLift/BlockScale）。
     static readonly string[] BlockNames =
     {
         "grid_block_forest_cliff_01",
         "grid_block_forest_rock_01", "grid_block_forest_rock_02",
         "grid_block_forest_tree_01", "grid_block_forest_tree_02", "grid_block_forest_tree_03",
         "grid_block_forest_water_01", "grid_block_forest_water_02",
+        "grid_tile_forest_entry_01", "grid_tile_forest_bossgate_01",
     };
 
     // 【2026-12-04 主人拍板「云用 grid_fog_cloud 那张图」】未探索迷雾云雾贴图：单张 grid_fog_cloud
@@ -89,7 +96,9 @@ public partial class GridMapUI
         BindIcon(GridCellKind.Chest, "grid_icon_chest");
         BindIcon(GridCellKind.Gamble, "grid_icon_gamble");
         BindIcon(GridCellKind.Corrupt, "grid_icon_corrupt");
-        BindIcon(GridCellKind.SideQuest, "grid_icon_altar");   // 【2026-12-05】支线暂用剧情图标，后续换专属
+        // 【2026-12-06 主人拍板】主线=金杯感叹号（grid_icon_altar），支线=同款但感叹号染蓝（grid_icon_altar_blue），
+        // 石座与周围碎屑保持原色；两格一眼可分，支线不再借主线图标。
+        BindIcon(GridCellKind.SideQuest, "grid_icon_altar_blue");
 
         // 圆点由代码生成（与战斗 TargetIndicator.GenerateRingSprite 同口径），不新增美术文件。
         _dotSprite = GenerateDotSprite();
@@ -106,6 +115,7 @@ public partial class GridMapUI
     static readonly Dictionary<string, Rect> IconContentRects = new Dictionary<string, Rect>
     {
         { "grid_icon_altar",   new Rect(15f,  5f, 97f, 118f) },
+        { "grid_icon_altar_blue", new Rect(15f, 5f, 97f, 118f) },   // 支线：与主线同款同裁切框，仅感叹号染蓝
         { "grid_icon_boss",    new Rect( 5f, 18f, 118f, 92f) },
         { "grid_icon_camp",    new Rect( 5f, 23f, 118f, 83f) },
         { "grid_icon_chest",   new Rect( 5f,  6f, 118f, 117f) },
@@ -131,7 +141,11 @@ public partial class GridMapUI
             use.name = raw.name + "_content";
         }
         _icons[kind] = use;
-        _iconSizes[kind] = IconSizeOf(use);
+        Vector2 size = IconSizeOf(use);
+        // 【2026-12-06 主人「主线标志太小 放大一倍」】只放大主线祭坛感叹号（Story），
+        // 支线蓝款/其它图标一律不动；在 IconSizeOf 的 MaxWidth 截断之后乘，确保真·两倍。
+        if (kind == GridCellKind.Story) size *= 2f;
+        _iconSizes[kind] = size;
     }
 
     static Vector2 IconSizeOf(Sprite s)
@@ -167,17 +181,18 @@ public partial class GridMapUI
 
     /// <summary>
     /// 遮挡按 blockKind 选图；None 不叠层。
-    /// 【2026-12-04 主人拍板「拱门被地块盖住，要跟装饰一样」】entry/bossgate 自带拱门的地面图
-    /// 在装饰层再叠一份同图（对齐地面、0 上移），这样整张门压在所有地面之上，相邻草地按
-    /// col+row 排序时不再截断台阶/拱门。门图从 _tiles 取（与 GroundSpriteOf 同源）。
+    /// 【2026-12-06 主人拍板「石门要跟装饰阻挡一样的加载方式」】entry/bossgate 门图已从 _tiles
+    /// 挪进 _blocks（见 BlockNames 8/9）：本方法对门格返回装饰图数组里的门图本体，
+    /// 与树/石/水共用同一条 _blocks 路径 + 同一套 BlockLift/BlockScale 规则；
+    /// 相邻草地仍按 col+row 排序，不再截断台阶/拱门。
     /// </summary>
     Sprite BlockSpriteOf(GridCell cell)
     {
         if (cell.groundKind == GridGroundKind.Entry || cell.groundKind == GridGroundKind.BossGate)
         {
-            // 门格：装饰层叠一份门图本体（对齐地面），不再叠普通装饰
-            if (cell.groundKind == GridGroundKind.Entry) return _tiles != null ? _tiles[14] : null;
-            return _tiles != null ? _tiles[15] : null;
+            // 门格：装饰图数组取门图本体（BlockNames 8/9），不再叠普通装饰
+            if (_blocks == null || _blocks.Length <= 9) return null;
+            return cell.groundKind == GridGroundKind.Entry ? _blocks[8] : _blocks[9];
         }
         if (_blocks == null || _blocks.Length == 0) return null;
         switch (cell.blockKind)
@@ -206,8 +221,11 @@ public partial class GridMapUI
     static float BlockScaleOf(GridCell cell)
     {
         if (cell.blockKind == GridBlockKind.Water) return 0.78f;
-        // 【2026-12-04 主人拍板「石门应该跟格子一样大小，不要随便改动规则」】
-        // 门图与地块同为 256×256 图幅，取消原来的 0.5 缩小，按 1:1 画满一格。
+        // 【2026-12-06 主人拍板】石门与 Boss 门一起缩放：0.5→0.8（主人看截图「缩的太小了」）。
+        // 门图虽与地块同为 256×256 图幅，但拱门素材横向铺满整张图，1:1 画会溢出格心横向间距
+        // (StepX=119)、压到相邻地块。0.8 半宽 102 < 119，仍收在单格内。
+        // 12-04 曾拍板取消 0.5 按 1f 画满，12-06 先改回 0.5、再按截图放大到 0.8。
+        if (cell.groundKind == GridGroundKind.Entry || cell.groundKind == GridGroundKind.BossGate) return 0.8f;
         return 1f;
     }
 
@@ -353,8 +371,8 @@ public partial class GridMapUI
         // 【2026-12-05 修闪烁】只在格子增减时重排，没变化就跳过——每帧 SetAsLastSibling 会触发 UI 重建。
         if (tilesChanged) SortTilesByLayer();
 
+        // 【2026-12-06 主人「不要光」】重绑可见格时不再补任务格高亮。
         _selectedTile = FindActiveTile(_selectedQuestCell);
-        if (_selectedTile != null) _selectedTile.ApplyQuestHighlight(true, _pulseAlpha);
     }
 
     Sprite GetIcon(GridCellKind kind)

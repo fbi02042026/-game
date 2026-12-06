@@ -40,6 +40,7 @@ public partial class AdventureUI
         DestroyNamedChild(transform.Find("RightContent"), "MapRoot");
         DestroyNamedChild(transform.Find("MapRoot"), "StageNodes");
         DestroyNamedChild(transform.Find("RightContent"), "DetailPanel");
+        DestroyNamedChild(transform, "ChapterBgFull");   // 【2026-12-06】全屏模糊章节背景，重建防叠加
 
         // ── 根 RectTransform ──
         var rt = GetComponent<RectTransform>() ?? gameObject.AddComponent<RectTransform>();
@@ -47,6 +48,21 @@ public partial class AdventureUI
 
         // ── 半透明遮罩覆盖主大厅（统一 TownPageDim）──
         TownPageDim.Ensure(transform);
+
+        // ── 全屏模糊章节背景（2026-12-06 主人拍板「冒险界面也换成全屏模糊章节背景」）──
+        // 铁律 48 口径：cover 按整个 root 算、居中锚点 + anchoredPosition=0；
+        // 建在大厅遮罩之上、左右主体之下；图由 RefreshChapterChrome 按章切换赋值。
+        var bgGo = new GameObject("ChapterBgFull", typeof(RectTransform), typeof(Image));
+        bgGo.transform.SetParent(transform, false);
+        var bgRt = bgGo.GetComponent<RectTransform>();
+        bgRt.anchorMin = bgRt.anchorMax = new Vector2(0.5f, 0.5f);
+        bgRt.pivot = new Vector2(0.5f, 0.5f);
+        bgRt.anchoredPosition = Vector2.zero;
+        bgRt.sizeDelta = new Vector2(720f, 1280f);
+        _chapterBlurBg = bgGo.GetComponent<Image>();
+        _chapterBlurBg.raycastTarget = false;   // 不吃点击
+        _chapterBlurBg.type = Image.Type.Simple;
+        _chapterBlurBg.preserveAspect = false;
 
         // ── 主体：左侧副本列表 + 右侧内容 ──
         // 内容区上下留出 TopBar 和 BottomNav 的空间

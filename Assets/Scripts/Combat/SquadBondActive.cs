@@ -1,7 +1,7 @@
 using UnityEngine;
 
 /// <summary>
-/// 小队羁绊的「主动技」（2026-12-02，B2b）。三套配方各一招，蓄满自动释放。
+/// 小队羁绊的「主动技」（2026-12-02，B2b；2026-12-06 扩到八套）。八套配方共用三招，蓄满自动释放。
 /// <para>蓄能：我方每命中一次敌人 +1 点，满 <see cref="ChargeMax"/> 点释放（约 10 秒热身，对应第 1 波杂兵）。
 /// 野队不蓄能；换队 / 开新局自动清空（内部按配方 id 认账，不需要外部通知）。</para>
 /// <para>🔴 本批次**不做 UI**（蓄能条与按钮留到后面）：释放只在 Console 打一行，效果全部落在战斗里。
@@ -127,6 +127,9 @@ public static class SquadBondActive
         switch (def.Id)
         {
             case SquadBondId.AllRounder:
+            case SquadBondId.WildBrawl:
+            case SquadBondId.TwinArts:
+                // 【2026-12-06】野路缠斗/双法队复用万金油的治疗波（现有三招之一）
                 // 自动：血还够就先攒着；手动：点了就放
                 if (manual || AnyAllyWounded(HealTriggerHpRatio))
                 {
@@ -136,6 +139,9 @@ public static class SquadBondActive
                 break;
 
             case SquadBondId.Blades:
+            case SquadBondId.LongRange:
+            case SquadBondId.Breach:
+                // 【2026-12-06】远袭/破阵队复用菜刀的三人突进（现有三招之一）
                 if (AnyEnemyAlive(bm))
                 {
                     TripleStrike(bm);
@@ -144,6 +150,8 @@ public static class SquadBondActive
                 break;
 
             case SquadBondId.Bulwark:
+            case SquadBondId.HeavyCharge:
+                // 【2026-12-06】重锋队复用防反的铁壁阵（现有三招之一，不新造主动技）
                 _bulwarkUntil = Time.time + BulwarkDuration;
                 // 【2026-12-02】铁壁阵展开：复用现成护盾特效（与宠物护盾/技能 Shield 同一个出口，不新做美术）
                 PlayShieldOnAllies(bm);

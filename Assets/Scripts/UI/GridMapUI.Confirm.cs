@@ -4,11 +4,11 @@ using UnityEngine;
 /// <summary>
 /// GridMapUI「点击格子 → 先确认再走」分片（2026-12-03 主人拍板）：
 /// <para>· 普通格：点击直接走，不确认（原行为）；</para>
-/// <para>· 事件/战斗格：点击先弹「看看是什么」确认窗（图标+标题+正文，取消就不走）——
+/// <para>· 事件格：点击先弹「看看是什么」确认窗（图标+标题+正文，取消就不走）——
 ///   玩家只是想看看事件是什么，不该被强制拉过去；想过去再点确认；</para>
-/// <para>· 战斗格（可选/精英）确认「过去打」后：走到自动迎战，不再弹第二次「迎战/绕开」；
-///   中途改点别处（StopWalk）自动作废确认，回到到达弹窗的老流程；</para>
-/// <para>· 必打/Boss 确认后走到照旧直接进战斗（状态机本来就不过弹窗）；</para>
+/// <para>· 🔴 战斗格（必打/可选/精英/Boss）2026-12-06 主人拍板改口径：点击不再弹确认，
+///   点哪走哪，棋子走到该格（格心到位）再按到达链路弹战斗弹窗/直接进战斗
+///   （OnBattleRequested / OnOptionalBattleOffered 本来就以走到地块为准）；</para>
 /// <para>· 遭遇战（走路随机遇敌）不确认：toast 提示后直接进战斗（OnBattleRequested 里）。</para>
 /// <para>· 确认窗走「首领确认窗」新皮（GridMapPopupUI.ShowLeader，prefab 版，文案/图标零新资源）。</para>
 /// </summary>
@@ -23,46 +23,32 @@ public partial class GridMapUI
     /// </summary>
     bool NeedWalkConfirm(int idx, GridCell cell)
     {
-        if (_run == null) return false;
-        if (idx == _run.CurCellIndex) return false;
-        if (cell.consumed) return false;
-        switch (cell.kind)
-        {
-            case GridCellKind.BattleRequired:
-            case GridCellKind.BattleOptional:
-            case GridCellKind.Elite:
-            case GridCellKind.Boss:
-                return !_run.IsBattleCleared(idx);
-            case GridCellKind.Shop:
-            case GridCellKind.Rest:
-            case GridCellKind.Camp:
-            case GridCellKind.Portal:
-            case GridCellKind.Story:
-            case GridCellKind.Event:
-            case GridCellKind.Chest:
-            case GridCellKind.Gamble:
-            case GridCellKind.Corrupt:
-            case GridCellKind.Spot:
-                return true;
-            case GridCellKind.Walkable:
-                return _run.WanderIconAt(idx);   // 游荡怪蹲着：按精英口径确认
-            default:
-                return false;                     // Blocked 等走不进去，无从确认
-        }
+        // 【2026-12-06 主人「点击地块不要立即弹窗，移动到该地块再弹，以地块为触发条件弹窗」】
+        // 唯一例外：未解锁区走不过去，OnTileClicked 前置已单独弹钥匙窗（原逻辑不变）。
+        // 其余能走的地块（商店/事件/宝箱/剧情/传送/侵蚀等）一律点击直接铺路走过去，
+        // 到达时由 OnRunCellEntered → MaybeShowCellNotice / 专属战斗·营地·赌格出口弹窗。
+        return false;
     }
 
     /// <summary>
-    /// 点击事件/战斗格的确认窗：把「这一格是什么」直接演给玩家看（图标+标题+正文），
+    /// 点击事件格的确认窗：把「这一格是什么」直接演给玩家看（图标+标题+正文），
     /// 取消就原地不动——满足主人「只想看看是什么，不想被强制走过去」。
+    /// （战斗格 2026-12-06 起不走这里：点击直接走，到达再弹战斗弹窗。）
     /// </summary>
     void ShowWalkConfirm(int col, int row, int idx)
     {
         StopWalk();   // 新意图：停掉正在走的旧路径（顺带作废旧的自动迎战标记）
 
         // 【自检 2026-12-03】不可达（隔着山/堵死）的格子不该弹窗——点了「过去看看」也走不了没反馈。
-        // 与普通格同款沉默：清掉旧圆点就完事。
+        // 【2026-12-06】与 Walk.cs 同口径：真不可达弹一条普通 toast（点自己脚下那格已被
+        // NeedWalkConfirm 拦掉，走不到这里），不再静默清圆点就完事。
         List<int> path = FindPath(_run.CurCellIndex, idx);
-        if (path == null || path.Count < 2) { ClearPath(); return; }
+        if (path == null || path.Count < 2)
+        {
+            ClearPath();
+            NotifyUnreachable();
+            return;
+        }
 
         var cell = _run.Data.Get(col, row);
         bool wander = cell.kind == GridCellKind.Walkable && _run.WanderIconAt(idx);
@@ -119,7 +105,14 @@ public partial class GridMapUI
         Sprite icon;
         if (isBattle)
         {
-            icon = GetIcon(kind);
+            // 🔴【2026-12-06 修「敌人拦路弹窗没有图标」】普通战斗格（BattleRequired/BattleOptional）
+            // 按规则册故意不进 _icons 字典——剑图标单独存 _battleIcon（Map.cs:84，
+            // 可选战斗格迎战窗 GridMapUI.cs:930 用的就是它）。原来无条件 GetIcon(kind) 必得 null
+            // → GridMapPopupUI.ShowLeader 把 AvatarFrame 整块 SetActive(false)，玩家就看到空弹窗。
+            // 精英/Boss 仍取各自 _icons，行为不变。
+            icon = (kind == GridCellKind.Elite || kind == GridCellKind.Boss)
+                ? GetIcon(kind)
+                : _battleIcon;
         }
         else
         {
@@ -129,24 +122,23 @@ public partial class GridMapUI
 
         // 【2026-12-05 主人拍板】战斗/事件确认统一换「首领确认窗」新皮（GridMapPopupUI，prefab 版）；
         // 战力行取 RunLoadout.TotalPower()（战斗侧真源）；取不到（0）就不显示战力行，不造数。
+        // 【2026-12-06 主人要求】战斗格必打：mandatory=true 隐藏关闭钮，只留「战斗」按钮。
         int power = RunLoadout.TotalPower();
         GridMapPopupUI.ShowLeader(title, body,
             power > 0 ? power.ToString() : null, icon, isBattle,
             () =>
             {
+                // 【2026-12-06 主人报「点击地块下沉延迟」】确认走格也立即下沉目标格（点击反馈）
+                GridMapTile clicked = FindActiveTile(idx);
+                if (clicked != null) clicked.PlayStepSink();
                 OnTileClickedWalk(col, row, idx);
                 // 走路成功才挂自动迎战标记；不可达没走成就不挂，免得下次路过误开打
                 if (isBattle && (kind == GridCellKind.BattleOptional || kind == GridCellKind.Elite)
                     && _walkPath.Count >= 2)
                     _autoAcceptOptionalIdx = idx;
-                // 【自检 2026-12-03】到达会弹 ShowNotice 的种类（传送/侵蚀/剧情/事件）预写 _noticeShown：
-                // 内容在确认窗已经给玩家看过了，踩上别再弹一遍一模一样的。
-                // 🔴 宝箱/歇脚/采集不预写——MaybeShowCellNotice 的领奖分支排在 _noticeShown 判定后面，
-                //    预挡会吞掉发奖；商店到店开店、营地/赌格专属窗也不走告知窗，不受影响。
-                if (!isBattle
-                    && (kind == GridCellKind.Portal || kind == GridCellKind.Corrupt
-                        || kind == GridCellKind.Story || kind == GridCellKind.Event))
-                    _noticeShown.Add(idx);
-            });
+                // 【2026-12-06 主人拍板覆盖 12-03 自检】到达直接触发内容：不再预写 _noticeShown，
+                // 传送/侵蚀/剧情/事件踩上照常弹告知窗（事件内容=告知窗，剧情=任务卡，见 MaybeShowCellNotice）。
+            },
+            mandatory: isBattle);
     }
 }

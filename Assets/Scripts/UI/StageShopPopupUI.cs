@@ -31,12 +31,14 @@ public class StageShopPopupUI : MonoBehaviour
 
     GameObject _dismiss;
     GameObject _panel;
+    Button _refreshBtn;
     Text _goldText;
     readonly List<CardView> _cards = new List<CardView>();
     List<ShopItem> _items;
     int _gold;
     string _goldLabel = "抽奖币";
     Action _onClosed;
+    Func<List<ShopItem>> _refreshItems;
 
     struct CardView
     {
@@ -64,7 +66,7 @@ public class StageShopPopupUI : MonoBehaviour
 
     /// <summary>弹出商店。onClosed 在商店关闭（点「继续冒险」或外部强收）时回调一次。</summary>
     /// <para>【2026-12-03】parentOverride：非战斗场景（格子地图）没有 BattleUI，传调用方 UI 根节点；goldLabel：钱包文案前缀（默认「抽奖币」）。</para>
-    public static void Show(List<ShopItem> items, int gold, Action onClosed, Transform parentOverride = null, string goldLabel = null)
+    public static void Show(List<ShopItem> items, int gold, Action onClosed, Transform parentOverride = null, string goldLabel = null, Func<List<ShopItem>> refreshItems = null)
     {
         var ui = Ensure(parentOverride != null ? parentOverride
                         : BattleUI.Instance != null ? BattleUI.Instance.transform : null);
@@ -77,6 +79,7 @@ public class StageShopPopupUI : MonoBehaviour
         ui._items = items;
         ui._gold = gold;
         ui._goldLabel = string.IsNullOrEmpty(goldLabel) ? "抽奖币" : goldLabel;
+        ui._refreshItems = refreshItems;
         // 换新回调：旧回调若还没触发（异常链路）直接丢弃，避免上一场的关闭信号串场
         ui._onClosed = onClosed;
         ui.transform.SetAsLastSibling();
@@ -91,6 +94,20 @@ public class StageShopPopupUI : MonoBehaviour
         var cb = _onClosed;
         _onClosed = null;
         cb?.Invoke();
+    }
+
+    /// <summary>刷新商品：花 100 金币重新生成列表。</summary>
+    void OnRefresh()
+    {
+        if (_refreshItems == null) return;
+        if (_gold < 100)
+        {
+            UIManager.Instance?.ShowToast(_goldLabel + "不够，先攒一攒再来。");
+            return;
+        }
+        _gold -= 100;
+        _items = _refreshItems();
+        RefreshAll();
     }
 
     void Build()
@@ -141,6 +158,27 @@ public class StageShopPopupUI : MonoBehaviour
         float startX = -totalW * 0.5f + CardW * 0.5f;
         for (int i = 0; i < 3; i++)
             _cards.Add(BuildCard(_panel.transform, new Vector2(startX + i * (CardW + CardGap), 30f)));
+
+        // 刷新按钮（金币图标 + 消耗提示）
+        _refreshBtn = MakeButton(_panel.transform, "RefreshBtn", "100 金币刷新", new Vector2(0f, -140f), new Vector2(280f, 56f));
+        // 在按钮文字左侧加金币图标
+        var coinIcon = MakeIcon(_refreshBtn.transform, CommonIconSprites.Load("icon_draft_coin"), 36f);
+        var ciRt = coinIcon.GetComponent<RectTransform>();
+        ciRt.anchorMin = ciRt.anchorMax = new Vector2(0f, 0.5f);
+        ciRt.pivot = new Vector2(0f, 0.5f);
+        ciRt.anchoredPosition = new Vector2(20f, 0f);
+        // 按钮文字左对齐 + 金色高亮数字
+        var btnText = _refreshBtn.GetComponentInChildren<Text>(true);
+        if (btnText != null)
+        {
+            btnText.alignment = TextAnchor.MiddleLeft;
+            btnText.text = "<color=#FFF0C8>100</color> 金币刷新";
+            var btnRt = btnText.GetComponent<RectTransform>();
+            btnRt.anchorMin = btnRt.anchorMax = new Vector2(0f, 0.5f);
+            btnRt.pivot = new Vector2(0f, 0.5f);
+            btnRt.anchoredPosition = new Vector2(46f, 0f);
+        }
+        _refreshBtn.onClick.AddListener(OnRefresh);
 
         // 底部「继续冒险」
         var goBtn = MakeButton(_panel.transform, "ContinueBtn", "继续冒险", new Vector2(0f, -PanelH * 0.5f + 66f), new Vector2(240f, 72f));

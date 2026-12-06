@@ -6,8 +6,9 @@ using UnityEngine.UI;
 /// 格子地图「飘动的云」（2026-12-03 主人要求）。
 /// <para>· 屏幕空间装饰层：挂在 Viewport 下、Content 之后——压在地图之上、被 Viewport 的
 ///   RectMask2D 裁在地图区内、又在 HUD 之下（HUD 是 root 的后续兄弟节点）；</para>
-/// <para>· 云 1~2 朵在约 1/10 屏顶部带飘；<b>云不必完整在屏内</b>（2026-12-03 主人：可以只露
-///   一部分——可探出屏顶 / 屏边）；云间防挤：槽位+抖动+与已有云保持半宽和+60px；</para>
+/// <para>· 云 1~2 朵只在<b>屏幕上十分之一</b>的高度带内飘（2026-12-06 主人：「天上的飘动云怎么跑到屏幕下面了，
+///   我不是说只有屏幕上十分之一的位置吗」——当日整屏分布是误改，已收回）；
+///   <b>云不必完整在屏内</b>（2026-12-03 主人：可以只露一部分——可探出屏顶 / 屏边）；云间防挤：槽位+抖动+与已有云保持半宽和+60px；</para>
 /// <para>· 纵深分档：偶序近（大而实）、奇序远（小而淡）；速度带收窄（有的快有的慢、整体节奏一致）；</para>
 /// <para>· <b>云影 = 云的附属投影</b>（2026-12-03 主人：方向必须与云一致）：每朵云 ShadowPerCloud 个
 ///   影子，位置恒 = 云位置 + 固定偏移（出生随机、终身不变），与云同速同向移动；偏移量大
@@ -54,8 +55,13 @@ public class GridMapCloudLayer : MonoBehaviour
     const float ShadowBobDamp = 0.35f;
 
     // ── 云带与节奏 ────────────────────────────────────────────────
-    /// <summary>云带下缘比例（云带下缘距屏顶约 1/10 屏：0.5 - 0.1 = 0.40，2026-12-03 主人拍板）。</summary>
-    const float BandBottomRatio = 0.40f;
+    /// <summary>
+    /// 云带纵向范围（相对视口中心，×vh）：只在屏幕顶部上 1/10 带内。
+    /// 【2026-12-06 主人反馈「天上的飘动云怎么跑到屏幕下面了，我不是说只有屏幕上十分之一的位置吗」】
+    /// 当日曾误扩成整屏（0.50 ~ -0.42），云铺到地图下方 → 收回：下缘钳回 0.40（上 1/10 线）。
+    /// </summary>
+    const float CloudYTopRatio = 0.50f;      // 上缘：可探出屏顶（云不必完整在屏内）
+    const float CloudYBottomRatio = 0.40f;  // 下缘：上 1/10 线——云只出现在屏幕顶部十分之一
     const float CloudAlphaMin = 0.88f;
     const float CloudAlphaMax = 0.98f;
     /// <summary>回绕时完全出屏的额外余量（px）。</summary>
@@ -210,12 +216,15 @@ public class GridMapCloudLayer : MonoBehaviour
         return u;
     }
 
-    /// <summary>云中心 y 取值：顶部窄带（下缘 = 中心上方 vh×BandBottomRatio≈1/10 屏；
-    /// 上缘可探出屏顶——云不必完整在屏内，可以只露一部分）。</summary>
+    /// <summary>
+    /// 云中心 y 取值：只在上 1/10 带（CloudYBottomRatio×vh ~ CloudYTopRatio×vh + 半高×0.4 上探屏顶；
+    /// 云不必完整在屏内，可以只露一部分）。
+    /// </summary>
     float RandCloudBandY(float vh, float halfH)
     {
-        float top = vh * 0.5f + halfH * 0.4f;   // 探出屏顶：最多露约三成下摆在屏内
-        return Rand(vh * BandBottomRatio, Mathf.Max(vh * BandBottomRatio + 1f, top));
+        float top = vh * CloudYTopRatio + halfH * 0.4f;   // 探出屏顶：最多露约三成下摆在屏内
+        float bottom = vh * CloudYBottomRatio;
+        return Rand(bottom, Mathf.Max(bottom + 1f, top));
     }
 
     float Rand(float min, float max)

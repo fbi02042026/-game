@@ -164,6 +164,35 @@ public class TownHubController : MonoBehaviour
                 yield break;
             }
         }
+        // 【2026-12-06 修「战后回到冒险界面」】回城加载中（格子地图战斗结束 → Town 场景加载）：
+        // _returningToTown 在 TryFinish 切场景前就置 true，RestoreOnTown 才清 false，
+        // 不依赖 GridMapUI / GridMapEntryLoading 的时序（协程可能在 sceneLoaded 回调前就跑）。
+        // 此时 GridMapUI 还没 Show、GridMapEntryLoading 也可能还没建 → 下面两道检查会漏，
+        // 预热 ShowPage AdventureUI 盖住地图 = 玩家看到冒险页闪一下。
+        if (GridMapBattleSession.IsReturningToTown)
+        {
+            Debug.Log("[GridMapDiag] CoWarmupPages: guard IsReturningToTown");
+            _warmupDone = true;
+            yield break;
+        }
+        // 【2026-12-06 修「战后回到冒险界面」】格子地图正在显示时也不预热：
+        // GridMapUI 不是 MainNavTab 页，上面的循环检测不到它；预热会 ShowPage AdventureUI
+        // （SetAsLastSibling）盖住地图再 Hide，玩家看到冒险页闪一下 =「回到冒险界面」。
+        if (GridMapUI.Instance != null && GridMapUI.Instance.gameObject.activeSelf)
+        {
+            Debug.Log("[GridMapDiag] CoWarmupPages: guard GridMapUI active");
+            _warmupDone = true;
+            yield break;
+        }
+        // 【2026-12-06 修「战后回到冒险界面」】格子地图回城 loading 遮罩还在（GridMapUI.Show 未执行），
+        // 预热会 ShowPage AdventureUI 盖住地图 → 玩家看到冒险页闪一下。
+        if (GridMapEntryLoading.IsActive)
+        {
+            Debug.Log("[GridMapDiag] CoWarmupPages: guard GridMapEntryLoading active");
+            _warmupDone = true;
+            yield break;
+        }
+        Debug.Log("[GridMapDiag] CoWarmupPages: NO GUARD HIT — proceeding to warmup!");
 
         var loading = EnsureWarmupLoading();
 
@@ -242,6 +271,7 @@ public class TownHubController : MonoBehaviour
     /// <summary>回城后打开冒险页（撤离等场景用）。可在 Bootstrap 完成后再调一次。</summary>
     public static void ConsumePendingAdventure()
     {
+        Debug.Log($"[GridMapDiag] ConsumePendingAdventure called PendingOpenAdventure={PendingOpenAdventure}");
         if (!PendingOpenAdventure) return;
         PendingOpenAdventure = false;
         if (Instance == null) return;
@@ -264,6 +294,7 @@ public class TownHubController : MonoBehaviour
     /// </param>
     public void OpenAdventure(bool suppressGuide = false)
     {
+        Debug.Log("[GridMapDiag] OpenAdventure called — STACK: " + new System.Diagnostics.StackTrace(1, true));
         TownSaveAlign.AlignAll();
         EnsureWired();
         if (!_pagesPreloaded) PreloadAllPages();

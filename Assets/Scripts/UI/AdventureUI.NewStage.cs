@@ -36,6 +36,8 @@ public partial class AdventureUI
     bool _newStageWired;
     /// <summary>【2026-12-04】解锁态缓存：RefreshNewStage 每刷重算，聚焦轮播层每帧按此算三档色。</summary>
     bool[] _newStageUnlocked;
+    /// <summary>【12-05】StartBtn 的预制体基准 y（首次懒记）。无难度显示时上移、恢复时回到此值，幂等不累积。</summary>
+    float _startBtnBaseY = float.NaN;
 
     /// <summary>幂等绑定：从 prefab 层级找 8 条；缺节点 LogError 不静默。</summary>
     void BindNewStage()
@@ -159,6 +161,9 @@ public partial class AdventureUI
                 SetDetailChildActive(detail, "Diff_普通", keepLegacy);
                 SetDetailChildActive(detail, "Diff_困难", keepLegacy);
                 SetDetailChildActive(detail, "Diff_噩梦", keepLegacy);
+                // 【12-05 主人「没有难度显示的地方可以把开始冒险按钮往上移」】同一出口：
+                // 三档难度藏起时按钮上移占那一行的位置，有难度时回预制体原位。
+                SetStartBtnForHiddenDifficulty(detail, !keepLegacy);
             }
         }
 
@@ -223,8 +228,49 @@ public partial class AdventureUI
     /// <summary>只按需切换 DetailPanel 里某个子节点的显隐（已是目标状态就不碰，避免无谓 SetActive 打断动画）。</summary>
     static void SetDetailChildActive(Transform detail, string childName, bool on)
     {
-        var n = detail.Find(childName);
+        // 【12-05 主人重构层级】Diff_* 从 DetailPanel 顶层挪进「难度」容器；顶层找不到就往里找，旧 prefab 仍走原路径。
+        var n = detail.Find(childName) ?? detail.Find("难度/" + childName);
         if (n != null && n.gameObject.activeSelf != on) n.gameObject.SetActive(on);
+    }
+
+    /// <summary>
+    /// 【12-05 主人「没有难度显示的地方可以把开始冒险按钮往上移」】主线隐藏三档难度时，
+    /// StartBtn 上移到原难度行位置（真源取同容器的 Diff_普通，两者锚点/pivot 一致），
+    /// 有难度显示时回到 prefab 基准 y。只写 y，x / 尺寸 / 缩放一概不碰，缺真源就回基准不猜坐标。
+    /// </summary>
+    void SetStartBtnForHiddenDifficulty(Transform detail, bool difficultyHidden)
+    {
+        var btnT = detail.Find("难度/StartBtn") ?? detail.Find("StartBtn");
+        var btn = btnT as RectTransform;
+        if (btn == null) return;
+        if (float.IsNaN(_startBtnBaseY)) _startBtnBaseY = btn.anchoredPosition.y;
+
+        float targetY = _startBtnBaseY;
+        if (difficultyHidden)
+        {
+            var diffT = detail.Find("难度/Diff_普通") ?? detail.Find("Diff_普通");
+            var diff = diffT as RectTransform;
+            // 不同父级 / 锚点 / pivot 就不套用别人的 y，避免旧 prefab 或 Build 自建 UI 错位。
+            if (diff != null && diff.parent == btn.parent &&
+                diff.anchorMin.y == btn.anchorMin.y && diff.anchorMax.y == btn.anchorMax.y &&
+                diff.pivot.y == btn.pivot.y)
+                targetY = diff.anchoredPosition.y;
+            // 「冒险入口」标签常显且就在难度行左侧，按钮上去不能压住它：顶到标签底边为止。
+            var labelT = detail.Find("难度/难度选择") ?? detail.Find("难度选择");
+            var label = labelT as RectTransform;
+            if (label != null && label.parent == btn.parent)
+            {
+                float labelBottom = label.anchoredPosition.y - label.rect.height * label.localScale.y * 0.5f;
+                // 【12-06 主人反馈「按钮有点偏上」】终点在标签底边基础上再下移 30，
+                // 上移量 64.55→34.55，按钮上下留白接近；有难度显示仍回 prefab 基准，不碰 x/尺寸。
+                float upperLimit = labelBottom - 30f;
+                if (targetY > upperLimit) targetY = upperLimit;
+            }
+        }
+        if (Mathf.Abs(btn.anchoredPosition.y - targetY) < 0.01f) return;
+        var pos = btn.anchoredPosition;
+        pos.y = targetY;
+        btn.anchoredPosition = pos;
     }
 
     void OnNewStageChapterClicked(int chapter)

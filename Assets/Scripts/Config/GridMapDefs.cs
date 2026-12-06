@@ -239,6 +239,13 @@ public static partial class GridMapDefs
     /// <summary>格子边长（像素，UI 用；2 倍图 256）</summary>
     public const int CELL_SIZE = 120;
 
+    /// <summary>
+    /// 【2026-12-06 主人「地点不动、地点下方增加地块」】地图底部额外行数：
+    /// 起点仍在配表原 rows-1（现相当于 rows-1-SpawnFootRows），其下方多出的行铺不规则平台，
+    /// 补掉截图里出生点下方那片空。起点绝对位置 / 主路 / Boss 一律不动。
+    /// </summary>
+    const int SpawnFootRows = 4;
+
     /// <summary>四方向（上/下/左/右）</summary>
     public static readonly int[] DirCol = { 0, 0, -1, 1 };
     public static readonly int[] DirRow = { -1, 1, 0, 0 };
@@ -253,7 +260,10 @@ public static partial class GridMapDefs
         var def = GridMapChapterTable.Get(chapterId);
         var s = new ChapterGridSpec();
         s.cols = def.cols;
-        s.rows = def.rows;
+        // 【2026-12-06 主人「地点不动、地点下方增加地块」】行数比配表多 SpawnFootRows 行，
+        // 给起点下方留出不规则地块的绘制空间；startRow 仍取配表原值（= 原 rows-1），
+        // 于是起点绝对位置不变，主路长度 / Boss(顶行0) / 任务链全部不受影响。
+        s.rows = def.rows + SpawnFootRows;
         s.questNodes = def.questNodes;
         s.battleRatio = def.battleRatio;
         s.weatherBlock = def.weatherBlock;
@@ -321,9 +331,14 @@ public static partial class GridMapDefs
         // 让玩家出生就看见一片开阔地，而不是被岩壁围着的单格通道。
         CarveBaseCamp(map, map.startCol, map.startRow);
 
-        // ── 4. 支路 + 林间空地交替：只从已有路长，不挖孤立平台、不接已有路（不成环）──
-        // 【2026-12-04 主人拍板】"留出一块块可探索的区域"：可走占比 24% → 42%，空地恢复上线。
-        CarveToTarget(map, rnd, mainPath, spec.cols * spec.rows * spec.walkablePercent / 100);
+        // ── 4. 不规则矩形平台并集（§2 定稿形状）：脊柱 + 左右错落平台，块外 = VOID ──
+        // 【2026-12-06 主人反馈「地图怎么又方方正正了，不是说了要不规则的 按区域制作的」】
+        // 旧版细支路 + 3×3 空地交替挖，连片后整体轮廓又收成一个大方块；改为脊柱贯通 +
+        // 左右交替错落的矩形平台并集，长短不一、位置错落，块外完全不渲染。
+        CarvePlatforms(map, rnd, spec.cols * spec.rows * spec.walkablePercent / 100);
+        // 【2026-12-06 主人「地点下方增加地块、不规则、别方方正正」】起点下方额外行铺错落平台：
+        // 每行随机宽度 + 随机左右偏移，贴着底边连成锯齿状，不是整块方形。
+        CarveSpawnFootprint(map, rnd);
         // 【2026-12-04 B 方案】切区：按主路路线分区（盆地、小路、死胡同都有区号）
         BuildRouteRegions(map);
 
@@ -340,6 +355,11 @@ public static partial class GridMapDefs
         // 全是空的，keep[] 只保护了起点和 Boss，靠 ProtectMainlineGround 事后补救。
         // 现在锚点先落位，铺地形时一次就算对；铺完再 Protect 兜一次底。
         BuildQuestChain(map, mainPath, spec.questNodes);
+        // 【2026-12-06 主人「让第一个出生区域就看到主线任务标志」】主线节点本体画金感叹号（Story 图标）：
+        // 原来 questIndices 上的格只是 Walkable，没有任何图标，玩家只能靠罗盘找。
+        // 现在整条链（Boss 除外）都是 Story 类型 → 全部显示主线图标；Boss 门保持自己的图标。
+        for (int i = 0; i < map.questIndices.Count - 1; i++)
+            PutPoint(map, map.questIndices[i], GridCellKind.Story);
         BuildCamps(map, mainPath, spec.campCount);
         BuildPortals(map, mainPath, spec.portalSkipTail);
 
@@ -362,8 +382,9 @@ public static partial class GridMapDefs
         // 行号写进 cell.contentId —— 以后加剧情 / 改文案只改表，UI 按 contentId 取文本与图标。
         AssignEventContent(map, rnd);
         BuildForkHints(map);
-        // 【2026-12-03 剑与远征2式探索】野外撒采集散点（Spot）：乱逛有东西捡，消磨时间用
-        ScatterExploreSpots(map, rnd);
+        // 【2026-12-06 主人拍板】采集点（Spot）整个不要：玩家不明白它是干什么的，画面上还像一块发光地砖。
+        // 停掉撒点调用即可 —— 地图不再生成 Spot 格，星光图标 / 踩格奖励 / 确认弹窗随之全部不触发。
+        // 撒点实现与配表行原样保留（项目铁律：不删旧实现、不改配表行），只是不再被调用。
 
         // ── 9. 天气按块刷（一片同天气，不逐格乱撒）──
         PaintWeather(map, rnd, spec.weatherBlock, spec.weatherWeights);
@@ -371,8 +392,9 @@ public static partial class GridMapDefs
         // ── 10. 起点与 Boss 兜底矫正 ──
         ForceKind(map, map.startCol, map.startRow, GridCellKind.Walkable);
         // 【2026-12-04 主人反馈「初始区域只有这么小」】半径 3→5，出生区菱形 ~61 格，
-        // 配合 CarveToTarget 前的 BaseCampClearing 5×5 方形空地，初始区域像个小村庄。
+        // 配合 CarvePlatforms 前的 CarveBaseCamp 5×5 方形空地，初始区域像个小村庄。
         OpenSpawnArea(map, map.startCol, map.startRow, 5);
+        PlaceSpawnOutskirts(map, rnd);
         ForceKind(map, map.bossCol, map.bossRow, GridCellKind.Boss);
         if (!map.questIndices.Contains(map.Index(map.bossCol, map.bossRow)))
             map.questIndices.Add(map.Index(map.bossCol, map.bossRow));
@@ -432,20 +454,73 @@ public static partial class GridMapDefs
     }
 
     /// <summary>
-    /// 反复"挖一条细支路 / 挖一块林间空地"，直到可走格数达到目标（全图 42%）。
-    /// 【2026-12-04 主人拍板】空地恢复上线（旧 CarveOnePocket 孤立平台口径弃用）：
-    /// 支路与空地交替挖，既有细长岔路又有 3×3~4×4 的可探索空地，不至于全是单格宽细线。
-    /// 🔴 guard 上限保证一定终止，不会死循环。
+    /// 【2026-12-06 主人反馈「地图怎么又方方正正了，不是说了要不规则的 按区域制作的」】
+    /// §2 定稿形状：不规则矩形平台并集（边对齐）——
+    /// <para>· 脊柱：mid-1..mid+1 贯通上下（起点下行中央 → Boss 上行中央，硬约束）；</para>
+    /// <para>· 左右两侧各四段行带、上下错开，左右交替铺 8 块网格轴对齐矩形平台，
+    ///   宽 24~36% 列数、高 ≤22% 行数，段内位置/尺寸随机（同 seed 同结果）；</para>
+    /// <para>· 每块平台贴死脊柱（共边）→ 整图连通不用额外校验；块外 = VOID（Blocked，不渲染）；</para>
+    /// <para>· 可走格数按 walkablePercent 收口，铺满 8 块或达标即停。</para>
     /// </summary>
-    static void CarveToTarget(GridMapData map, System.Random rnd, List<int> mainPath, int wantWalkable)
+    static void CarvePlatforms(GridMapData map, System.Random rnd, int wantWalkable)
     {
-        int guard = 0;
-        int maxGuard = map.cols * map.rows * 2;
-        while (CountWalkable(map) < wantWalkable && guard < maxGuard)
+        int cols = map.cols, rows = map.rows;
+        int mid = cols / 2;
+
+        // 脊柱：mid-1..mid+1 贯通上下
+        for (int r = 0; r < rows; r++)
+            for (int c = mid - 1; c <= mid + 1; c++) Carve(map, c, r);
+
+        // 左右两侧各四段行带、上下错开（互不齐平 → 并集呈锯齿状，不是大矩形）；
+        // 平台右缘/左缘贴死脊柱 → 每块天然与脊柱共边，连通性不用额外校验。
+        float[][] leftBands  = { new float[]{ 0.02f, 0.22f }, new float[]{ 0.28f, 0.48f }, new float[]{ 0.54f, 0.74f }, new float[]{ 0.80f, 0.98f } };
+        float[][] rightBands = { new float[]{ 0.08f, 0.28f }, new float[]{ 0.34f, 0.54f }, new float[]{ 0.60f, 0.80f }, new float[]{ 0.86f, 0.99f } };
+
+        // 左右交替 × 行带轮转：8 块平台，长短不一（宽 24~36% 列数、高 ≤22% 行数）
+        for (int i = 0; i < 8 && CountWalkable(map) < wantWalkable; i++)
         {
-            if ((guard & 1) == 0) CarveOneClearing(map, rnd);
-            else CarveOneBranch(map, rnd, mainPath);
-            guard++;
+            bool left = (i & 1) == 0;                       // 左右交替
+            float[] band = (left ? leftBands : rightBands)[i / 2];
+            float bandH = band[1] - band[0];
+            float wF = 0.24f + (float)rnd.NextDouble() * 0.12f;                       // 0.24 ~ 0.36
+            float hF = Mathf.Min(0.22f, bandH * (0.60f + (float)rnd.NextDouble() * 0.40f));
+            int w = Mathf.Max(4, Mathf.RoundToInt(cols * wF));
+            int h = Mathf.Max(3, Mathf.RoundToInt(rows * hF));
+            int bandRows = Mathf.RoundToInt(rows * bandH);
+            if (h > bandRows) h = Mathf.Max(3, bandRows);
+            // 段内纵向随机错动（块与块不齐平）
+            int yJitter = (int)((rows * bandH - h) * (float)rnd.NextDouble());
+            int r0 = Mathf.RoundToInt(rows * band[0]) + yJitter;
+            int r1 = Mathf.Min(rows - 1, r0 + h - 1);
+            int c0, c1;
+            if (left) { c1 = mid - 1; c0 = Mathf.Max(1, mid - w); }   // 右缘贴死脊柱左侧
+            else      { c0 = mid + 2; c1 = Mathf.Min(cols - 2, mid + 1 + w); }   // 左缘贴死脊柱右侧
+            for (int r = r0; r <= r1; r++)
+                for (int c = c0; c <= c1; c++) Carve(map, c, r);
+        }
+    }
+
+    /// <summary>
+    /// 【2026-12-06 主人「地点下方增加地块、不规则、别方方正正」】起点下方 SpawnFootRows 行铺错落平台。
+    /// 逐行随机宽度与左右偏移，贴住底边，宽处窄处交替 → 锯齿/梯形轮廓，不是整块方形。
+    /// 只挖 Blocked→Walkable，贴着地图底边；起点绝对位置不变（仍在原 rows-1）。
+    /// </summary>
+    static void CarveSpawnFootprint(GridMapData map, System.Random rnd)
+    {
+        if (map == null || map.cells == null) return;
+        int cols = map.cols, rows = map.rows;
+        int mid = cols / 2;
+        int r0 = rows - SpawnFootRows;
+        // 逐行：宽度在 [cols*0.45, cols*0.85] 随机，中心在 mid 附近左右抖 ±cols*0.1
+        for (int r = r0; r < rows; r++)
+        {
+            float wF = 0.45f + (float)rnd.NextDouble() * 0.40f;
+            int w = Mathf.Max(5, Mathf.RoundToInt(cols * wF));
+            int jitter = (int)((cols * 0.10f) * (rnd.NextDouble() * 2.0 - 1.0));
+            int center = mid + jitter;
+            int c0 = Mathf.Clamp(center - w / 2, 1, cols - 2);
+            int c1 = Mathf.Clamp(c0 + w - 1, c0, cols - 2);
+            for (int c = c0; c <= c1; c++) Carve(map, c, r);
         }
     }
 
@@ -455,55 +530,6 @@ public static partial class GridMapDefs
         for (int i = 0; i < map.cells.Length; i++)
             if (map.cells[i].kind != GridCellKind.Blocked) n++;
         return n;
-    }
-
-    /// <summary>
-    /// 【2026-12-03 重写】从任意已有路（主路或支路）伸一条细支路。
-    /// 🔴 只往 Blocked 格挖、遇已有路立刻停 → 整张图是树，绝不成环：
-    /// 主路上两点之间只有唯一通路，必经门卫才真的绕不开（A* 也抄不了近路）。
-    /// 偶尔在支路中途长一根短刺，制造"多个死胡同"的层次，但仍然不接回任何已有路。
-    /// </summary>
-    static void CarveOneBranch(GridMapData map, System.Random rnd, List<int> mainPath)
-    {
-        var starts = new List<int>();
-        for (int i = 0; i < map.cells.Length; i++)
-            if (map.cells[i].kind == GridCellKind.Walkable) starts.Add(i);
-        if (starts.Count == 0) return;
-
-        int pick = starts[rnd.Next(starts.Count)];
-        int col = pick % map.cols;
-        int row = pick / map.cols;
-        int dir = rnd.Next(4);
-        int nc = col + DirCol[dir], nr = row + DirRow[dir];
-        if (nc < 1 || nc >= map.cols - 1 || nr < 1 || nr >= map.rows - 1) return;
-        if (map.Get(nc, nr).kind != GridCellKind.Blocked) return;   // 首步就撞已有路：换一次机会
-
-        int len = 2 + rnd.Next(4);   // 2~5 格
-        for (int i = 0; i < len; i++)
-        {
-            Carve(map, nc, nr);
-            col = nc;
-            row = nr;
-            // 短刺：垂直于主方向再伸 1~2 格，制造分叉死胡同（仍只挖 Blocked）
-            if (i > 0 && rnd.Next(100) < 20)
-            {
-                int sd = (dir + 1 + rnd.Next(2) * 2) % 4;
-                int sc = col, sr = row;
-                for (int k = 0; k < 1 + rnd.Next(2); k++)
-                {
-                    int tcc = sc + DirCol[sd], trr = sr + DirRow[sd];
-                    if (tcc < 1 || tcc >= map.cols - 1 || trr < 1 || trr >= map.rows - 1) break;
-                    if (map.Get(tcc, trr).kind != GridCellKind.Blocked) break;
-                    Carve(map, tcc, trr);
-                    sc = tcc;
-                    sr = trr;
-                }
-            }
-            nc = col + DirCol[dir];
-            nr = row + DirRow[dir];
-            if (nc < 1 || nc >= map.cols - 1 || nr < 1 || nr >= map.rows - 1) break;
-            if (map.Get(nc, nr).kind != GridCellKind.Blocked) break;   // 不接已有路 = 不成环
-        }
     }
 
     /// <summary>挖一块 2×2 小平台，给地图制造"空旷的落脚处"。</summary>
@@ -568,6 +594,17 @@ public static partial class GridMapDefs
         int each = total / regions;
         int rest = total % regions;
         for (int i = 0; i < regions; i++) q[i] = each + (i < rest ? 1 : 0);
+        // 【2026-12-06 主人「前期主线之间的距离不要过远」】起始区加密：按《格子地图玩法结构设计》§3
+        // 起始营地放 4 个主线节点；从最深的非 Boss 区挪 1 个过来，节点总数不变（不动配表）。
+        if (regions >= 3 && q[0] < 4)
+        {
+            for (int i = regions - 1; i >= 1; i--)
+            {
+                if (q[i] <= 1) continue;
+                q[i]--; q[0]++;
+                break;
+            }
+        }
         return q;
     }
 
@@ -618,13 +655,45 @@ public static partial class GridMapDefs
         var quota = RegionQuota(need, RegionCuts.Length - 1);
         int pathCount = mainPath.Count;
 
+        int firstPick = -1;   // 起始区首个节点在主路上的位次，后续起始区节点按它均分
         for (int r = 0; r < quota.Length; r++)
         {
             int q = quota[r];
             if (q <= 0 || pathCount <= 2) continue;
             for (int k = 0; k < q; k++)
             {
-                float t = RegionCuts[r] + (RegionCuts[r + 1] - RegionCuts[r]) * ((k + 1f) / (q + 1f));
+                // 【2026-12-06 主人「让第一个出生区域就看到主线任务标志」】
+                // 第 1 个节点必须落在开局迷雾半径内（GridMapFog.RadiusOf=2），否则进图根本看不见。
+                // 主路前 4 格一定在起点 1~2 格内，取第一个空闲的；拿不到才退回原寻位逻辑。
+                if (r == 0 && k == 0)
+                {
+                    int first = -1;
+                    for (int p = 1; p < pathCount && p <= 4; p++)
+                    {
+                        int cell = mainPath[p];
+                        if (map.questIndices.Contains(cell) || map.campIndices.Contains(cell)) continue;
+                        int c = cell % map.cols, rr = cell / map.cols;
+                        if (NearStart(map, c, rr, 2)) { first = p; break; }
+                    }
+                    if (first >= 0) { firstPick = first; map.questIndices.Add(mainPath[first]); }
+                    else
+                    {
+                        firstPick = FindFreePathIndex(map, mainPath, 1);
+                        if (firstPick >= 0) map.questIndices.Add(mainPath[firstPick]);
+                    }
+                    continue;
+                }
+                float t;
+                if (r == 0 && firstPick >= 0 && q > 1)
+                {
+                    // 【2026-12-06】起始区剩余节点均分到区尾，别让第 1 个节点后空一大段路。
+                    int regionEnd = Clamp((int)(RegionCuts[1] * (pathCount - 1)), firstPick + 1, pathCount - 2);
+                    int earlyWant = firstPick + (regionEnd - firstPick) * k / (q - 1);
+                    int earlyPick = FindFreePathIndex(map, mainPath, earlyWant);
+                    if (earlyPick >= 0) map.questIndices.Add(mainPath[earlyPick]);
+                    continue;
+                }
+                t = RegionCuts[r] + (RegionCuts[r + 1] - RegionCuts[r]) * ((k + 1f) / (q + 1f));
                 int want = Clamp((int)(t * (pathCount - 1)), 1, pathCount - 2);
                 int pick = FindFreePathIndex(map, mainPath, want);
                 if (pick >= 0) map.questIndices.Add(mainPath[pick]);
@@ -1043,6 +1112,56 @@ public static partial class GridMapDefs
                 cell.weather = GridWeather.Clear;      // 出生区不刷雾/雨，避免揭开半径被减
                 map.cells[idx] = cell;
             }
+        }
+    }
+
+    /// <summary>
+    /// 【2026-12-06 主人反馈「出生点周边太空」】四周扩展村口空地：左右各 5 列、上下各 2~3 行，约 24 格。
+    /// 只把 Blocked 挖成 Walkable、清遮挡与坏天气，不覆盖任务/战斗/商店/事件等已有玩法格。
+    /// 并在口袋内放 商店 / 休息 / 宝箱 三个 POI（已有玩法格的自动跳过，绝不覆盖）。
+    /// </summary>
+    static void PlaceSpawnOutskirts(GridMapData map, System.Random rnd)
+    {
+        if (map == null || map.cells == null) return;
+        int sc = map.startCol, sr = map.startRow;
+        int[][] pocket = new int[][] {
+            // 左侧 6 格
+            new[] { -3, 0 }, new[] { -4, 0 }, new[] { -5, 0 },
+            new[] { -3, -1 }, new[] { -4, -1 }, new[] { -5, -1 },
+            // 右侧 6 格
+            new[] { 3, 0 }, new[] { 4, 0 }, new[] { 5, 0 },
+            new[] { 3, 1 }, new[] { 4, 1 }, new[] { 5, 1 },
+            // 上方 6 格
+            new[] { -2, -3 }, new[] { 0, -3 }, new[] { 2, -3 },
+            new[] { -1, -4 }, new[] { 1, -4 }, new[] { 0, -4 },
+            // 下方 6 格（startRow 底行时可能越界，InBounds 自动跳过）
+            new[] { -2, 1 }, new[] { 0, 1 }, new[] { 2, 1 },
+            new[] { -1, 2 }, new[] { 1, 2 }, new[] { 0, 2 },
+        };
+        for (int i = 0; i < pocket.Length; i++)
+        {
+            int c = sc + pocket[i][0], r = sr + pocket[i][1];
+            if (!map.InBounds(c, r)) continue;
+            int idx = map.Index(c, r);
+            var cell = map.cells[idx];
+            if (cell.kind == GridCellKind.Blocked) cell.kind = GridCellKind.Walkable;
+            cell.blockKind = GridBlockKind.None;
+            cell.weather = GridWeather.Clear;
+            cell.variant = (byte)rnd.Next(4);
+            map.cells[idx] = cell;
+        }
+        // 三个点：商店 / 休息 / 宝箱（已有玩法格的自动跳过，绝不覆盖）
+        int[][] pts = new int[][] { new[] { -4, -1 }, new[] { -5, 0 }, new[] { -3, -2 } };
+        GridCellKind[] kinds = { GridCellKind.Shop, GridCellKind.Rest, GridCellKind.Chest };
+        for (int i = 0; i < pts.Length; i++)
+        {
+            int c = sc + pts[i][0], r = sr + pts[i][1];
+            if (!map.InBounds(c, r)) continue;
+            int idx = map.Index(c, r);
+            if (map.cells[idx].kind != GridCellKind.Walkable) continue;
+            var cell = map.cells[idx];
+            cell.kind = kinds[i];
+            map.cells[idx] = cell;
         }
     }
 

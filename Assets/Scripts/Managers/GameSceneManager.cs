@@ -287,13 +287,8 @@ public class GameSceneManager : Singleton<GameSceneManager>
             }
         }
 
-        // 【2026-12-05 主人拍板】格子地图遭遇战进战斗：Loading 收完、章节卡（遭遇战不演）之后
-        // 播「遭遇战来袭」横条，动效与「下一波来袭」同款横滑。双判据锁死只出现在格子地图进本：
-        // PendingGridMapBattle = 格子地图进本标记（各进本路径 ResetPendingFlags 会清）；
-        // IsGridBattle = 本场正等格子战胜负（只有 OnBattleRequested 置 true，结算即清）——
-        // 城镇「开始冒险」/死亡重进等不经 Reset 的残留路径被第二道闸挡住，普通战斗零影响。
-        if (AdventureUI.PendingGridMapBattle && GridMapBattleSession.IsGridBattle)
-            BattleWaveAnnounceUI.Play(BattleWaveAnnounceUI.Kind.Encounter);
+        // 【2026-12-06】「遭遇战来袭」横条已前移到格子地图：踩到触发地块时由
+        // GridMapUI.CoForwardBattle 播完再切战斗，战斗内不再播，避免同一条横幅出现两次。
 
         _loadingBattle = false;
     }

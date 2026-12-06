@@ -173,7 +173,22 @@ public partial class BattleEntryDraftPanel
     {
         float panelH = Mathf.Lerp(HeightCollapsed, HeightExpanded, k);
         if (_panel != null)
+        {
             _panel.sizeDelta = new Vector2(_panel.sizeDelta.x, panelH);
+            // 【2026-12-06 主人「整个面板往下」】抽奖下线后面板下移 60px，贴近屏幕底边
+            var prt = _panel as RectTransform;
+            if (prt != null)
+            {
+                float shiftY = -60f;
+                if (prt.anchorMin.y == prt.anchorMax.y)
+                    prt.anchoredPosition = new Vector2(prt.anchoredPosition.x, prt.anchoredPosition.y + shiftY);
+                else
+                {
+                    prt.offsetMin = new Vector2(prt.offsetMin.x, prt.offsetMin.y + shiftY);
+                    prt.offsetMax = new Vector2(prt.offsetMax.x, prt.offsetMax.y + shiftY);
+                }
+            }
+        }
 
         // 内容整体上移：zhuangshi 是唯一位移真源。
         // 【2026-11-14 修「点下一关面板内容整组顶到面板上方、下半屏只剩黑底」】

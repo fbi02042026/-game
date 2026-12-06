@@ -3,45 +3,47 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// 格子地图右侧佣兵队伍卡（2026-12-04 主人要求）：三张竖排，头像 + 名字 + 血条。
+/// 格子地图右侧佣兵队伍卡（2026-12-04 主人要求）：三张竖排，头像 + 名字。
 /// <para>· 数据源 = SquadPresetSystem.QueueOf(SaveSystem.Data, 0)（队列1 = 万金油队）；</para>
-/// <para>· 头像复用战斗 HUD 口径：MercPortraitSprites.GetHead + MercHireSession.LoadPortraitFrame（稀有度框）；</para>
-/// <para>· 血条复用 Resources/UI/Art/battle/血条底 + 血条（Image.fillAmount），格子地图非战斗态全满；</para>
+/// <para>· 头像框与好感度左侧列表同款：MercPortraitSprites.GetHead + MercHireSession.LoadTavernCardFrame（酒馆三档卡框）；</para>
+/// <para>· 【12-06 主人「去掉佣兵的血条，都是战斗结束自动回满的」】血条整段删除，不留开关；</para>
 /// <para>· 挂在 GridMapHud 下（与 HUD 同层），不随地图拖拽。</para>
-/// <para>· 【2026-12-05 主人拍板「佣兵头像下面不要那个黑色底了，直接就是头像和血条」】
-///   去掉每卡的 Bg 半透黑底衬，只留 头像（含稀有度框）→ 血条 → 名字 一条竖列；
-///   名字可读性照 CharacterSlotUI 口径靠 Shadow 描边（0.85 alpha），不靠黑底。
-///   参考同类游戏队伍栏：头像为主体、血条紧贴头像下沿、宽度＝头像宽，视觉成一列。</para>
+/// <para>· 每卡不铺黑底衬：只留 头像（含稀有度框）→ 名字 一条竖列；
+///   名字可读性照 CharacterSlotUI 口径靠 Shadow 描边（0.85 alpha），不靠黑底。</para>
 /// </summary>
 public class GridMapSquadBar : MonoBehaviour
 {
-    const float CardW = 100f;
-    const float CardH = 106f;         // 头像 72 + 2 + 血条 10 + 2 + 名字 18 + 余量 2
-    const float CardGap = 6f;
+    // 【2026-12-06 主人「右侧的佣兵头像有点小」】头像 72→96，卡宽/卡高同步放大；
+    // 三张卡总高 134×3+8×2=418，TopStart=170 起，底 588 仍在 1280 高屏内。
+    const float CardW = 120f;
+    const float CardH = 134f;         // 头像 96 + 2 + 名字 18 + 余量（血条删除后高度暂留，不缩卡）
+    const float CardGap = 8f;
     const float RightMargin = 10f;
-    const float TopStart = 120f;   // 顶条之下、地图视口之上
-    const float AvatarSize = 72f;
-    const float HpBarW = 72f;         // = 头像宽，成一条竖列
-    const float HpBarH = 10f;
+    // 【2026-12-06 修「位置偏上和资源条重叠」】旧值 120 落在资源条(复用大厅 TopBar，底≈132)与
+    // 设置按钮(SettingsBtnTop=112、高 44 → 底=156)这一段里，第一张卡压在体力条上。
+    // 下移到设置按钮底之下留余量；仍在地图视口之上。
+    // 【2026-12-06 再修「设置按钮移到佣兵头像上方」】设置按钮顶已下移到 140、底 184；抽奖币行
+    // (GridMapHud.GambleCoinRow) 按 SettingsBtnTop 跟随，占 220~248。卡片顶从 170 下移到 260
+    // （避开抽奖币行留 12px），三卡总高 418 → 底 678，仍在 720 逻辑高屏内。
+    const float TopStart = 260f;
+    const float AvatarSize = 96f;
+    // 【2026-12-06】头像按好感左侧列表口径缩进卡框内，露出稀有度卡框的边（普通银/稀有蓝/传奇金）
+    const float PortraitScale = 0.78f;
     const float NameH = 18f;
     const float RefreshInterval = 0.5f;
 
-    Sprite _hpBgSprite;
-    Sprite _hpFillSprite;
     readonly List<Card> _cards = new List<Card>();
 
     class Card
     {
         public Transform root;
         public Image avatarHost;
-        // 【2026-12-04 主人拍板「右侧佣兵头像复用佣兵框，不要用头像框」】
-        // 战斗 HUD 口径：头像图 + 稀有度佣兵框（MercHireSession.LoadPortraitFrame），
-        // 取代 AvatarNodeUI 的 mask+icon+kuang 头像框三件套。
+        // 【2026-12-06 主人要求「右侧佣兵头像框跟好感度左侧列表统一」】
+        // 好感列表口径：头像图 + 酒馆三档卡框（MercHireSession.LoadTavernCardFrame），
+        // 取代战斗 HUD 的 199×96 横条框（该框配 72 方头像只会露细边、不像列表卡）。
         public Image portrait;
         public Image frame;
         public Text nameText;
-        public Image hpBg;
-        public Image hpFill;
         public string hireId;
     }
 
@@ -64,11 +66,6 @@ public class GridMapSquadBar : MonoBehaviour
 
     void Build()
     {
-        _hpBgSprite = Resources.Load<Sprite>("UI/Art/battle/血条底");
-        _hpFillSprite = Resources.Load<Sprite>("UI/Art/battle/血条");
-        if (_hpBgSprite == null) Debug.LogError("[GridMapSquadBar] 缺图: UI/Art/battle/血条底（不兜底）");
-        if (_hpFillSprite == null) Debug.LogError("[GridMapSquadBar] 缺图: UI/Art/battle/血条（不兜底）");
-
         for (int i = 0; i < 3; i++)
         {
             var card = new Card();
@@ -81,7 +78,7 @@ public class GridMapSquadBar : MonoBehaviour
             crt.sizeDelta = new Vector2(CardW, CardH);
 
             // 【2026-12-05 主人拍板「佣兵头像下面不要那个黑色底了」】整段 Bg 半透黑底衬已删除。
-            // 卡内只留三件：头像（含稀有度框）→ 血条 → 名字，全部 anchor/pivot = (0.5,1)、x=0 居中成一条竖列。
+            // 卡内只留两件：头像（含稀有度框）→ 名字，全部 anchor/pivot = (0.5,1)、x=0 居中成一条竖列。
             // 分隔靠 CardGap 与头像框自身的轮廓，不加底板。
 
             // 头像（战斗 HUD 口径：头像图 + 稀有度佣兵框）
@@ -95,6 +92,9 @@ public class GridMapSquadBar : MonoBehaviour
             avRt.anchoredPosition = new Vector2(0f, -2f);
             avRt.sizeDelta = new Vector2(AvatarSize, AvatarSize);
             card.avatarHost = avGo.GetComponent<Image>();
+            // Image 无 sprite 时会画一块纯白方形（截图里头像外那圈白底就是它），清成透明
+            // 才能露出下面换成酒馆卡框后的稀有度边框；射线保留，子节点不受影响。
+            card.avatarHost.color = Color.clear;
             card.avatarHost.raycastTarget = true;
 
             // 头像图：MercPortraitSprites 统一出口（与战斗槽同一张图）
@@ -103,27 +103,34 @@ public class GridMapSquadBar : MonoBehaviour
             var pRt = (RectTransform)portraitGo.transform;
             pRt.anchorMin = Vector2.zero; pRt.anchorMax = Vector2.one;
             pRt.offsetMin = Vector2.zero; pRt.offsetMax = Vector2.zero;
+            pRt.localScale = Vector3.one * PortraitScale;   // 缩进卡框内，露出稀有度边框
             card.portrait = portraitGo.GetComponent<Image>();
             card.portrait.preserveAspect = true;
             card.portrait.raycastTarget = false;
 
-            // 佣兵框：战斗 HUD 同一出口（普通/稀有/史诗三档），盖在头像之上
+            // 佣兵框：好感度左侧列表同一出口（酒馆普通银/稀有蓝/传奇金三档卡框，204×248）
             var frameGo = new GameObject("Frame", typeof(RectTransform), typeof(Image));
             frameGo.transform.SetParent(avGo.transform, false);
             var fRt = (RectTransform)frameGo.transform;
             fRt.anchorMin = Vector2.zero; fRt.anchorMax = Vector2.one;
             fRt.offsetMin = Vector2.zero; fRt.offsetMax = Vector2.zero;
             card.frame = frameGo.GetComponent<Image>();
-            card.frame.preserveAspect = false;   // 同 CharacterSlotUI.SetFrame：填满框、不 preserveAspect
+            // 好感列表行是 109×108 近方卡框把 204×248 原图拉伸铺满；这里同一口径（96×96），
+            // 不再用战斗 HUD 的 199×96 横条框（那个缩到方节点只剩细边，跟列表卡不是一套视觉）。
+            card.frame.preserveAspect = false;
             card.frame.raycastTarget = false;
+            // 🔴 卡框图自带灰色人形剪影占位（与好感列表同一张底图）；头像节点压在框之上，
+            // 真实头像盖住中央剪影，边缘只露卡框与少量暗底（同好感列表行的观感）。
+            portraitGo.transform.SetAsLastSibling();
 
-            // 名字：头像 → 血条 之下，带 Shadow 描边（没黑底也读得清，照 CharacterSlotUI 口径）
+            // 名字：紧贴头像下沿，带 Shadow 描边（没黑底也读得清，照 CharacterSlotUI 口径）
+            // 【12-06 血条删除】旧 y=-112 是「头像 2+96 → 血条 2+10 → 再 +2」；血条删掉后上移到 -100。
             var nameGo = new GameObject("Name", typeof(RectTransform), typeof(Text));
             nameGo.transform.SetParent(card.root, false);
             var nameRt = (RectTransform)nameGo.transform;
             nameRt.anchorMin = nameRt.anchorMax = new Vector2(0.5f, 1f);
             nameRt.pivot = new Vector2(0.5f, 1f);
-            nameRt.anchoredPosition = new Vector2(0f, -88f);   // 头像 2+72 → 血条 2+10 → 再 +2
+            nameRt.anchoredPosition = new Vector2(0f, -100f);
             nameRt.sizeDelta = new Vector2(CardW - 4f, NameH);
             card.nameText = nameGo.GetComponent<Text>();
             card.nameText.font = GameFonts.GetChinese();
@@ -138,37 +145,6 @@ public class GridMapSquadBar : MonoBehaviour
                 sh.effectColor = new Color(0f, 0f, 0f, 0.85f);
                 sh.effectDistance = new Vector2(1f, -1f);
             }
-
-            // 血条底：紧贴头像下沿，宽度 = 头像宽
-            var hpBgGo = new GameObject("HpBg", typeof(RectTransform), typeof(Image));
-            hpBgGo.transform.SetParent(card.root, false);
-            var hpBgRt = (RectTransform)hpBgGo.transform;
-            hpBgRt.anchorMin = hpBgRt.anchorMax = new Vector2(0.5f, 1f);
-            hpBgRt.pivot = new Vector2(0.5f, 1f);
-            hpBgRt.anchoredPosition = new Vector2(0f, -76f);   // 头像 2+72 → +2
-            hpBgRt.sizeDelta = new Vector2(HpBarW, HpBarH);
-            card.hpBg = hpBgGo.GetComponent<Image>();
-            card.hpBg.sprite = _hpBgSprite;
-            card.hpBg.type = Image.Type.Simple;
-            card.hpBg.color = Color.white;
-            card.hpBg.raycastTarget = false;
-
-            // 血条前景：与底同 rect 重叠
-            // 🔴 2026-12-05 修正：旧代码底在 y=32、填充在 y=16，且 x 锚点不同 → 底与填充错位 16px。
-            var hpFillGo = new GameObject("HpFill", typeof(RectTransform), typeof(Image));
-            hpFillGo.transform.SetParent(card.root, false);
-            var hpFillRt = (RectTransform)hpFillGo.transform;
-            hpFillRt.anchorMin = hpFillRt.anchorMax = new Vector2(0.5f, 1f);
-            hpFillRt.pivot = new Vector2(0.5f, 1f);
-            hpFillRt.anchoredPosition = new Vector2(0f, -76f);
-            hpFillRt.sizeDelta = new Vector2(HpBarW, HpBarH);
-            card.hpFill = hpFillGo.GetComponent<Image>();
-            card.hpFill.sprite = _hpFillSprite;
-            card.hpFill.type = Image.Type.Filled;
-            card.hpFill.fillMethod = Image.FillMethod.Horizontal;
-            card.hpFill.fillAmount = 1f;
-            card.hpFill.color = new Color(0.9f, 0.2f, 0.15f);
-            card.hpFill.raycastTarget = false;
 
             _cards.Add(card);
         }
@@ -212,20 +188,17 @@ public class GridMapSquadBar : MonoBehaviour
             if (hireId != card.hireId)
             {
                 card.hireId = hireId;
-                // 【2026-12-04】复用战斗 HUD 口径：头像图 + 稀有度佣兵框，不再用 AvatarNodeUI 头像框
+                // 【2026-12-06】与好感度左侧列表同款：头像图 + 酒馆三档卡框
                 var head = MercPortraitSprites.GetHead(hireId);
                 if (head == null) Debug.LogError("[GridMapSquadBar] 头像图取不到：" + hireId + "（不兜底）");
                 card.portrait.sprite = head;
                 MercRosterDefs.Def def;
                 var rarity = MercRosterDefs.TryGetByHireId(hireId, out def)
                     ? def.Rarity : MercRosterDefs.MercRarity.Common;
-                card.frame.sprite = MercHireSession.LoadPortraitFrame(rarity);
-                if (card.frame.sprite == null) Debug.LogError("[GridMapSquadBar] 佣兵框取不到：" + rarity + "（不兜底）");
+                card.frame.sprite = MercHireSession.LoadTavernCardFrame(rarity);
+                if (card.frame.sprite == null) Debug.LogError("[GridMapSquadBar] 酒馆卡框取不到：" + rarity + "（不兜底）");
                 card.nameText.text = MercRosterDefs.GetJobName(hireId);
             }
-
-            // 格子地图非战斗态：全员满血
-            if (card.hpFill != null) card.hpFill.fillAmount = 1f;
         }
     }
 }

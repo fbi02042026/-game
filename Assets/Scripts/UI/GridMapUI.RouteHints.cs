@@ -3,7 +3,7 @@ using UnityEngine;
 
 /// <summary>
 /// 格子地图「岔路口暗示 / 宝箱真开奖」分片（2026-12-03 主人口径）。
-/// <para>· 路口借现有事件图标当暗示，点它弹对话框，选"进去看看"沿 A* 连续走到死胡同尽头；</para>
+/// <para>· 路口借现有事件图标当暗示，点它弹传闻（只给方位，不代跑），玩家自己找过去；</para>
 /// <para>🔴 奖励全走现有出口（ResourceWallet / RiftEquipGenerator / ItemGrantSystem），不新造道具与美术。</para>
 /// </summary>
 public partial class GridMapUI
@@ -19,22 +19,43 @@ public partial class GridMapUI
         return GridCellKind.Event;
     }
 
-    /// <summary>点路口：弹选择框，确认后沿 A* 一路走进去（每步照常 TryWalk 结算）。</summary>
+    /// <summary>
+    /// 点路口：弹传闻式暗示，只按宝箱/精英相对路口的真实方位给线索（北/南/西/东），
+    /// 🔴 不代跑、不给精确位置（2026-12-06 主人拍板）；4 种变体随机选，同 seed 同图同文案。
+    /// </summary>
     void ShowForkHint(int goalIdx)
     {
         if (_run == null || goalIdx < 0 || goalIdx >= _run.Data.cells.Length) return;
-        StopWalk();   // 与"点新目标停旧路径"一致，弹窗期间别让旧路径继续走
-        int cols = _run.Data.cols;
-        int col = goalIdx % cols, row = goalIdx / cols;
-        StaminaConfirmPopup.ShowChoice("岔路口",
-            "这条小道尽头好像有东西。进去看看？",
-            "进去看看", "继续赶路",
-            () =>
-            {
-                if (_marker != null) _marker.PlayAt(TileCenter(col, row));
-                OnTileClickedWalk(col, row, goalIdx);
-            },
-            null,
+        StopWalk();
+        GridMapData data = _run.Data;
+        int cols = data.cols;
+        int forkIdx;
+        if (!data.TryForkCellOfGoal(goalIdx, out forkIdx)) return;
+
+        int goalRow = goalIdx / cols, goalCol = goalIdx % cols;
+        int forkRow = forkIdx / cols, forkCol = forkIdx % cols;
+        int dr = goalRow - forkRow, dc = goalCol - forkCol;   // row 小=北，col 小=西
+        string dir;
+        if (Mathf.Abs(dr) >= Mathf.Abs(dc)) dir = dr < 0 ? "北" : "南";
+        else dir = dc < 0 ? "西" : "东";
+        if (dr == 0 && dc == 0) dir = "附近";
+
+        bool isChest = data.cells[goalIdx].kind == GridCellKind.Chest;
+        var roll = new System.Random(unchecked(goalIdx * 31 ^ _run.Seed));
+        string[] chestLines = {
+            "{0}边有人埋了宝贝，听人说的，具体搁哪儿可没人肯细说。",
+            "听说{0}边藏着好货，前阵子有人瞧见过一回。",
+            "{0}边有宝藏，别声张——知道这事儿的人不多。",
+            "{0}边埋着好东西，得自己找过去才捡得着。"
+        };
+        string[] eliteLines = {
+            "{0}边有怪物出没，镇上的人最近都绕着走。",
+            "{0}边闹怪物，小心点，没把握别往那边凑。",
+            "听说{0}边有危险生物，最近有人吃了亏。",
+            "{0}边有怪物，没把握别去，听人劝。"
+        };
+        string body = string.Format(isChest ? chestLines[roll.Next(chestLines.Length)] : eliteLines[roll.Next(eliteLines.Length)], dir);
+        StaminaConfirmPopup.ShowNotice("岔路口的传闻", body, "知道了", null,
             icon: GetIcon(GridCellKind.Event));
     }
 
@@ -93,13 +114,24 @@ public partial class GridMapUI
     /// <summary>
     /// 流浪商人真商店（2026-12-03 落地玩法 v2 §2.5 /《放大一倍》§五）：复用 StageShopPopupUI（临时商店界面），
     /// 3 件随机装备（部位不重复，与关卡商店同思路）+ 1 瓶体力药水；货币 = 城镇金币。
-    /// 商品格不 consumed，可反复光顾。
+    /// 商品格不 consumed，可反复光顾。刷新按钮花 100 金币重新生成商品。
     /// </summary>
     void OpenWanderShop()
     {
         var data = SaveSystem.Instance != null ? SaveSystem.Instance.Data : null;
         if (data == null) { UIManager.Instance?.ShowToast("存档未就绪"); return; }
 
+        var items = BuildWanderShopItems(data);
+        if (items.Count == 0) return;
+        long gold = ResourceWallet.Get(data, ResourceWallet.ResourceType.Gold);
+        StageShopPopupUI.Show(items, (int)gold, null,
+            parentOverride: transform, goldLabel: "金币",
+            refreshItems: () => BuildWanderShopItems(data));
+    }
+
+    /// <summary>生成流浪商人商品列表（3 件随机装备 + 1 瓶体力药水），供首次开店与刷新共用。</summary>
+    List<StageShopPopupUI.ShopItem> BuildWanderShopItems(SaveData data)
+    {
         var items = new List<StageShopPopupUI.ShopItem>();
 
         // 3 件随机装备：多 roll 挑部位不重复（关卡商店 RollStageShopEquips 的简化版），入包走宝箱同款出口
@@ -156,10 +188,7 @@ public partial class GridMapUI
             },
         });
 
-        if (items.Count == 0) return;
-        long gold = ResourceWallet.Get(data, ResourceWallet.ResourceType.Gold);
-        StageShopPopupUI.Show(items, (int)gold, null,
-            parentOverride: transform, goldLabel: "金币");
+        return items;
     }
 
     /// <summary>流浪商人定价：稀有度一档一价（白 40 / 绿 80 / 蓝 150 / 紫 260 / 橙 400）。</summary>

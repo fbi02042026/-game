@@ -113,6 +113,8 @@ public partial class AdventureUI
         vp.sizeDelta = new Vector2(kuang.sizeDelta.x, top - bottom);
         vp.SetSiblingIndex(icon.GetSiblingIndex());   // 压在地块/框上、标题下
 
+        SyncNewStageViewportToPanel();   // 【12-05 主人「第八章被下面面板挡住」】创建后立刻按当前面板位置校一次
+
         // 透明 Image：ScrollRect 要有 Graphic 才收得到拖动；点空白处不产生任何效果。
         var hit = vpGo.AddComponent<Image>();
         hit.color = new Color(0f, 0f, 0f, 0f);
@@ -174,6 +176,46 @@ public partial class AdventureUI
 
         _newStageDrag = vpGo.AddComponent<NewStageScrollDragState>();
         _newStageScroll = scroll;
+    }
+
+    /// <summary>
+    /// 【12-05 主人「第八章还是滑不上来，一直被下面的面板挡住；滑动列表的框的下限应该在面板的上面」】
+    /// 视口下沿跟随 DetailPanel 最终位置：视口【下沿】必须始终在面板【上沿】之上（留 NewStageScrollPanelPad 缝）。
+    /// <para>为什么需要单独一个方法：EnsureNewStageScroll 只在首次建视口时算一次下沿，而 ShowPage 的顺序是
+    /// RefreshAll（含建视口）→ ApplyAdventureFit 在后面才跑 —— 瘦屏下 FitAdventureDetailPanel 会把面板
+    /// 抬高（给底部导航留位），面板上沿升到视口下沿之上，视口下部整段被面板盖住，第八章滚到底永远停在面板后面。
+    /// 适配跑完必须再校一次视口下沿（幂等：没变化就不写）。</para>
+    /// <para>只改视口高/位，不动 kuang / 行 / 内容；标准屏下面板原位，重算结果与原值一致，零变化。</para>
+    /// </summary>
+    void SyncNewStageViewportToPanel()
+    {
+        if (_newStageScroll == null) return;
+        var vp = _newStageScroll.viewport as RectTransform;
+        var stage = transform.Find("RightContent/" + NewStageNodeName) as RectTransform;
+        var kuang = stage != null ? stage.Find("kuang") as RectTransform : null;
+        if (vp == null || kuang == null) return;
+
+        float top = kuang.anchoredPosition.y + kuang.sizeDelta.y * (1f - kuang.pivot.y);
+        float bottom = kuang.anchoredPosition.y - kuang.sizeDelta.y * kuang.pivot.y + NewStageScrollBottomPad;
+        var detail = transform.Find("DetailPanel") as RectTransform;
+        if (detail != null)
+        {
+            var cs = new Vector3[4];
+            detail.GetWorldCorners(cs);   // cs[1]=左上、cs[2]=右上
+            float detailTopLocal = stage.transform.InverseTransformPoint((cs[1] + cs[2]) * 0.5f).y;
+            float capped = detailTopLocal + NewStageScrollPanelPad;
+            if (capped > bottom) bottom = capped;
+        }
+        if (bottom >= top - 1f) bottom = top - 1f;
+
+        float newY = (top + bottom) * 0.5f;
+        float newH = top - bottom;
+        // 幂等：目标没变就不写（避免每帧/每次刷新无谓赋值）。
+        if (Mathf.Abs(vp.anchoredPosition.y - newY) < 0.5f && Mathf.Abs(vp.sizeDelta.y - newH) < 0.5f) return;
+        vp.anchorMin = vp.anchorMax = new Vector2(0.5f, 0.5f);
+        vp.pivot = new Vector2(0.5f, 0.5f);
+        vp.anchoredPosition = new Vector2(vp.anchoredPosition.x, newY);
+        vp.sizeDelta = new Vector2(vp.sizeDelta.x, newH);
     }
 
     /// <summary>

@@ -49,7 +49,11 @@ public partial class BattleEntryDraftPanel : MonoBehaviour
     /// 动父节点就会跟着走 —— 代码<b>绝不逐个去挪这些子节点</b>。
     /// </summary>
     const float ContentCollapsedY = 0f;
-    const float ContentExpandedY = 80f;
+    // 【2026-12-06 主人「把面板往下移不要露出最下面那行空隙」】原 80 是为避开旧「开始战斗」
+    // 按钮把内容整组上抬的；那按钮已去掉（格子地图普通战直接开打），抬升理由消失 →
+    // 回 0，zhuangshi 整组下移 80，技能栏贴回面板底边，截图里那行空白消失。
+    // 仍是唯一位移真源：只改常量，不逐个挪 CharacterBar / SkillBar / zhuangbei 子节点。
+    const float ContentExpandedY = 0f;
 
     /// <summary>
     /// 抽奖容器 DraftRoot 的两态 Y —— <b>主人在团结 Inspector 里看到的「Pos Y」= anchoredPosition</b>。
