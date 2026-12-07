@@ -144,7 +144,8 @@ public partial class GridMapUI
         Vector2 size = IconSizeOf(use);
         // 【2026-12-06 主人「主线标志太小 放大一倍」】只放大主线祭坛感叹号（Story），
         // 支线蓝款/其它图标一律不动；在 IconSizeOf 的 MaxWidth 截断之后乘，确保真·两倍。
-        if (kind == GridCellKind.Story) size *= 2f;
+        // 【2026-12-07 主人「任务标志太大缩小20%」】2f → 1.6f（原放大值 ×0.8）。
+        if (kind == GridCellKind.Story) size *= 1.6f;
         _iconSizes[kind] = size;
     }
 
@@ -337,6 +338,9 @@ public partial class GridMapUI
             Vector2 c = TileCenter(i % data.cols, i / data.cols);
             if (c.x < bounds.xMin || c.x > bounds.xMax || c.y < bounds.yMin || c.y > bounds.yMax) continue;
             if (_activeIndices.Contains(i)) continue;
+            // 【2026-12-07 岛形轮廓】岛外格（groundKind=Void）整格不建 tile → 完全透明露出章节背景，
+            // 形成浮空岛悬空效果；不绑定就不会画地面/遮挡/图标/雾（比逐个 sprite 返回 null 更干净）。
+            if (data.cells[i].groundKind == GridGroundKind.Void) continue;
 
             GridMapTile tile = AcquireTile();
             // 【2026-12-03 主人拍板】值钱死胡同的路口借现有事件图当"里面有东西"暗示，不新增美术

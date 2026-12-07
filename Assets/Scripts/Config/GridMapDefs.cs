@@ -84,6 +84,8 @@ public enum GridGroundKind
     StoneEdge = 4,
     Entry = 5,
     BossGate = 6,
+    /// <summary>【2026-12-07 岛形轮廓】岛外格：渲染层整格跳过（露出章节背景），仍属 Blocked 不可进入。</summary>
+    Void = 7,
 }
 
 /// <summary>地图上的一个格子。刻意做成 struct，120 格一张图不必担心分配。</summary>
@@ -173,6 +175,13 @@ public class GridMapData
     /// <summary>【2026-12-03】岔路口暗示：路口格 → 进去能到的死胡同奖励格（平行表，保持数据可序列化）。</summary>
     public List<int> forkHintCells = new List<int>();
     public List<int> forkHintGoals = new List<int>();
+
+    /// <summary>【2026-12-07 通道-广场】广场格索引（散布用：宝箱/精英/线索优先落在广场内）。</summary>
+    public List<int> plazaIndices = new List<int>();
+    /// <summary>【2026-12-07】每个广场中心的格索引（线索/解锁/提示挂这里）。</summary>
+    public List<int> plazaCenters = new List<int>();
+    /// <summary>【2026-12-07】通道格索引（窄路，两侧封树石）。</summary>
+    public List<int> corridorIndices = new List<int>();
 
     /// <summary>这个格是不是"有东西的岔路口"；唯一查询出口，UI 画图标与点路口都走它。</summary>
     public bool TryForkHintGoal(int cellIndex, out int goalCellIndex)
@@ -325,6 +334,8 @@ public static partial class GridMapDefs
         // 【2026-12-03 主人拍板】主路进数据：必经怪 / 土路 / 树石走廊 / 罗盘都读同一份，不再靠猜
         map.mainPathIndices.Clear();
         map.mainPathIndices.AddRange(mainPath);
+        // 【2026-12-07 v8】岛形向上收窄 + 行内空洞会让主线斜跳断链，先补接再往下生成。
+        RepairMainPath(map, mainPath);
 
         // ── 3. 出生营地 5×5 方形空地（2026-12-04 主人反馈「初始区域只有这么小」）──
         // 主路只挖了 1 格宽，初始区域太小。先在起点挖一块 5×5 方形空地当"村庄"，
@@ -339,6 +350,8 @@ public static partial class GridMapDefs
         // 【2026-12-06 主人「地点下方增加地块、不规则、别方方正正」】起点下方额外行铺错落平台：
         // 每行随机宽度 + 随机左右偏移，贴着底边连成锯齿状，不是整块方形。
         CarveSpawnFootprint(map, rnd);
+        // 【2026-12-07 通道-广场】从主路分叉挖窄通道→3×3广场→串链→回路回主线（只第一章，只挖Blocked→Walkable）
+        BuildPlazaNetwork(map, rnd);
         // 【2026-12-04 B 方案】切区：按主路路线分区（盆地、小路、死胡同都有区号）
         BuildRouteRegions(map);
 
@@ -349,6 +362,11 @@ public static partial class GridMapDefs
             map.cells[i].kind = GridCellKind.Walkable;
             map.cells[i].variant = (byte)rnd.Next(4);
         }
+
+        // 【2026-12-07 主人参考图「路面之外密林封死，只留路和广场」】
+        // 封路收口：非通行区 Walkable → Blocked+树石水崖 / 深处 Void。
+        // 🔴 必须在撒战斗格/内容点之前：后续只挑 Walkable，内容自然全落在路/广场。
+        ApplyIslandSqueeze(map);
 
         // ── 5. 先落锚点：任务链 / 营地 / 传送 ──
         // 🔴 2026-12-03 自检修正：PaintGround 原在锚点之前跑，那时的 questIndices/campIndices/portalIndices
@@ -378,6 +396,8 @@ public static partial class GridMapDefs
         SprinklePoints(map, rnd);
         // 【2026-12-03 主人拍板】死胡同按区分类型、绝不空；值钱死胡同口给可见暗示
         PlaceDeadEndRewards(map, rnd);
+        // 【2026-12-07 通道-广场】每广场中心=支线线索格、内圈落 1 宝箱+1 精英（不覆盖已有内容）
+        ApplyPlazaContent(map);
         // 【2026-12-03 剧情/事件数据化】给 Story / Event 格掷具体内容（grid_map_event.csv），
         // 行号写进 cell.contentId —— 以后加剧情 / 改文案只改表，UI 按 contentId 取文本与图标。
         AssignEventContent(map, rnd);
@@ -399,6 +419,11 @@ public static partial class GridMapDefs
         if (!map.questIndices.Contains(map.Index(map.bossCol, map.bossRow)))
             map.questIndices.Add(map.Index(map.bossCol, map.bossRow));
 
+        // 【2026-12-07 岛形轮廓】把岛外格收口成不渲染（只有第一章配了位图，其余章零行为变化）
+        ApplyIslandOutline(map);
+        // 【2026-12-07】探索区树石围栏 + 岛边缘石头/崖围合（只改 blockKind，不进 CanEnter）
+        ApplyIslandDecor(map);
+
         // 生成后自检：遮挡覆盖率 / 地面合法值 / 草地占比 / 主线可达（不静默）
         ValidateTerrain(map);
         ValidateLayout(map);
@@ -416,36 +441,88 @@ public static partial class GridMapDefs
     /// </summary>
     static List<int> CarveMainPath(GridMapData map, System.Random rnd)
     {
-        var path = new List<int>(map.rows * 3);
+        var path = new List<int>(map.rows * 4);
         int col = map.startCol;
         int row = map.startRow;
 
         Carve(map, col, row);
         path.Add(map.Index(col, row));
 
-        while (row > map.bossRow)
+        // 【2026-12-07 主人反馈「路线怎么都偏右、左边那么大区域是什么」】
+        // 旧版每上行就朝 Boss 列靠拢 10%，主线被吸到右半边。改为 S 形贯穿全岛：
+        // 起点→左→右→左→右→中→Boss，每段按行插值，左右两侧都有主路经过。
+        if (HasOutline(map.chapterId))
         {
-            // 水平偏移：0 / ±1 / ±2，制造蜿蜒感
-            int side = rnd.Next(3) - 1;              // -1 / 0 / 1
-            int steps = side == 0 ? 0 : 1 + rnd.Next(2);   // 1 或 2
-            for (int i = 0; i < steps; i++)
+            int span = map.startRow - map.bossRow;
+            const int SEG = 6;
+            for (int seg = 1; seg <= SEG && span > 0; seg++)
             {
-                int nc = Clamp(col + side, 1, map.cols - 2);
-                if (nc == col) break;
-                col = nc;
+                int fromRow = map.startRow - Mathf.RoundToInt(span * (seg - 1) / (float)SEG);
+                int toRow = map.startRow - Mathf.RoundToInt(span * seg / (float)SEG);
+                int ilo, ihi;
+                if (!IslandRowSpan(map.chapterId, toRow, map.cols, out ilo, out ihi)) continue;
+                int target;
+                // 【2026-12-07 主人反馈「不要全是左右的道，上下的也要有」】
+                // 第 3 / 5 段保持当前列不动 → 各走出一条真正的竖向主干道；
+                // 第 1/4 段扫左、第 2 段扫右，末段回 Boss，左右覆盖不变。
+                if (seg == SEG) target = map.bossCol;                   // 末段对齐 Boss
+                else if (seg == 3 || seg == 5) target = col;            // 竖路：本段不横移
+                else if (seg == 2) target = ihi - 1;                    // 偏右
+                else target = ilo + 1;                                  // seg1 / seg4 偏左
+                target = Mathf.Clamp(target, Math.Max(1, ilo + 1), Math.Min(map.cols - 2, ihi - 1));
+
+                int fromCol = col;
+                for (int rr = fromRow - 1; rr >= toRow; rr--)
+                {
+                    if (rr < 0) break;
+                    int l2, h2;
+                    if (!IslandRowSpan(map.chapterId, rr, map.cols, out l2, out h2)) continue;
+                    float t = (fromRow - rr) / (float)Mathf.Max(1, fromRow - toRow);
+                    int tc = Mathf.RoundToInt(Mathf.Lerp(fromCol, target, t));
+                    int nc = Mathf.Clamp(tc, Mathf.Max(1, l2 + 1), Mathf.Min(map.cols - 2, h2 - 1));
+                    // 【断链修复】换到新行先落"上一行的列"这一格，保证与上一行首尾相连；
+                    // 若不先落，直接横移到 nc 会斜跳一格，整条主线变一堆孤立点。
+                    col = Mathf.Clamp(col, Mathf.Max(1, l2 + 1), Mathf.Min(map.cols - 2, h2 - 1));
+                    Carve(map, col, rr);
+                    path.Add(map.Index(col, rr));
+                    while (col != nc)
+                    {
+                        col += col < nc ? 1 : -1;
+                        Carve(map, col, rr);
+                        path.Add(map.Index(col, rr));
+                    }
+                }
+            }
+        }
+        else
+        {
+            while (row > map.bossRow)
+            {
+                int ilo = 0, ihi = map.cols - 1;
+                IslandRowSpan(map.chapterId, row, map.cols, out ilo, out ihi);
+                col = Clamp(col, ilo, ihi);
+                int side = rnd.Next(3) - 1;              // -1 / 0 / 1
+                int steps = side == 0 ? 0 : 1 + rnd.Next(2);   // 1 或 2
+                for (int i = 0; i < steps; i++)
+                {
+                    int nc = Clamp(col + side, Math.Max(1, ilo), Math.Min(map.cols - 2, ihi));
+                    if (nc == col) break;
+                    col = nc;
+                    Carve(map, col, row);
+                    path.Add(map.Index(col, row));
+                }
+                row--;
                 Carve(map, col, row);
                 path.Add(map.Index(col, row));
             }
-
-            row--;
-            Carve(map, col, row);
-            path.Add(map.Index(col, row));
         }
 
         // 顶行横移到 Boss 列，保证 Boss 与主通路相连
         while (col != map.bossCol)
         {
             col += col < map.bossCol ? 1 : -1;
+            // 【2026-12-07 岛形前置约束】顶行横移不出岛（万一夹到边界外则跳过该格）
+            if (!IsIslandCell(map.chapterId, col, map.bossRow)) continue;
             Carve(map, col, map.bossRow);
             path.Add(map.Index(col, map.bossRow));
         }
@@ -1051,6 +1128,9 @@ public static partial class GridMapDefs
     static void Carve(GridMapData map, int col, int row)
     {
         if (!map.InBounds(col, row)) return;
+        // 【2026-12-07 岛形前置约束】岛外格不挖：主路/平台/出生区只在岛内生成，
+        // 主线/支线/营地/传送随之按岛形重布（无位图的章 IsIslandCell 恒 true，零行为变化）。
+        if (!IsIslandCell(map.chapterId, col, row)) return;
         int idx = map.Index(col, row);
         if (map.cells[idx].kind == GridCellKind.Blocked)
             map.cells[idx].kind = GridCellKind.Walkable;

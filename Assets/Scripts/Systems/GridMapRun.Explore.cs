@@ -99,6 +99,7 @@ public partial class GridMapRun
             if (data.questIndices.Contains(i)) continue;
             if (data.forkHintCells.Contains(i)) continue;
             if (HasCritterAt(i)) continue;   // 【2026-12-03 小生物】别蹲在小生物身上
+            if (HasMonsterAt(i)) continue;   // 【2026-12-07 地块小怪】别和可见小怪叠在同一格
             int d = ManhattanDist(playerIdx, i);
             if (d < distMin || d > distMax) continue;
             candidates.Add(i);

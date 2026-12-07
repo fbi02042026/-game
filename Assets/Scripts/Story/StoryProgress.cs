@@ -21,6 +21,13 @@ public class StoryChoiceEntry
 /// </summary>
 public static class StoryProgress
 {
+    /// <summary>
+    /// 【2026-12-07 主人拍板】新手引导总开关：false = 整条引导跳过
+    /// （城镇开场 / 教学战 / FirstRunGuide / 回城收尾都不跑），代码全部保留。
+    /// <para>以后要改引导：把这里改回 true 即可，不需要回滚任何逻辑。</para>
+    /// </summary>
+    public static readonly bool NewbieGuideEnabled = false;
+
     public const string NpcXiaomei = "xiaomei";
     public const string NpcAltor = "altor";
     public const string NpcGrey = "grey";
@@ -51,11 +58,13 @@ public static class StoryProgress
     static bool _pendingTutorialBattle;
     static bool _pendingChapter1TownReturn;
 
-    public static bool TutorialDone => Save()?.tutorialDone ?? false;
+    public static bool TutorialDone => !NewbieGuideEnabled || (Save()?.tutorialDone ?? false);
     public static bool OpeningIntroPlayed => Save()?.openingIntroPlayed ?? false;
-    public static bool TutorialIntroDone => Save()?.tutorialIntroDone ?? false;
-    public static bool TutorialBattleCleared => Save()?.tutorialBattleCleared ?? false;
-    public static bool TutorialOutroPending => Save()?.tutorialOutroPending ?? false;
+    /// <summary>引导关闭时视为已完成：城镇外壳不再按「引导开场」隐藏（GuildHallUI.ShouldHideTownForIntro）。</summary>
+    public static bool TutorialIntroDone => !NewbieGuideEnabled || (Save()?.tutorialIntroDone ?? false);
+    public static bool TutorialBattleCleared => !NewbieGuideEnabled || (Save()?.tutorialBattleCleared ?? false);
+    /// <summary>引导关闭时恒 false：不会在回城时补播引导收尾。</summary>
+    public static bool TutorialOutroPending => NewbieGuideEnabled && (Save()?.tutorialOutroPending ?? false);
     public static bool Chapter1IntroDone => Save()?.chapter1IntroDone ?? false;
     public static bool Chapter1ChoiceDone => Save()?.chapter1ChoiceDone ?? false;
 
@@ -86,6 +95,7 @@ public static class StoryProgress
 
     public static bool ShouldStartTutorialBattle()
     {
+        if (!NewbieGuideEnabled) return false;   // 【2026-12-07】引导总开关关闭：永远不进教学战
         // QueueTutorialBattle 显式排队优先（城镇引导入口）
         if (_pendingTutorialBattle)
             return true;

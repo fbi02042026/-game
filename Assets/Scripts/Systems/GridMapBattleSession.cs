@@ -101,6 +101,7 @@ public static class GridMapBattleSession
                 _fog.RestoreExplored(GridMapFog.FromBitList(saved.exploredBits, _run.Data.cells.Length));
             if (!_run.RestorePosition(saved.lastCellIndex))
                 Debug.LogWarning($"[GridMapSession] 存档位置不可进入，落回出生点 cell={saved.lastCellIndex}");
+            _run.RestoreQuestIndex(saved.lastQuestIndex);   // 【2026-12-07】任务节点推进位沿用存档
         }
         _chapterId = chapterId;
         _pendingCellIndex = -1;
@@ -112,6 +113,10 @@ public static class GridMapBattleSession
         // 新开一章：背包里有装备就用背包（例如刚打完仗直接进下一章），
         // 否则按当前职业生成开局展示快照（初始装备/已带出的持久装备），不再裸 SPUM。
         _costumeSnapshot = BuildInitialCostumeSnapshot();
+        // 【2026-12-07 主人「任务点的位置要固定 不要每次都换」】新开图立刻把 seed 落盘：
+        // 原来只有「回城」才写档，直接杀进程 / 编辑器 Stop 后再进本章会拿到新的随机 seed，
+        // 整张图（含任务点）重新生成、位置跟着变。生成即落盘，之后同章永远读回同一张图。
+        if (!resume) SaveGridExploreState();
         // 【2026-12-04 修「遭遇战没进战斗」】RefreshHook 必须在 GridMapUI.Show() 之后：
         // Show 里 Ensure() 才创建 GridMapUI.Instance；原来在此处（Show 之前）调用时
         // Instance 恒为 null → BattleBridge 没订阅 → 点战斗格只走「桥接未接入」警告，不进战斗。
@@ -431,6 +436,7 @@ public static class GridMapBattleSession
         // 【2026-12-06】位置 + seed + 已探索位图一并落盘，下次同 seed 重进才能接着上回走。
         entry.lastSeed = _seed;
         entry.lastCellIndex = _run != null ? _run.CurCellIndex : -1;
+        entry.lastQuestIndex = _run != null ? _run.QuestIndex : 0;   // 【2026-12-07】任务节点推进位一并落盘
         entry.exploredBits = _fog != null ? _fog.ToBitList() : new List<int>();
         SaveSystem.Instance?.Save();
         Debug.Log($"[GridMapSession] 第 {_chapterId} 章探索度已保存：{visited}/{total}");

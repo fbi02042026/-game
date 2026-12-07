@@ -313,6 +313,7 @@ public class FirstRunGuide : MonoBehaviour
     /// <summary>城镇就绪 / 每次回城调用：启动或继续引导流程（重复调用安全）。</summary>
     public static void NotifyTownReady()
     {
+        if (!StoryProgress.NewbieGuideEnabled) return;   // 【2026-12-07】新手引导总开关关闭
         if (Instance != null && Instance.IsFinished) return;
         var ui = Ensure();
         if (ui == null) return;

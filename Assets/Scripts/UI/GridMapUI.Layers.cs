@@ -13,6 +13,8 @@ public partial class GridMapUI
     RectTransform _groundLayer;
     RectTransform _blockLayer;
     RectTransform _iconLayer;
+    /// <summary>【2026-12-07 地块小怪】可见怪层：在小生物之上、迷雾之下（雾层天然压暗/遮住未探索格）。</summary>
+    RectTransform _monsterLayer;
     RectTransform _dotLayer;
     RectTransform _actorLayer;
     RectTransform _fogLayer;
@@ -26,6 +28,7 @@ public partial class GridMapUI
         _blockLayer = MakeLayer("LayerBlock");
         _iconLayer = MakeLayer("LayerIcon");
         _critterLayer = MakeLayer("LayerCritter");   // 【2026-12-03 小生物】图标之上、圆点之下：贴地跑动不压棋子
+        _monsterLayer = MakeLayer("LayerMonster");   // 【2026-12-07 地块小怪】小生物之上、迷雾之下
         _fogLayer = MakeLayer("LayerFog");
         _dotLayer = MakeLayer("LayerDots");
         _actorLayer = MakeLayer("LayerActor");

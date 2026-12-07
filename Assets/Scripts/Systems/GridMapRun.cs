@@ -115,6 +115,7 @@ public partial class GridMapRun
         var run = new GridMapRun(GridMapDefs.Generate(chapterId, seed), chapterId, seed);
         run.InitWander();   // 【2026-12-03 探索层】游荡精英初始落点：离起点远、避开主路与锚点
         run.InitCritters();   // 【2026-12-03 小生物】按 critter_spawn 表全图撒 8~12 只装饰小动物（避开游荡格）
+        run.InitMonsters();   // 【2026-12-07 地块小怪】主线可见怪（按区域/等级分档，越深越强）+ 探索区隐形伏击
         return run;
     }
 
@@ -161,6 +162,7 @@ public partial class GridMapRun
 
         DispatchCell(idx, cell);
         TickWander(idx);   // 【2026-12-03 探索层】游荡怪：靠近就跑 / 步数到了自走换位
+        TickMonsters(idx);   // 【2026-12-07 地块小怪】周围一圈有可见怪→扑击进战斗；踩中隐形伏击→直接遭遇战
 
         // 【2026-12-05 主人拍板】去掉随机遭遇战：不再走 Walkable 掷点。
         // 怪物已经以可见地块形式存在（BattleRequired/BattleOptional/Elite/Boss），
@@ -332,6 +334,7 @@ public partial class GridMapRun
         // 【2026-12-06 支线线索链】打赢的是线索目标 → 发奖、支线格消耗、回图播收尾剧情
         OnSideQuestBattleWon(cellIndex);
         ClearWanderIfDefeated(cellIndex);   // 【2026-12-03 探索层】游荡怪被打赢：清位，图标消失
+        ClearMonsterIfDefeated(cellIndex);   // 【2026-12-07 地块小怪】被打赢：gone，回图不再画
 
         var cell = _data.Get(ask.col, ask.row);
         cell.consumed = true;
@@ -419,6 +422,18 @@ public partial class GridMapRun
         cell.visited = true;
         _data.Set(col, row, cell);
         return true;
+    }
+
+    /// <summary>
+    /// 【2026-12-07 主人「任务点的位置要固定」】同 seed 重进地图时恢复主线推进位：
+    /// 不恢复的话 _questIndex 回到 0，罗盘/任务卡「前往」会指回第一个任务节点，看着像任务点换位置了。
+    /// 只接受 [0, questIndices.Count]（= Count 表示整条链走完，Boss 尚未打赢）。
+    /// </summary>
+    public void RestoreQuestIndex(int index)
+    {
+        if (index < 0) index = 0;
+        if (index > _data.questIndices.Count) index = _data.questIndices.Count;
+        _questIndex = index;
     }
 
     /// <summary>

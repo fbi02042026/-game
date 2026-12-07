@@ -15,9 +15,11 @@ public class GridMapSquadBar : MonoBehaviour
 {
     // 【2026-12-06 主人「右侧的佣兵头像有点小」】头像 72→96，卡宽/卡高同步放大；
     // 三张卡总高 134×3+8×2=418，TopStart=170 起，底 588 仍在 1280 高屏内。
+    // 【2026-12-07 主人「右侧佣兵上下之间的空隙少点」】卡高 134→122（血条删除后预留的 16px 空档收掉）、
+    // 卡间距 8→4，可见空隙约 24→8px；三卡总高 122×3+4×2=374，TopStart=260 起，底 634 仍在 720 逻辑高屏内。
     const float CardW = 120f;
-    const float CardH = 134f;         // 头像 96 + 2 + 名字 18 + 余量（血条删除后高度暂留，不缩卡）
-    const float CardGap = 8f;
+    const float CardH = 122f;         // 头像 96 + 2 + 名字 18 + 余量 6
+    const float CardGap = 4f;
     const float RightMargin = 10f;
     // 【2026-12-06 修「位置偏上和资源条重叠」】旧值 120 落在资源条(复用大厅 TopBar，底≈132)与
     // 设置按钮(SettingsBtnTop=112、高 44 → 底=156)这一段里，第一张卡压在体力条上。

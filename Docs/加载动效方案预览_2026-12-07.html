@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>进战斗加载动效 · 方案预览（2026-12-07）</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #0b0d12;
+    color: #e8e3d0;
+    font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    padding: 28px 20px 48px;
+  }
+  h1 { font-size: 22px; letter-spacing: 1px; text-align: center; }
+  .sub { margin: 8px 0 26px; text-align: center; font-size: 13px; color: #8d96a8; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 18px;
+    max-width: 1180px;
+    margin: 0 auto;
+  }
+  .card {
+    background: #141824;
+    border: 1px solid #232a3a;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 8px 24px rgba(0,0,0,.35);
+  }
+  .stage {
+    position: relative;
+    height: 320px;
+    background: #07090e;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  canvas { image-rendering: pixelated; width: 180px; height: 320px; display: block; }
+  .meta { padding: 12px 14px 14px; }
+  .meta h2 { font-size: 15px; margin-bottom: 6px; color: #ffd98a; }
+  .meta p { font-size: 12px; line-height: 1.6; color: #98a1b3; }
+  .tag {
+    display: inline-block; margin-top: 8px; padding: 2px 8px;
+    font-size: 11px; color: #0b0d12; background: #7fd6a5; border-radius: 999px;
+  }
+  .foot {
+    max-width: 1180px; margin: 30px auto 0; padding: 14px 16px;
+    border: 1px dashed #2b3245; border-radius: 10px;
+    font-size: 12px; line-height: 1.8; color: #8d96a8;
+  }
+</style>
+</head>
+<body>
+<h1>进战斗加载动效 · 6 个方案预览</h1>
+<div class="sub">下面 6 个是「进入战斗」时遮罩层上的动效示意，挑一个我再落地到 LoadingUI / BattleLoadingOverlay</div>
+
+<div class="grid">
+  <div class="card"><div class="stage"><canvas id="c1" width="180" height="320"></canvas></div>
+    <div class="meta"><h2>① 马赛克溶解</h2><p>像素块由粗到细逐级收紧，画面从方块糊成一团逐渐变得清晰。</p></div>
+  </div>
+  <div class="card"><div class="stage"><canvas id="c2" width="180" height="320"></canvas></div>
+    <div class="meta"><h2>② 旋转聚焦</h2><p>整幅画面绕中心旋转并轻微缩放，转稳的同时对上焦。</p></div>
+  </div>
+  <div class="card"><div class="stage"><canvas id="c3" width="180" height="320"></canvas></div>
+    <div class="meta"><h2>③ 马赛克旋转</h2><p>低分辨率画面边旋转边细化，马赛克 + 旋转的组合，最有“读条仪式感”。</p><span class="tag">推荐</span></div>
+  </div>
+  <div class="card"><div class="stage"><canvas id="c4" width="180" height="320"></canvas></div>
+    <div class="meta"><h2>④ 扫描线揭示</h2><p>一道亮扫描线自上而下，线过之处画面显影，下方保持暗场。</p></div>
+  </div>
+  <div class="card"><div class="stage"><canvas id="c5" width="180" height="320"></canvas></div>
+    <div class="meta"><h2>⑤ 菱形擦除</h2><p>按等距菱形（跟地块同角度）从中心向外一圈圈展开。</p></div>
+  </div>
+  <div class="card"><div class="stage"><canvas id="c6" width="180" height="320"></canvas></div>
+    <div class="meta"><h2>⑥ 故障跳帧</h2><p>RGB 错位 + 横条抖动，赛博故障风，适合打怪前的紧张感。</p></div>
+  </div>
+</div>
+
+<div class="foot">
+  实现路径（选定后落地）：项目里已有 <b>Pixelate.shader</b>（马赛克量可调）与 <b>UV Rotate.shader</b>（UV 旋转），
+  在 LoadingUI 的背景层上挂一层材质遮罩、用协程驱动参数即可，不需要新美术资源。
+  下面预览是用 Canvas 2D 模拟的最终观感，实际进游戏会走同样的节奏。
+</div>
+
+<script>
+(function () {
+  const W = 180, H = 320;
+
+  // ── 共用场景：深色像素风底 + 地块 + 宝箱 + 加载文字 ──
+  function drawScene(ctx, t) {
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#151d2e');
+    g.addColorStop(0.6, '#0d1220');
+    g.addColorStop(1, '#080a10');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    // 星星
+    for (let i = 0; i < 26; i++) {
+      const x = (i * 53 + 17) % W;
+      const y = (i * 37 + 11) % (H * 0.55);
+      const tw = 0.35 + 0.65 * Math.abs(Math.sin(t * 1.7 + i));
+      ctx.fillStyle = 'rgba(190,210,255,' + (0.18 + 0.4 * tw) + ')';
+      ctx.fillRect(x, y, 2, 2);
+    }
+
+    // 等距地块（与游戏地块同角度）
+    drawDiamond(ctx, W / 2, H * 0.56, 74, 38, '#243247', '#31435c');
+    drawDiamond(ctx, W / 2 - 26, H * 0.40, 52, 27, '#1d2939', '#2a3a50');
+    drawDiamond(ctx, W / 2 + 30, H * 0.40, 52, 27, '#1d2939', '#2a3a50');
+
+    // 小怪剪影（提示“进战斗”）
+    const bob = Math.sin(t * 2.2) * 2;
+    ctx.fillStyle = '#0a0d13';
+    ctx.beginPath();
+    ctx.ellipse(W / 2, H * 0.54 + bob, 12, 16, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ff6b5e';
+    ctx.fillRect(W / 2 - 6, H * 0.52 + bob, 3, 3);
+    ctx.fillRect(W / 2 + 3, H * 0.52 + bob, 3, 3);
+
+    // 加载文字
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#e8e3d0';
+    ctx.font = 'bold 15px "Microsoft YaHei", monospace';
+    const dots = '．'.repeat(1 + Math.floor(t * 2.4) % 3);
+    ctx.fillText('加载中' + dots, W / 2, H - 44);
+
+    // 进度条
+    const bw = 96, bh = 6, bx = (W - bw) / 2, by = H - 30;
+    ctx.fillStyle = 'rgba(255,255,255,.12)';
+    ctx.fillRect(bx, by, bw, bh);
+    const p = (t * 0.55) % 1;
+    ctx.fillStyle = '#ffd98a';
+    ctx.fillRect(bx, by, bw * p, bh);
+  }
+
+  function drawDiamond(ctx, cx, cy, hw, hh, fill, stroke) {
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - hh);
+    ctx.lineTo(cx + hw, cy);
+    ctx.lineTo(cx, cy + hh);
+    ctx.lineTo(cx - hw, cy);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  function makeTemp(w, h) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    return c;
+  }
+
+  // ── ① 马赛克溶解：块从 26px 逐级收到 1px ──
+  function mosaic(canvas) {
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    const steps = [26, 18, 12, 8, 5, 3, 2, 1];
+    let scaled = null, lastB = 0;
+    return function (t) {
+      const idx = Math.min(steps.length - 1, Math.floor(t / 1.2) % steps.length);
+      const b = steps[idx];
+      if (b !== lastB) {
+        scaled = makeTemp(Math.ceil(W / b), Math.ceil(H / b));
+        lastB = b;
+      }
+      const sctx = scaled.getContext('2d');
+      sctx.setTransform(1 / b, 0, 0, 1 / b, 0, 0);
+      drawScene(sctx, t);
+      ctx.clearRect(0, 0, W, H);
+      ctx.drawImage(scaled, 0, 0, W, H);
+    };
+  }
+
+  // ── ② 旋转聚焦 ──
+  function rotate(canvas) {
+    const ctx = canvas.getContext('2d');
+    const tmp = makeTemp(W, H);
+    const tctx = tmp.getContext('2d');
+    return function (t) {
+      const cycle = 3.2;
+      const p = (t % cycle) / cycle;
+      const ease = 1 - Math.pow(1 - p, 3);
+      const angle = (1 - ease) * Math.PI * 1.15;   // 从 207° 转回 0
+      const scale = 1 + (1 - ease) * 0.22;
+      tctx.clearRect(0, 0, W, H);
+      drawScene(tctx, t);
+      ctx.clearRect(0, 0, W, H);
+      ctx.save();
+      ctx.translate(W / 2, H / 2);
+      ctx.rotate(angle);
+      ctx.scale(scale, scale);
+      ctx.drawImage(tmp, -W / 2, -H / 2);
+      ctx.restore();
+    };
+  }
+
+  // ── ③ 马赛克 + 旋转 ──
+  function mosaicRotate(canvas) {
+    const ctx = canvas.getContext('2d');
+    const steps = [24, 16, 11, 7, 4, 2, 1];
+    const tmp = makeTemp(W, H);
+    const tctx = tmp.getContext('2d');
+    tctx.imageSmoothingEnabled = false;
+    let scaled = null, lastB = 0;
+    return function (t) {
+      const cycle = 3.4;
+      const p = (t % cycle) / cycle;
+      const ease = 1 - Math.pow(1 - p, 3);
+      const idx = Math.min(steps.length - 1, Math.floor(ease * steps.length));
+      const b = steps[idx];
+      if (b !== lastB) {
+        scaled = makeTemp(Math.ceil(W / b), Math.ceil(H / b));
+        lastB = b;
+      }
+      const sctx = scaled.getContext('2d');
+      sctx.setTransform(1 / b, 0, 0, 1 / b, 0, 0);
+      drawScene(sctx, t);
+
+      tctx.clearRect(0, 0, W, H);
+      tctx.drawImage(scaled, 0, 0, W, H);
+
+      const angle = (1 - ease) * Math.PI * 1.0;
+      const scale = 1 + (1 - ease) * 0.18;
+      ctx.clearRect(0, 0, W, H);
+      ctx.save();
+      ctx.translate(W / 2, H / 2);
+      ctx.rotate(angle);
+      ctx.scale(scale, scale);
+      ctx.drawImage(tmp, -W / 2, -H / 2);
+      ctx.restore();
+    };
+  }
+
+  // ── ④ 扫描线揭示 ──
+  function scanline(canvas) {
+    const ctx = canvas.getContext('2d');
+    const tmp = makeTemp(W, H);
+    const tctx = tmp.getContext('2d');
+    return function (t) {
+      const cycle = 2.6;
+      const p = (t % cycle) / cycle;
+      const lineY = p * H;
+      tctx.clearRect(0, 0, W, H);
+      drawScene(tctx, t);
+      ctx.clearRect(0, 0, W, H);
+      // 未揭晓区域：暗场
+      ctx.fillStyle = '#07090e';
+      ctx.fillRect(0, lineY, W, H - lineY);
+      // 已揭晓的部分
+      ctx.drawImage(tmp, 0, 0, W, lineY, 0, 0, W, lineY);
+      // 扫描亮线
+      ctx.fillStyle = 'rgba(255,220,150,.85)';
+      ctx.fillRect(0, lineY - 1.5, W, 3);
+      ctx.fillStyle = 'rgba(255,220,150,.18)';
+      ctx.fillRect(0, lineY - 10, W, 10);
+    };
+  }
+
+  // ── ⑤ 菱形擦除 ──
+  function diamondWipe(canvas) {
+    const ctx = canvas.getContext('2d');
+    const tmp = makeTemp(W, H);
+    const tctx = tmp.getContext('2d');
+    return function (t) {
+      const cycle = 2.6;
+      const p = (t % cycle) / cycle;
+      const ease = 1 - Math.pow(1 - p, 3);
+      tctx.clearRect(0, 0, W, H);
+      drawScene(tctx, t);
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = '#07090e';
+      ctx.fillRect(0, 0, W, H);
+      const cx = W / 2, cy = H * 0.5;
+      const hw = 26 + ease * 240, hh = 15 + ease * 330;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - hh);
+      ctx.lineTo(cx + hw, cy);
+      ctx.lineTo(cx, cy + hh);
+      ctx.lineTo(cx - hw, cy);
+      ctx.closePath();
+      ctx.clip();
+      ctx.drawImage(tmp, 0, 0);
+      ctx.restore();
+      // 边线
+      ctx.strokeStyle = 'rgba(255,217,138,' + (0.5 * (1 - ease) + 0.1) + ')';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - hh);
+      ctx.lineTo(cx + hw, cy);
+      ctx.lineTo(cx, cy + hh);
+      ctx.lineTo(cx - hw, cy);
+      ctx.closePath();
+      ctx.stroke();
+    };
+  }
+
+  // ── ⑥ 故障跳帧 ──
+  function glitch(canvas) {
+    const ctx = canvas.getContext('2d');
+    const tmp = makeTemp(W, H);
+    const tctx = tmp.getContext('2d');
+    return function (t) {
+      tctx.clearRect(0, 0, W, H);
+      drawScene(tctx, t);
+      ctx.clearRect(0, 0, W, H);
+      const burst = Math.sin(t * 9) > 0.86 || (t % 3.1) < 0.14;
+      if (!burst) { ctx.drawImage(tmp, 0, 0); return; }
+      // 横条错位
+      let y = 0;
+      while (y < H) {
+        const hgt = 6 + ((y * 7 + Math.floor(t * 24)) % 14);
+        const off = (Math.sin(y * 0.37 + t * 23) * 9) | 0;
+        ctx.drawImage(tmp, 0, y, W, hgt, off, y, W, hgt);
+        y += hgt;
+      }
+      // RGB 错位
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.28;
+      ctx.drawImage(tmp, -3, 0);
+      ctx.drawImage(tmp, 3, 0);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+      // 噪点
+      for (let i = 0; i < 90; i++) {
+        const x = (i * 71 + Math.floor(t * 60) * 13) % W;
+        const yy = (i * 29 + Math.floor(t * 40)) % H;
+        ctx.fillStyle = 'rgba(255,255,255,' + (0.05 + (i % 5) * 0.03) + ')';
+        ctx.fillRect(x, yy, 2, 2);
+      }
+    };
+  }
+
+  const runners = [
+    [document.getElementById('c1'), mosaic],
+    [document.getElementById('c2'), rotate],
+    [document.getElementById('c3'), mosaicRotate],
+    [document.getElementById('c4'), scanline],
+    [document.getElementById('c5'), diamondWipe],
+    [document.getElementById('c6'), glitch],
+  ].map(function (pair) {
+    return pair[1](pair[0]);
+  });
+
+  const start = performance.now();
+  function loop(now) {
+    const t = (now - start) / 1000;
+    for (let i = 0; i < runners.length; i++) runners[i](t);
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

@@ -125,6 +125,10 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
 
         tile._icon = tile.MakeImage(iconParent, "Icon", Vector2.zero, new Vector2(IconHeight, IconHeight));
         tile._iconRt = tile._icon.rectTransform;
+        // 【2026-12-07 主人「关闭任务卡后点任务点打不开」】任务标志（祭坛）放大后上半截盖在上一行地块上，
+        // 点图标身体会命中上面那格。给图标挂点击转发：任务标志的图标可点击，命中后按「本格」处理。
+        var iconRelay = tile._icon.gameObject.AddComponent<GridMapIconClickRelay>();
+        iconRelay.Tile = tile;
         // 【2026-12-06 主人拍板】白底框全去掉后图标直接贴地块：营地等事件图标统一加黑描边，
         // 与草地拉开轮廓。挂在 _icon 上随节点池化复用；enabled / 缩放 / consumed 灰度由 Image 自身驱动，描边自动跟随。
         var iconOutline = tile._icon.gameObject.AddComponent<Outline>();
@@ -227,8 +231,15 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
                 _iconRt.sizeDelta = iconSize;
                 // 【12-06 主人「营地图标在地块上的位置往上点」】-5 → +10：图标底边从格心抬到格心上方
                 // 15px（basePos.y 已含菱心补偿 +5）。只动 y，尺寸/锚点/x 不变。
-                _iconRt.anchoredPosition = basePos + new Vector2(0f, 10f);
+                // 【2026-12-07 主人「任务标志往下移到中心点位置」】主线/支线祭坛（任务标志）底边回落到格心：
+                // basePos 已含菱心补偿 +5，故 -5 即底边落在格心；其它事件图标保持 +10 不动。
+                float iconLift = (cell.kind == GridCellKind.Story || cell.kind == GridCellKind.SideQuest)
+                    ? -5f : 10f;
+                _iconRt.anchoredPosition = basePos + new Vector2(0f, iconLift);
                 _iconBasePos = _iconRt.anchoredPosition;
+                // 【2026-12-07】只有任务标志（主线/支线祭坛）的图标吃点击并转发到本格；
+                // 营地等其它图标保持点击穿透（避免大图标矩形抢掉周围地块的点击）。
+                _icon.raycastTarget = cell.kind == GridCellKind.Story || cell.kind == GridCellKind.SideQuest;
                 // 颜色不在这里定：consumed × 迷雾在 ApplyTint 一次合成
             }
         }
@@ -456,6 +467,12 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
         if (_owner != null) _owner.OnTileClicked(_col, _row);
     }
 
+    /// <summary>【2026-12-07】任务标志图标被点：等价于点这一格（图标上半截盖在上一行地块上，不能按坐标判格）。</summary>
+    public void NotifyIconClicked()
+    {
+        OnPointerClick(null);
+    }
+
     /// <summary>
     /// 【2026-12-03 主人反馈"点 A 走到的不是 A"】热区必须是菱形，不能是 256×256 方形。
     /// Ground 是方形 Image，相邻格的方形角会互相盖住，点在缝隙里会命中后面/前面的格子。
@@ -477,5 +494,20 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
         float nx = Mathf.Abs(local.x) / GridMapUI.TileHalfW;
         float ny = Mathf.Abs(local.y - 0.5f) / GridMapUI.TileHalfH;
         return nx + ny <= 1f;
+    }
+}
+
+/// <summary>
+/// 【2026-12-07】任务标志（祭坛）图标的点击转发：图标放大后上半截盖在上一行地块上，
+/// 直接按坐标射线会命中上面那格；这里把点击转成本格的 <see cref="GridMapTile.NotifyIconClicked"/>。
+/// 只对 Story / SideQuest 图标开启 raycastTarget（见 GridMapTile.Bind）。
+/// </summary>
+public class GridMapIconClickRelay : MonoBehaviour, IPointerClickHandler
+{
+    public GridMapTile Tile;
+
+    public void OnPointerClick(PointerEventData eventData)
+    {
+        if (Tile != null) Tile.NotifyIconClicked();
     }
 }

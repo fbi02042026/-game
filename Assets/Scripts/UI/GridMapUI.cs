@@ -199,6 +199,7 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         ui._autoGuide = false;
         ui.ClearPath();
         ui.RebuildCritterViews();   // 【2026-12-03 小生物】按 run 状态重建装饰实体（回战斗/换章重进都恢复）
+        ui.RebuildMonsterViews();   // 【2026-12-07 地块小怪】按 run 状态重建可见怪（已打赢的不再画）
         // 【2026-12-04 主人拍板】去掉"从地图中间推近到玩家"的过场：直接就是 CenterOnPlayer 定好的玩家落点。
         // 入图涟漪改成"地块从玩家格一圈圈出现"：首次进本章在这里起波，战斗返回 / 体力不足恢复（playIntro=false）
         // 不播——那些格子保持满显。🔴 不再调 PlayIntro（推近协程休眠保留，见 GridMapUI.Intro.cs）。
@@ -378,6 +379,7 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
             _run.OnChapterCompleted += OnChapterCompleted;
             _run.OnWanderRelocated += OnWanderRelocatedUi;   // 【2026-12-03 探索层】
             _run.OnExploreMilestone += OnExploreMilestoneUi;
+            _run.OnMonsterPounce += OnMonsterPounceUi;       // 【2026-12-07 地块小怪】靠近时扑击
         }
         if (_fog != null) _fog.OnChanged += OnFogChanged;
     }
@@ -395,6 +397,7 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
             _run.OnChapterCompleted -= OnChapterCompleted;
             _run.OnWanderRelocated -= OnWanderRelocatedUi;   // 【2026-12-03 探索层】
             _run.OnExploreMilestone -= OnExploreMilestoneUi;
+            _run.OnMonsterPounce -= OnMonsterPounceUi;       // 【2026-12-07 地块小怪】
         }
         if (_fog != null) _fog.OnChanged -= OnFogChanged;
     }
@@ -806,6 +809,8 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         if (_run == null) return;
         // 【2026-12-06 双指缩放】捏合中 / 刚结束 250ms 内的点击吞掉：两指快速点按不该触发走格
         if (_pinchActive || Time.unscaledTime - _pinchEndedAt < 0.25f) return;
+        // 【2026-12-07】每次点击先清「强制弹任务卡」请求：只有点到任务点格才重新记（见下方 Story 分支）
+        _questCardRequestIdx = -1;
         GridMapData data = _run.Data;
         int idx = data.Index(col, row);
 
@@ -833,15 +838,20 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
 
         // 【2026-12-06 主人「点击地块不立即弹窗，移动到该地块再弹」】Story 格点击只选中罗盘指引、
         // 照常铺路走过去；任务卡改到玩家真正踩上该格时由 OnRunCellEntered → MaybeShowCellNotice 弹。
-        // 不再 ShowQuestNodeCard、不再预写 _noticeShown（否则到达弹窗被挡掉）。
+        // 【2026-12-07 主人「关闭弹窗后打不开 / 到了地块再弹」】点任务点格：
+        //   · 已站在该格 → 立即重开任务卡；
+        //   · 不在该格 → 记下格号走过去，到达该格格心时强制弹（见 MaybeShowCellNotice 的 force 分支）。
         if (_run.IsQuestCell(idx) && data.Get(col, row).kind != GridCellKind.Boss)
         {
+            // 已站在任务点格上：点击直接重开任务卡（关掉后随时能再看）
+            if (idx == _run.CurCellIndex) { ShowQuestNodeCard(idx); return; }
             for (int i = 0; i < data.questIndices.Count; i++)
                 if (data.questIndices[i] == idx)
                 {
                     SelectQuest(i);          // 罗盘指向该任务
-                    break;                   // 只选指引，不 return：继续走过去，到达才弹卡
+                    break;
                 }
+            _questCardRequestIdx = idx;
         }
 
         // 【2026-12-05 支线】SideQuest 格点击触发：弹支线任务卡（复用 GridMapEventNotice）
@@ -897,7 +907,16 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         ScareNearbyCritters();   // 【2026-12-03 小生物】离玩家一格（八邻）就跑掉
         RefreshAll();         // 迷雾揭开、格子状态同步
         RefreshPhaseText();
-        MaybeShowCellNotice(_run.Data.Index(col, row), cell);
+        // 【2026-12-07 主人「到了任务点的地块再触发弹窗」】走路中先记下待弹格，
+        // 由 CoWalk 在棋子真正走到该格格心后调 FlushPendingNotice 再弹（原来逻辑坐标一更新就弹，人还没到）。
+        int enteredIdx = _run.Data.Index(col, row);
+        if (_walking)
+        {
+            _pendingNoticeIdx = enteredIdx;
+            _pendingNoticeCell = cell;
+            _hasPendingNotice = true;
+        }
+        else MaybeShowCellNotice(enteredIdx, cell);
     }
 
     void OnBattleRequested(GridMapRun.BattleAsk ask)
@@ -927,6 +946,8 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
     /// </summary>
     IEnumerator CoForwardBattle(GridMapRun.BattleAsk ask)
     {
+        // 【2026-12-07 地块小怪】可见怪先扑一下（隐形伏击没实体，协程直接跳过），再播横条进战斗。
+        yield return CoMonsterPounceIfAny(ask);
         // 【2026-12-03 主人拍板】遭遇战不确认：toast 提示一句直接进战斗（Boss 有战前剧情，不打扰）。
         // 【自检】toast 只给普通格（RollEncounter 只在 Walkable 上掷）——必打格玩家刚点过「过去打」
         // 确认，再喊一声「遭遇敌人」纯属复读。
@@ -1149,6 +1170,7 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
             _offscreen.Tick(pp, _viewport.rect.width, _viewport.rect.height);
         }
         TickCritters(Time.unscaledDeltaTime);   // 【2026-12-03 小生物】待机帧动画 + 逃跑插值 + 宝箱 shake/open
+        TickMonsterViews(Time.unscaledDeltaTime);   // 【2026-12-07 地块小怪】迷雾压暗 + 涟漪显现（扑击由协程接管）
         RefreshHp();
         RefreshPhaseText();
 

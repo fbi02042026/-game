@@ -32,6 +32,8 @@ public partial class TutorialDirector
     /// </summary>
     public static void PrewarmOpeningIntro()
     {
+        // 【2026-12-07】新手引导关闭 = 片头也不会播（Show 只在城镇首启引导里调用），不再预热，省一次加载等待
+        if (!StoryProgress.NewbieGuideEnabled) return;
 #if UNITY_WECHATMINIGAME
         // 【2026-11-02 P3-A】微信小游戏跳过片头（OpeningIntroOverlay.Show 会返回 null）。
         return;
@@ -43,6 +45,17 @@ public partial class TutorialDirector
     public void NotifyTownReady()
     {
         if (_townFlowBusy) return;
+
+        // 【2026-12-07 主人拍板】新手引导总开关关闭：整条流程（开场 / 教学战 / 回城收尾）跳过。
+        // 代码保留，以后把 StoryProgress.NewbieGuideEnabled 改回 true 就能恢复。
+        if (!StoryProgress.NewbieGuideEnabled)
+        {
+            ClearTownBlockers();
+            if (StoryProgress.ConsumeChapter1TownReturn())
+                Chapter1Story.PlayReturnTown(null);
+            Debug.Log("[Tutorial] 新手引导已关闭（NewbieGuideEnabled=false），本次回城不跑任何引导");
+            return;
+        }
 
         // 首次启动的「分步强制软引导」起嗓子：城镇一就绪就从上次落盘的那一步继续
         //（自身负责高亮圈 + 半透明遮罩 + 气泡；已完成 / 已跳过则什么也不做）

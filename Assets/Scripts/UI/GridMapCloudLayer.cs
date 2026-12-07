@@ -31,8 +31,8 @@ public class GridMapCloudLayer : MonoBehaviour
     static readonly float[] CloudWidths = { 230f, 225f, 155f, 215f, 175f, 130f };
 
     // ── 数量（2026-12-03 主人拍板：云 1~2 朵；影子跟云，每朵 2 个）────
-    /// <summary>云本体数量。</summary>
-    const int CloudCount = 2;
+    /// <summary>云本体数量。【2026-12-07 主人「周边的云可以多点」】2→4。</summary>
+    const int CloudCount = 4;
     /// <summary>每朵云的影子数（影子 = 云的投影，方向与云一致）。</summary>
     const int ShadowPerCloud = 2;
 

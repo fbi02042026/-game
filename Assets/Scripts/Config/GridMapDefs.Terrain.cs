@@ -489,8 +489,8 @@ public static partial class GridMapDefs
             if (idx == start || idx == boss) continue;
             if (idx < 0 || idx >= map.cells.Length || map.cells[idx].kind == GridCellKind.Blocked) continue;
             var cell = map.cells[idx];
-            cell.groundKind = GridGroundKind.Bare;
-            cell.variant = (byte)(i % 2);
+            cell.groundKind = GridGroundKind.Stone;   // 2026-12-07 主人拍板：石头主路（原 Bare 土路）
+            cell.variant = (byte)(i % 3);             // stone_01~03 三变体
             map.cells[idx] = cell;
         }
     }
@@ -633,6 +633,9 @@ public static partial class GridMapDefs
         CheckReachable(map, seen, map.questIndices, "任务节点");
         CheckReachable(map, seen, map.campIndices, "营地");
         CheckReachable(map, seen, map.portalIndices, "传送点");
+        // 【2026-12-07 主人「验证路线是否可以正常到达各个探索区域」】
+        // 广场中心也必须从起点可达，生成期就报断链，不等玩家走进死胡同。
+        CheckReachable(map, seen, map.plazaCenters, "探索广场");
         int boss = map.Index(map.bossCol, map.bossRow);
         if (!seen[boss]) Debug.LogError("[GridMapDefs] 布局自检失败：Boss 不可达");
     }

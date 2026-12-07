@@ -30,6 +30,11 @@ public partial class GridMapUI
     /// <summary>走路期间触发的战斗请求先缓存：棋子走到触发格（动画到位）后再转发给桥接。</summary>
     GridMapRun.BattleAsk _deferredBattleAsk;
     bool _hasDeferredBattle;
+    /// <summary>【2026-12-07 主人「到了任务点的地块再触发弹窗」】走路中踩到的告知格延后到棋子走到格心再弹：
+    /// OnRunCellEntered 只记格号，CoWalk 到达该格格心后调 FlushPendingNotice 真弹。</summary>
+    int _pendingNoticeIdx = -1;
+    GridCell _pendingNoticeCell;
+    bool _hasPendingNotice;
 
     /// <summary>Build 后调用：在 Actor 层建玩家棋子和点击落点标记（层已由 BuildLayerContainers 建好）。</summary>
     void BuildWalkActors()
@@ -82,6 +87,7 @@ public partial class GridMapUI
         {
             Debug.Log("[GridMapUI] OnTileClickedWalk: 路径不可达 start=" + _run.CurCellIndex + " goal=" + idx + " pathCount=" + (path == null ? 0 : path.Count));
             ClearPath();   // 不可达 / 就在这格：不走，但把上一次的圆点清掉
+            _questCardRequestIdx = -1;   // 【2026-12-07】走不过去：作废「到达强制弹任务卡」请求
             // 【2026-12-06 主人报「点了没反应」】点自己脚下那格＝静默（pathCount=1 这类），不弹「走不过去」；
             // 真不可达（隔着山/堵死）才给玩家一句反馈，别让点击看起来像失灵。
             if (idx == _run.CurCellIndex) return;
@@ -143,6 +149,9 @@ public partial class GridMapUI
             if (_run == null || _player == null || gameObject == null) break;
             // 【2026-12-06】这一步踩到战斗格：不再往后走，等棋子走到该格格心再开战（见 EndWalk）。
             if (_hasDeferredBattle) break;
+            // 【2026-12-07】棋子已走到上一格格心 → 该格的告知窗此时才真弹；
+            // 弹了模态窗就停在原地，不再继续走（与「到达地块再触发」一致）。
+            if (FlushPendingNotice()) { EndWalk(true); yield break; }
             if (!StepOnce()) break;
             yield return null;   // 让 TickWalkActors 更新棋子目标到新格心
         }
@@ -154,7 +163,19 @@ public partial class GridMapUI
             while (!_player.HasReachedTarget())
                 yield return null;
         }
+        FlushPendingNotice();   // 【2026-12-07】终点格的告知窗在走到格心后才弹
         EndWalk(true);
+    }
+
+    /// <summary>【2026-12-07】棋子到达当前格心后，弹这一格的告知窗。返回 true = 弹了模态窗，调用方应停步。</summary>
+    bool FlushPendingNotice()
+    {
+        if (!_hasPendingNotice) return false;
+        int idx = _pendingNoticeIdx;
+        GridCell cell = _pendingNoticeCell;
+        _hasPendingNotice = false;
+        _pendingNoticeIdx = -1;
+        return MaybeShowCellNotice(idx, cell);
     }
 
     /// <summary>走路收尾 + 转发路上缓存的战斗（此时棋子已到格心，切战斗不会再看到人还在滑）。</summary>
@@ -209,6 +230,9 @@ public partial class GridMapUI
         // 【2026-12-06】换路线/重置：路上缓存但未转发的战斗请求一并作废，免得下一趟走完冒出旧战斗。
         _hasDeferredBattle = false;
         _deferredBattleAsk = default(GridMapRun.BattleAsk);
+        // 【2026-12-07】改道/重置：还没弹的到达告知作废（格子已经走过，不再补弹）
+        _hasPendingNotice = false;
+        _pendingNoticeIdx = -1;
         // 不在这里 Hide 点击标记：OnTileClicked 刚播的落点动画要让它自己播完。
     }
 

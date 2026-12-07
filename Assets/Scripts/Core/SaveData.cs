@@ -3028,6 +3028,8 @@ public class ChapterGridExploreEntry
     // 【2026-12-06】重进地图恢复上次位置：同 seed 才恢复（seed 变了地图重排，格号没有意义）。
     public int lastSeed;
     public int lastCellIndex = -1;
+    /// <summary>【2026-12-07】主线推进到第几个任务节点（重进同图沿用，罗盘/「前往」不再指回第一个节点）。</summary>
+    public int lastQuestIndex;
     /// <summary>已探索位图（每 int 32 格，GridMapFog.ToBitList 口径）。</summary>
     public List<int> exploredBits = new List<int>();
 }
