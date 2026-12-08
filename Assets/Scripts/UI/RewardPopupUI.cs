@@ -310,6 +310,17 @@ public class RewardPopupUI : MonoBehaviour
         Ensure().Open(items, onAdDouble, null);
     }
 
+    /// <summary>
+    /// 【2026-12-08 骰子抽奖十连】指定每行格数的版本：perRow &gt; 0 时覆盖默认每行上限
+    /// （十连传 5 = 5+5 两行，框体上下拉伸自适应）；不传 = 老口径（每行 4），
+    /// 邮件 / 每日登录 / 领奖等其余调用方零影响。
+    /// </summary>
+    public static void Show(List<Entry> items, int perRow)
+    {
+        if (items == null || items.Count == 0) return;
+        Ensure().Open(items, null, null, perRow);
+    }
+
     static RewardPopupUI Ensure()
     {
         if (Instance != null) return Instance;
@@ -562,7 +573,7 @@ public class RewardPopupUI : MonoBehaviour
     // 打开 / 排版
     // ============================================================
 
-    void Open(List<Entry> items, Action<Action<bool>> onAdDouble, Action onClosed)
+    void Open(List<Entry> items, Action<Action<bool>> onAdDouble, Action onClosed, int perRow = 0)
     {
         if (_panel == null) BuildFallback();
         if (_panel == null)
@@ -579,7 +590,7 @@ public class RewardPopupUI : MonoBehaviour
         var cv = GetComponent<Canvas>();
         if (cv != null) UICanvasSetup.RefreshPopup(cv, GameConfig.UiSort.RewardPopup);
         _adButtonWanted = onAdDouble != null && RespectPrefabGeometry;   // 先定好，Layout 按它让位
-        Layout(items);                              // 尺寸先自己定好，再交给字体/动画
+        Layout(items, perRow);                      // 尺寸先自己定好，再交给字体/动画
         SetupAdDoubleButton(onAdDouble);            // 结算双倍位（null = 隐藏，界面与原来一致）
         transform.SetAsLastSibling();
         GameFonts.ApplyToHierarchy(transform);
@@ -822,8 +833,9 @@ public class RewardPopupUI : MonoBehaviour
         return t != null ? t.fontSize : 0;
     }
 
-    /// <summary>清空旧格子 → 按数量生成 → 面板九宫格拉伸到合适高度（全部相对 base 重算）。</summary>
-    void Layout(List<Entry> items)
+    /// <summary>清空旧格子 → 按数量生成 → 面板九宫格拉伸到合适高度（全部相对 base 重算）。
+    /// perRow &gt; 0 时覆盖默认每行上限（2026-12-08 骰子十连用 5；不传 = 老口径 PER_ROW_MAX=4，其余调用方零影响）。</summary>
+    void Layout(List<Entry> items, int maxPerRow = 0)
     {
         if (_panel == null) BuildFallback();
         if (_panel == null || _cellTemplate == null) return;
@@ -836,7 +848,8 @@ public class RewardPopupUI : MonoBehaviour
 
         if (!RespectPrefabGeometry) { LayoutLegacy(items); return; }
 
-        int perRow = Mathf.Min(PER_ROW_MAX, n);
+        int perRowMax = maxPerRow > 0 ? maxPerRow : PER_ROW_MAX;
+        int perRow = Mathf.Min(perRowMax, n);
         int rows = Mathf.Max(1, Mathf.CeilToInt((float)n / (float)perRow));
 
         // B2：格子尺寸一律取自 base（主人定版 109×108），行距 = 格子高 + ROW_GAP

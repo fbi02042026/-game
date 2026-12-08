@@ -24,6 +24,8 @@ public partial class GridMapUI
     {
         // 【2026-12-03】流浪商人真商店：可反复光顾（Shop 恒不 consumed），不走 _noticeShown 一次性
         if (cell.kind == GridCellKind.Shop) { OpenWanderShop(); return true; }
+        // 【2026-12-08 主人拍板】骰子抽奖点：可反复开（骰子格恒不 consumed，抽奖币每日限流防刷），不走一次性告知
+        if (cell.kind == GridCellKind.Dice) { OpenLuckyDraw(idx); return true; }
         if (!GridMapEventNotice.Has(cell.kind)) return false;
         if (cell.consumed) return false;
         // 【2026-12-07】玩家点过的任务点：到达时强制弹一次，不受 _noticeShown 限制

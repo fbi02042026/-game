@@ -11,16 +11,16 @@ public partial class GridMapUI
     /// <summary>这一格该画哪种图标：值钱死胡同的路口借 Event 图提示"里面有东西"。</summary>
     internal static GridCellKind HintKindOf(GridMapData data, int idx, GridCell cell)
     {
-        if (data == null || cell.consumed) return cell.kind;
-        if (cell.kind != GridCellKind.Walkable && cell.kind != GridCellKind.BattleRequired) return cell.kind;
-        int goal;
-        if (!data.TryForkHintGoal(idx, out goal)) return cell.kind;
-        if (goal < 0 || goal >= data.cells.Length || data.cells[goal].consumed) return cell.kind;
-        return GridCellKind.Event;
+        // 【2026-12-08 主人「取消路口暗示」】不再借 Event 图标当寻宝线索：
+        // 那种假图标和真事件格同款，踩上去一个弹一个不弹，玩家分不清（主人原话「哪个是草丛」）。
+        // 路口数据（BuildForkHints / forkHintCells）与 ShowForkHint 实现保留不删，只是不再画图标。
+        return cell.kind;
     }
 
     /// <summary>
-    /// 点路口：弹传闻式暗示，只按宝箱/精英相对路口的真实方位给线索（北/南/西/东），
+    /// 【2026-12-08 起为死代码 · 保留不删】主人拍板取消路口暗示后，本方法已无调用点：
+    /// 路口不再画假 Event 图标、点击也不再弹传闻。留着只为历史痕迹与将来可能恢复，勿当现行流程。
+    /// 原口径：点路口弹传闻式暗示，只按宝箱/精英相对路口的真实方位给线索（北/南/西/东），
     /// 🔴 不代跑、不给精确位置（2026-12-06 主人拍板）；4 种变体随机选，同 seed 同图同文案。
     /// </summary>
     void ShowForkHint(int goalIdx)

@@ -39,38 +39,163 @@ public static partial class GridMapDefs
         if (map == null) return;
         var mainSet = new HashSet<int>(map.mainPathIndices);
         var forkCells = new HashSet<int>(map.forkHintCells);
-        var picked = new List<int>();
-        var candidates = new List<int>();
 
+        // 【2026-12-08 主人「BOSS 精英宝箱附近不要出现」】先收集要避开的危险格：
+        // 精英 / Boss / 宝箱本体，以及它们周围 2 格（曼哈顿）都不放金币道具。
+        var danger = new HashSet<int>();
+        for (int i = 0; i < map.cells.Length; i++)
+        {
+            var k = map.cells[i].kind;
+            if (k != GridCellKind.Elite && k != GridCellKind.Boss && k != GridCellKind.Chest) continue;
+            int dc = i % map.cols, dr = i / map.cols;
+            for (int a = -2; a <= 2; a++)
+                for (int b = -2; b <= 2; b++)
+                {
+                    if (Math.Abs(a) + Math.Abs(b) > 2) continue;
+                    int nc = dc + a, nr = dr + b;
+                    if (map.InBounds(nc, nr)) danger.Add(map.Index(nc, nr));
+                }
+        }
+
+        // 战斗格（普通怪）单独留着：离它近的金币道具给加档，不排除。
+        var battleCells = new List<int>();
+        for (int i = 0; i < map.cells.Length; i++)
+        {
+            var k = map.cells[i].kind;
+            if (k == GridCellKind.BattleOptional || k == GridCellKind.BattleRequired || k == GridCellKind.Elite)
+                battleCells.Add(i);
+        }
+
+        var nearSpawn = new List<int>();   // 出生点 3~8 格：保证一出门就能捡到
+        var farCandidates = new List<int>();
         for (int i = 0; i < map.cells.Length; i++)
         {
             if (map.cells[i].kind != GridCellKind.Walkable) continue;
             if (IsProtectedPoint(map, i) || mainSet.Contains(i) || forkCells.Contains(i)) continue;
+            if (danger.Contains(i)) continue;
             int c = i % map.cols, r = i / map.cols;
-            if (NearStart(map, c, r, 3) || NearBoss(map, c, r, 2)) continue;
-            candidates.Add(i);
+            if (NearBoss(map, c, r, 2)) continue;
+            int sd = Math.Abs(c - map.startCol) + Math.Abs(r - map.startRow);
+            if (sd >= 3 && sd <= 8) nearSpawn.Add(i);
+            else if (sd > 8) farCandidates.Add(i);
         }
+        Shuffle(nearSpawn, rnd);
+        Shuffle(farCandidates, rnd);
 
-        // 先乱序再贪心挑：散点之间保持表里配的间距（默认曼哈顿 ≥ 3），铺开点而不是挤一团
-        Shuffle(candidates, rnd);
         var rule = SpotRule();
         int spacing = rule != null && rule.spacing > 0 ? rule.spacing : 3;
         int want = ExploreSpotCountOf(map);
-        for (int i = 0; i < candidates.Count && picked.Count < want; i++)
+        if (want < 12) want = 12;
+        if (want > 20) want = 20;
+
+        var picked = new List<int>();
+        // 先占出生点名额（最多 3 个），再铺满剩余：出生点附近一定有，不会一个都碰不到。
+        int spawnQuota = Math.Min(3, want);
+        for (int i = 0; i < nearSpawn.Count && picked.Count < spawnQuota; i++)
         {
-            int idx = candidates[i];
-            bool tooClose = false;
-            for (int p = 0; p < picked.Count; p++)
-            {
-                int dc = Math.Abs(idx % map.cols - picked[p] % map.cols);
-                int dr = Math.Abs(idx / map.cols - picked[p] / map.cols);
-                if (dc + dr < spacing) { tooClose = true; break; }
-            }
-            if (tooClose) continue;
+            var idx = nearSpawn[i];
+            if (TooCloseToPicked(idx, picked, spacing, map.cols)) continue;
+            picked.Add(idx);
+        }
+        for (int i = 0; i < farCandidates.Count && picked.Count < want; i++)
+        {
+            var idx = farCandidates[i];
+            if (TooCloseToPicked(idx, picked, spacing, map.cols)) continue;
             picked.Add(idx);
         }
 
         for (int i = 0; i < picked.Count; i++)
-            PutPoint(map, picked[i], GridCellKind.Spot);
+        {
+            int idx = picked[i];
+            // 【2026-12-08 主人「离怪近的可以好点」】到最近战斗格的曼哈顿距离 ≤2 → variant=1，
+            // 拾取金币时读它 ×1.5（见 GridMapUI.Explore.cs GrantSpotReward）。
+            byte tier = 0;
+            int col = idx % map.cols, row = idx / map.cols;
+            for (int b = 0; b < battleCells.Count; b++)
+            {
+                int bc = battleCells[b] % map.cols, br = battleCells[b] / map.cols;
+                if (Math.Abs(col - bc) + Math.Abs(row - br) <= 2) { tier = 1; break; }
+            }
+            var cell = map.cells[idx];
+            cell.kind = GridCellKind.Spot;
+            cell.variant = tier;   // Spot 星光图标运行时生成，不读 variant，借来存加档位无副作用
+            map.cells[idx] = cell;
+        }
+    }
+
+    static bool TooCloseToPicked(int idx, List<int> picked, int spacing, int cols)
+    {
+        for (int p = 0; p < picked.Count; p++)
+        {
+            int dc = Math.Abs(idx % cols - picked[p] % cols);
+            int dr = Math.Abs(idx / cols - picked[p] / cols);
+            if (dc + dr < spacing) return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// 撒骰子抽奖点（2026-12-08 主人拍板）：每章 2 个——出生点 8~12 格一个（出门就能看见），
+    /// 另一个放远离出生点的后半图（曼哈顿 ≥ 20）。沿用采集点同款排除（危险格 2 格 / 主路 / 锚点 /
+    /// 死胡同 / 岔路暗示 / 已撒的采集点），只捡没人要的普通 Walkable 格，绝不覆盖已有内容。
+    /// </summary>
+    static void ScatterDiceCells(GridMapData map, System.Random rnd)
+    {
+        if (map == null) return;
+        var mainSet = new HashSet<int>(map.mainPathIndices);
+        var forkCells = new HashSet<int>(map.forkHintCells);
+
+        // 危险格（精英/Boss/宝箱本体 + 周围 2 格曼哈顿）排除，与采集点同口径
+        var danger = new HashSet<int>();
+        for (int i = 0; i < map.cells.Length; i++)
+        {
+            var k = map.cells[i].kind;
+            if (k != GridCellKind.Elite && k != GridCellKind.Boss && k != GridCellKind.Chest) continue;
+            int dc = i % map.cols, dr = i / map.cols;
+            for (int a = -2; a <= 2; a++)
+                for (int b = -2; b <= 2; b++)
+                {
+                    if (Math.Abs(a) + Math.Abs(b) > 2) continue;
+                    int nc = dc + a, nr = dr + b;
+                    if (map.InBounds(nc, nr)) danger.Add(map.Index(nc, nr));
+                }
+        }
+
+        var nearSpawn = new List<int>();
+        var farList = new List<int>();
+        for (int i = 0; i < map.cells.Length; i++)
+        {
+            if (map.cells[i].kind != GridCellKind.Walkable) continue;
+            if (IsProtectedPoint(map, i) || mainSet.Contains(i) || forkCells.Contains(i)) continue;
+            if (danger.Contains(i)) continue;
+            int c = i % map.cols, r = i / map.cols;
+            if (NearBoss(map, c, r, 2)) continue;
+            int sd = Math.Abs(c - map.startCol) + Math.Abs(r - map.startRow);
+            if (sd >= 8 && sd <= 12) nearSpawn.Add(i);
+            else if (sd >= 20) farList.Add(i);
+        }
+        Shuffle(nearSpawn, rnd);
+        Shuffle(farList, rnd);
+
+        var picked = new List<int>();
+        for (int i = 0; i < nearSpawn.Count && picked.Count < 1; i++)
+        {
+            int idx = nearSpawn[i];
+            if (TooCloseToPicked(idx, picked, 6, map.cols)) continue;
+            picked.Add(idx);
+        }
+        for (int i = 0; i < farList.Count && picked.Count < 2; i++)
+        {
+            int idx = farList[i];
+            if (TooCloseToPicked(idx, picked, 6, map.cols)) continue;
+            picked.Add(idx);
+        }
+
+        for (int i = 0; i < picked.Count; i++)
+        {
+            var cell = map.cells[picked[i]];
+            cell.kind = GridCellKind.Dice;
+            map.cells[picked[i]] = cell;
+        }
     }
 }

@@ -51,8 +51,9 @@ public partial class GridMapUI
     }
 
     /// <summary>
-    /// 采集散点拾取：金币（65%，按区给额度）或体力补给包（35%）。
-    /// 掷点源 = 格索引 + seed + 章节号派生（与宝箱同口径），同 seed 同图同奖励。
+    /// 采集散点拾取（2026-12-08 主人拍板扩六类）：金币 49% / 体力补给包 20% / 徽记 13% /
+    /// 礼物 7% / 钻石 3% / 抽奖币 8%（1~2 枚，骰子抽奖专用）。掷点源 = 格索引 + seed + 章节号派生
+    /// （与宝箱同口径），同 seed 同图同奖励（礼物走 MercFavorSystem 自带随机，口径同副本）。
     /// 🔴 不弹模态窗：toast 照发即可，别打断乱逛的节奏。
     /// </summary>
     void GrantSpotReward(int idx)
@@ -61,10 +62,14 @@ public partial class GridMapUI
         GridMapData data = _run.Data;
         int region = ClampRegion(GridMapDefs.RegionOf(data, idx));
         var roll = new System.Random(unchecked(idx * 397 ^ _run.Seed ^ _run.ChapterId * 7919));
-        if (roll.Next(100) < 65)
+        int pick = roll.Next(100);
+        if (pick < 49)
         {
             int[] baseGold = { 10, 15, 22, 30, 40 };
             int gold = baseGold[region] + roll.Next(0, baseGold[region] / 2 + 1);
+            // 【2026-12-08 主人「离怪近的可以好点」】生成器把靠怪(≤2格)的金币格 variant 标 1：
+            // 这里金币 ×1.5，冒险靠近危险才有甜头；其余分支不受影响。
+            if (data.Get(idx % data.cols, idx / data.cols).variant == 1) gold = Mathf.RoundToInt(gold * 1.5f);
             ResourceWallet.Add(ResourceWallet.ResourceType.Gold, gold, save: true, notify: true);
             string[] quips =
             {
@@ -75,11 +80,38 @@ public partial class GridMapUI
             };
             UIManager.Instance?.ShowToast(quips[roll.Next(quips.Length)]);
         }
-        else
+        else if (pick < 69)
         {
             int sp = 8 + roll.Next(7);
             ResourceWallet.Add(ResourceWallet.ResourceType.Stamina, sp);
             UIManager.Instance?.ShowToast("捡到个小补给包，体力 +" + sp);
+        }
+        else if (pick < 82)
+        {
+            // 徽记：6 职业等权（真源 MercGrowInventory.BadgeJobKeys），90% 普通档 / 10% 稀有档。
+            string jobKey = MercGrowInventory.BadgeJobKeys[roll.Next(MercGrowInventory.BadgeJobKeys.Length)];
+            string tier = roll.Next(10) == 0 ? "稀有" : "普通";
+            MercGrowInventory.Add(MercGrowInventory.BadgeId(jobKey, tier), 1);
+            SaveSystem.Instance?.Save();
+            UIManager.Instance?.ShowToast("获得 " + jobKey + "徽记 ×1");
+        }
+        else if (pick < 89)
+        {
+            // 礼物：唯一出口 MercFavorSystem.GrantRandomGift（普通品质，toast 自己弹）。
+            MercFavorSystem.GrantRandomGift(commonOnly: true);
+        }
+        else if (pick < 92)
+        {
+            // 钻石：少量 1~2 颗，走 ResourceWallet（埋点/溢出邮件/Toast 自带）。
+            int dia = 1 + roll.Next(2);
+            ResourceWallet.Add(ResourceWallet.ResourceType.Diamond, dia, save: true, notify: true);
+        }
+        else
+        {
+            // 【2026-12-08 主人拍板】抽奖币（骰子抽奖专用）：1~2 枚，只在地图获取与使用。
+            int coins = 1 + roll.Next(2);
+            ResourceWallet.Add(ResourceWallet.ResourceType.SlotCoin, coins, save: true, notify: true);
+            UIManager.Instance?.ShowToast("捡到 " + coins + " 枚抽奖币！");
         }
         _run.ConsumeCell(idx);
         RebindTileAt(idx);

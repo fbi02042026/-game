@@ -830,6 +830,10 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
             ShowRegionUnlockCard(GridMapDefs.RegionOf(data, idx));
             return;
         }
+        // 【2026-12-08 主人「点击装饰物应该无反应也无法过去」】树/石/水/崖等阻挡格：
+        // 整格静默吞掉点击——不播落点标记、不铺路线、不弹「过不去」提示。装饰格本来就走不过去，
+        // 之前那句 toast 只会让人以为点错了。放在锁区分支之后：锁着的格仍走解锁弹窗。
+        if (data.Get(col, row).kind == GridCellKind.Blocked) return;
 
         // 【2026-12-03 主人拍板】点它所在格它也跑掉：先吓跑（照常走路，玩家扑空），再落点击标记
         ScareCritterAt(col, row);
@@ -838,13 +842,9 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         // 只确认落点、不指向；路线指引另走圆点，由 OnTileClickedWalk 画。
         if (_marker != null) _marker.PlayAt(TileCenter(col, row));
 
-        // 【2026-12-03 主人拍板】岔路口暗示：点路口弹对话框，选"进去看看"沿 A* 走到死胡同尽头
-        int forkGoal;
-        if (data.TryForkHintGoal(idx, out forkGoal) && !data.cells[forkGoal].consumed)
-        {
-            ShowForkHint(forkGoal);
-            return;
-        }
+        // 【2026-12-08 主人「取消路口暗示」】路口不再画假 Event 图标，也不再点它弹传闻：
+        // 否则点一个看着没图标的普通格却弹出"岔路口的传闻"，同样让人摸不着头脑。
+        // ShowForkHint 实现与 forkHint 数据保留不删（项目铁律），只是这两个出口都断开。
 
         // 【2026-12-06 主人「点击地块不立即弹窗，移动到该地块再弹」】Story 格点击只选中罗盘指引、
         // 照常铺路走过去；任务卡改到玩家真正踩上该格时由 OnRunCellEntered → MaybeShowCellNotice 弹。
@@ -1163,20 +1163,11 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         RefreshHp();
         RefreshPhaseText();
 
-        // 【2026-12-05 指引箭头】玩家静止 3 秒自动亮罗盘（走路/拖图时计时清零）
-        if (!_walking && !_dragging && !_autoGuide)
-        {
-            _standStillTime += Time.unscaledDeltaTime;
-            if (_standStillTime >= 3f)
-            {
-                _standStillTime = 0f;
-                AutoGuideToCurrentQuest();   // 自动亮罗盘（_autoGuide 内部置 true）
-            }
-        }
-        else
-        {
-            _standStillTime = 0f;
-        }
+        // 【2026-12-08 主人「一上来就有线 我还没点格子呢」】取消闲置 3 秒自动铺线：
+        // 只有玩家主动点 HUD 主线任务条（ShowGuideFromHud → AutoGuideToCurrentQuest）才铺圆点，
+        // 进图 / 站着不动都不再自动画路线。原有的 3 秒计时块保留不删（死代码，勿当现行流程），
+        // 只是不再触发自动铺线；_standStillTime 仍每帧归零，避免留半截状态。
+        _standStillTime = 0f;
 
         if (_selectedQuest < 0) return;
         // 【2026-12-06 主人「不要光」】任务格高亮彻底关掉：此前常亮淡黄光块已按主人要求撤除。

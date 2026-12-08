@@ -99,7 +99,12 @@ public static partial class GridMapDefs
             int idx = tips[t];
             if (map.cells[idx].kind != GridCellKind.Walkable) continue;   // 已有内容就不动
             int region = Clamp(RegionOf(map, idx), 0, maxRegion);
-            PutPoint(map, idx, GridMapSpawnTable.PickDeadEnd(region, rnd));
+            GridCellKind deadKind = GridMapSpawnTable.PickDeadEnd(region, rnd);
+            // 【2026-12-08 主人「离得近了就不要有事件」】Event 格专属出生 12 格保护：
+            // 死胡同掷出 Event 但离出生点太近 → 改掷宝箱，不让出生区出现事件（仍不空）。
+            if (deadKind == GridCellKind.Event && TooCloseToSpawnForEvent(map, idx))
+                deadKind = GridCellKind.Chest;
+            PutPoint(map, idx, deadKind);
         }
     }
 

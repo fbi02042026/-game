@@ -50,6 +50,8 @@ public enum GridCellKind
     Spot = 15,
     /// <summary>【2026-12-05 支线】支线任务格：点击触发支线任务卡，完成给奖励</summary>
     SideQuest = 16,
+    /// <summary>【2026-12-08 主人拍板】骰子抽奖点：踩上开抽奖弹窗，消耗抽奖币掷物资奖池（金币/体力/徽记/碎片/礼物/钻石/装备）</summary>
+    Dice = 17,
 }
 
 /// <summary>格子天气（Clear/Rain/Snow 与项目已有 WeatherType 对齐，另加阴与雾）。</summary>
@@ -408,9 +410,13 @@ public static partial class GridMapDefs
         // 行号写进 cell.contentId —— 以后加剧情 / 改文案只改表，UI 按 contentId 取文本与图标。
         AssignEventContent(map, rnd);
         BuildForkHints(map);
-        // 【2026-12-06 主人拍板】采集点（Spot）整个不要：玩家不明白它是干什么的，画面上还像一块发光地砖。
-        // 停掉撒点调用即可 —— 地图不再生成 Spot 格，星光图标 / 踩格奖励 / 确认弹窗随之全部不触发。
-        // 撒点实现与配表行原样保留（项目铁律：不删旧实现、不改配表行），只是不再被调用。
+        // 【2026-12-08 主人「怎么没看到随机出现的金币道具」】金币道具（Spot）回归：
+        // 出生点附近就有、离怪近的加档、BOSS/精英/宝箱附近不出现（规则见 ScatterExploreSpots）。
+        // 图标（运行时星光）与踩格奖励（GrantSpotReward）都是现成实现，只把撒点调用接回来。
+        ScatterExploreSpots(map, rnd);
+        // 【2026-12-08 主人拍板】骰子抽奖点：每章 2 个（出生点 8~12 格 + 后半图各一），
+        // 排在采集点之后跑：候选只收普通 Walkable 格，绝不覆盖已有内容/采集点。
+        ScatterDiceCells(map, rnd);
 
         // ── 9. 天气按块刷（一片同天气，不逐格乱撒）──
         PaintWeather(map, rnd, spec.weatherBlock, spec.weatherWeights);
@@ -701,6 +707,19 @@ public static partial class GridMapDefs
         return Math.Abs(col - map.startCol) + Math.Abs(row - map.startRow) <= radius;
     }
 
+    /// <summary>
+    /// 【2026-12-08 主人「离得近了就不要有事件」】事件格专属出生保护半径（曼哈顿 12 格）。
+    /// 通用保护半径是 2 格（IsProtectedPoint），事件单独放宽到 12：出生一大片干净，
+    /// 事件只落在中后段探索区（广场 / 通道 / 死胡同）。只判 Event，不影响其它内容。
+    /// </summary>
+    internal const int EventSpawnMinDistFromStart = 12;
+
+    static bool TooCloseToSpawnForEvent(GridMapData map, int idx)
+    {
+        if (map == null || idx < 0 || idx >= map.cells.Length) return true;
+        return NearStart(map, idx % map.cols, idx / map.cols, EventSpawnMinDistFromStart);
+    }
+
     static bool NearBoss(GridMapData map, int col, int row, int radius)
     {
         return Math.Abs(col - map.bossCol) + Math.Abs(row - map.bossRow) <= radius;
@@ -964,6 +983,10 @@ public static partial class GridMapDefs
             var rule = rules[i];
             // Spot 有专属撒法（避主路/岔路口，见 ScatterExploreSpots），这里只认配额，不重复撒
             if (rule.kind == GridCellKind.Spot) continue;
+            // 【2026-12-08 主人「事件跟探索关联」「离得近了不要有事件」】通用撒点不再撒 Event：
+            // 事件只来自广场 / 通道 / 死胡同（ApplyPlazaContent + PlaceDeadEndRewards），全是探索内容；
+            // 且那些路径已有出生点 12 格保护。表和实现保留不删（项目铁律），只是这里不调用。
+            if (rule.kind == GridCellKind.Event) continue;
             int count = rule.CountFor(area);
             if (count <= 0) continue;
             AssignInRegions(map, pool, count, rule.kind, rule.regions, rule.spacing);

@@ -234,6 +234,8 @@ public static partial class GridMapDefs
             {
                 int idx = order[i];
                 if (map.cells[idx].kind != GridCellKind.Walkable || mainSet.Contains(idx)) continue;
+                // 【2026-12-08 主人「离得近了就不要有事件」】Event 格专属出生 12 格保护。
+                if (wants[wi] == GridCellKind.Event && TooCloseToSpawnForEvent(map, idx)) continue;
                 PutPoint(map, idx, wants[wi++]);
             }
         }
@@ -248,6 +250,9 @@ public static partial class GridMapDefs
             int idx = map.corridorIndices[i];
             if (idx < 0 || idx >= map.cells.Length) continue;
             if (map.cells[idx].kind != GridCellKind.Walkable || mainSet.Contains(idx)) continue;
+            // 【2026-12-08 主人「离得近了就不要有事件」】Event 格专属出生 12 格保护。
+            if (corridorKinds[placed % corridorKinds.Length] == GridCellKind.Event
+                && TooCloseToSpawnForEvent(map, idx)) continue;
             PutPoint(map, idx, corridorKinds[placed % corridorKinds.Length]);
             placed++;
         }

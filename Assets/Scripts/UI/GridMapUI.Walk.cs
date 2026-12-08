@@ -85,6 +85,10 @@ public partial class GridMapUI
         List<int> path = FindPath(_run.CurCellIndex, idx);
         if (path == null || path.Count < 2)
         {
+            // 【2026-12-08 主人「走到一半点当前格会一直在当前格走」】这条分支不会启动 CoWalk，
+            // 上面第 78 行为防 IDLE 闪烁先置的 _walking=true 必须在这里还原，否则没有协程在跑，
+            // TickWalkActors 却一直拿 walking=true → 棋子原地播 MOVE 动画 + 踩地抖，看着像卡住一直走。
+            _walking = false;
             Debug.Log("[GridMapUI] OnTileClickedWalk: 路径不可达 start=" + _run.CurCellIndex + " goal=" + idx + " pathCount=" + (path == null ? 0 : path.Count));
             ClearPath();   // 不可达 / 就在这格：不走，但把上一次的圆点清掉
             _questCardRequestIdx = -1;   // 【2026-12-07】走不过去：作废「到达强制弹任务卡」请求

@@ -104,6 +104,11 @@ public partial class GridMapUI
         _dotSprite = GenerateDotSprite();
         // 【2026-12-03 探索层】采集点星光图标也由代码生成（不新增美术文件）
         InitSpotIcon();
+        // 【2026-12-08 主人拍板】骰子抽奖点图标：复用命名页那张骰子图（PlayerNaming/dice，单 Sprite 导入），
+        // 不在 TileDir 下故单独加载；缺图 LogError 不兜底（铁律 14）。
+        var diceSprite = Load("UI/PlayerNaming/dice");
+        _icons[GridCellKind.Dice] = diceSprite;
+        _iconSizes[GridCellKind.Dice] = IconSizeOf(diceSprite);
     }
 
     /// <summary>
@@ -142,10 +147,12 @@ public partial class GridMapUI
         }
         _icons[kind] = use;
         Vector2 size = IconSizeOf(use);
-        // 【2026-12-06 主人「主线标志太小 放大一倍」】只放大主线祭坛感叹号（Story），
-        // 支线蓝款/其它图标一律不动；在 IconSizeOf 的 MaxWidth 截断之后乘，确保真·两倍。
+        // 【2026-12-06 主人「主线标志太小 放大一倍」】放大主线祭坛感叹号（Story），
+        // 在 IconSizeOf 的 MaxWidth 截断之后乘，确保真·两倍。
         // 【2026-12-07 主人「任务标志太大缩小20%」】2f → 1.6f（原放大值 ×0.8）。
-        if (kind == GridCellKind.Story) size *= 1.6f;
+        // 【2026-12-08 主人「主线图标变大了为什么支线的没改」】支线蓝款与主线同款同尺寸：
+        // 两者都用 grid_icon_altar 裁切框、都是任务标志，必须一样大，否则支线显得小一号。
+        if (kind == GridCellKind.Story || kind == GridCellKind.SideQuest) size *= 1.6f;
         // 【2026-12-08 主人「精英和BOSS 营地这一批图片放大50%」】精英/Boss/营地 ×1.5，
         // 商店/休息/剧情/事件等其它图标一律不动；宝箱走独立实体尺寸也不动。
         else if (kind == GridCellKind.Elite || kind == GridCellKind.Boss || kind == GridCellKind.Camp) size *= 1.5f;

@@ -787,6 +787,11 @@ public class SaveData
     public List<StringIdEntry> favorBondClearedEntries = new List<StringIdEntry>();
     [NonSerialized] public HashSet<string> favorBondClearedIds = new HashSet<string>();
 
+    // 【2026-12-08 骰子抽奖点】骰子格每日送抽奖币限流：日键 yyyyMMdd + 当日已领骰子格（"章节:格idx"），跨天清零。
+    public string diceClaimDayKey = "";
+    public List<StringIdEntry> diceClaimedEntries = new List<StringIdEntry>();
+    [NonSerialized] public HashSet<string> diceClaimedToday = new HashSet<string>();
+
     public List<StringIdEntry> claimedCodexRewardEntries = new List<StringIdEntry>();
     [NonSerialized] public HashSet<string> claimedCodexRewardIds = new HashSet<string>();
 
@@ -1468,6 +1473,8 @@ public class SaveData
         favorBondClearedEntries ??= new List<StringIdEntry>();
         favorTalkedToday = ToIdSet(favorTalkedEntries);
         if (favorTalkDayKey != TrustTodayKey().ToString()) favorTalkedToday.Clear();   // 跨天：已聊槽位清零（日键为 yyyyMMdd 字符串）
+        diceClaimedToday = ToIdSet(diceClaimedEntries);
+        if (diceClaimDayKey != TrustTodayKey().ToString()) diceClaimedToday.Clear();   // 跨天：骰子格送币清零
         favorGifts = new Dictionary<string, int>();
         for (int i = 0; i < favorGiftEntries.Count; i++)
         {
@@ -2857,6 +2864,8 @@ public class SaveData
         // 【2026-10-26 佣兵好感】镜像落盘（HashSet/字典 → entries）
         favorTalkedToday ??= new HashSet<string>();
         favorTalkedEntries = FromIdSet(favorTalkedToday);
+        diceClaimedToday ??= new HashSet<string>();
+        diceClaimedEntries = FromIdSet(diceClaimedToday);
         favorGifts ??= new Dictionary<string, int>();
         favorGiftEntries = new List<StringIntEntry>(favorGifts.Count);
         foreach (var kv in favorGifts)
