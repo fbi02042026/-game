@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>格子地图编辑器 · 第一章</title>
+<style>
+  :root{
+    --bg:#14161c; --panel:#1e212b; --panel2:#272b38; --line:#39405a;
+    --txt:#e8eaf0; --sub:#9aa3bd; --accent:#ffb454; --accent2:#5ad1e6;
+    --danger:#ff6b6b; --ok:#6fd08c;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);
+    font:13px/1.5 "Microsoft YaHei",system-ui,sans-serif;overflow:hidden}
+  #app{display:flex;height:100%}
+  /* 左侧工具栏 */
+  #side{width:268px;flex:0 0 268px;background:var(--panel);border-right:1px solid var(--line);
+    display:flex;flex-direction:column;overflow-y:auto}
+  #side h1{font-size:15px;margin:0;padding:14px 16px;border-bottom:1px solid var(--line);color:var(--accent)}
+  #side h1 small{display:block;color:var(--sub);font-size:11px;font-weight:400;margin-top:3px}
+  .sec{padding:12px 14px;border-bottom:1px solid var(--line)}
+  .sec>label{display:block;color:var(--sub);font-size:11px;margin-bottom:8px;letter-spacing:.5px}
+  /* 变体笔刷分组 */
+  .vgroup{margin-bottom:9px}
+  .vlabel{color:var(--sub);font-size:10px;margin:0 0 3px 2px}
+  .vchips{display:flex;flex-wrap:wrap;gap:3px}
+  .vchip{width:36px;min-height:49px;background:var(--panel2);border:1px solid transparent;
+    border-radius:5px;cursor:pointer;display:flex;flex-direction:column;align-items:center;
+    padding:2px 1px;user-select:none}
+  .vchip:hover{border-color:var(--line)}
+  .vchip.on{border-color:var(--accent);background:#3a2f1e}
+  .vchip img{width:34px;height:34px;object-fit:contain;pointer-events:none}
+  .vchip span{font-size:9px;color:var(--sub);line-height:1.2;pointer-events:none}
+  .vchip.on span{color:var(--accent)}
+  .vnone{width:34px;height:34px;display:flex;align-items:center;justify-content:center;
+    color:#666;font-size:11px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .chip{display:flex;align-items:center;gap:6px;padding:7px 8px;background:var(--panel2);
+    border:1px solid transparent;border-radius:6px;cursor:pointer;user-select:none;font-size:12px}
+  .chip:hover{border-color:var(--line)}
+  .chip.on{border-color:var(--accent);background:#3a2f1e;color:var(--accent)}
+  .chip.wide{grid-column:1/3}
+  .row{display:flex;gap:6px;align-items:center;margin-top:6px}
+  button{font:12px "Microsoft YaHei",sans-serif;color:var(--txt);background:var(--panel2);
+    border:1px solid var(--line);border-radius:6px;padding:7px 10px;cursor:pointer}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.4;cursor:default}
+  button.primary{background:#3a2f1e;border-color:var(--accent);color:var(--accent)}
+  button.danger{color:var(--danger)}
+  .range{width:100%}
+  .hint{color:var(--sub);font-size:11px;line-height:1.6}
+  /* 历史存档条目 */
+  .histitem{display:flex;align-items:center;gap:5px;padding:4px 6px;margin-top:3px;
+    background:var(--panel2);border:1px solid transparent;border-radius:5px}
+  .histitem:hover{border-color:var(--line)}
+  .histitem .hn{flex:1;font-size:10px;cursor:pointer}
+  .histitem .hb{font-size:10px;padding:2px 6px;border-radius:4px;border:1px solid var(--line);
+    background:transparent;color:var(--accent2);cursor:pointer}
+  .histitem .hb:hover{border-color:var(--accent2)}
+  /* 主画布 */
+  #stage{flex:1;position:relative;overflow:hidden;background:
+    radial-gradient(circle at 50% 40%,#1b1f2a 0%,#0e1015 75%)}
+  #stage canvas{position:absolute;left:0;top:0;cursor:crosshair}
+  #hud{position:absolute;left:14px;top:12px;background:#0c0e13cc;border:1px solid var(--line);
+    border-radius:8px;padding:8px 12px;color:var(--sub);font-size:12px;pointer-events:none}
+  #hud b{color:var(--txt)}
+  #toast{position:absolute;left:50%;top:18px;transform:translateX(-50%);background:#0c0e13ee;
+    border:1px solid var(--ok);color:var(--ok);padding:8px 16px;border-radius:8px;
+    opacity:0;transition:opacity .25s;pointer-events:none}
+  #toast.show{opacity:1}
+  #legend{position:absolute;right:14px;bottom:14px;background:#0c0e13cc;border:1px solid var(--line);
+    border-radius:8px;padding:10px 12px;font-size:11px;color:var(--sub);pointer-events:none}
+  #legend b{color:var(--accent2)}
+  #file{display:none}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="side">
+    <h1>格子地图编辑器<small>第一章 · 云托岛版 · 变体 + 玩法标记全可选</small></h1>
+    <div class="sec">
+      <label>玩法标记 · 放精英 / Boss / 宝箱（点选自动切换模式）</label>
+      <div id="markGrid"></div>
+    </div>
+    <div class="sec">
+      <label>地面笔刷 · 每种变体一个（点选后涂）</label>
+      <div id="groundGrid"></div>
+    </div>
+    <div class="sec">
+      <label>装饰笔刷 · 树/石/水 各形态全列出</label>
+      <div id="blockGrid"></div>
+    </div>
+    <div class="sec">
+      <label>笔刷模式</label>
+      <div class="grid">
+        <div class="chip on wide" data-mode="both">地面 + 装饰一起改</div>
+        <div class="chip" data-mode="ground">只改地面</div>
+        <div class="chip" data-mode="block">只改装饰</div>
+        <div class="chip wide" data-mode="mark">只改玩法标记（精英/Boss/宝箱）</div>
+      </div>
+      <div class="row" style="color:var(--sub)">笔刷大小
+        <input type="range" class="range" id="brush" min="1" max="3" value="1">
+        <span id="brushVal">1</span>
+      </div>
+    </div>
+    <div class="sec">
+      <label>操作</label>
+      <div class="grid">
+        <button id="save" class="primary wide">保存草稿（写到磁盘）</button>
+        <button id="undo">↶ 撤销</button>
+        <button id="redo">↷ 重做</button>
+        <button id="reset" class="danger wide">恢复初始版（清草稿）</button>
+        <button id="export" class="wide">导出 JSON（给游戏用）</button>
+        <button id="import" class="wide">导入 JSON 继续编辑</button>
+      </div>
+      <div id="saveState" style="color:var(--ok);font-size:11px;margin-top:7px"></div>
+      <input type="file" id="file" accept=".json,.txt">
+    </div>
+    <div class="sec">
+      <label>历史存档（手动保存 / 清稿自动留，永不自动删）</label>
+      <div class="grid">
+        <button id="histRefresh" class="wide">↻ 刷新历史列表</button>
+        <button id="histExport" class="wide">⬇ 下载选中的历史</button>
+      </div>
+      <div id="histList" style="font-size:11px;max-height:150px;overflow:auto;margin-top:6px;color:var(--sub)"></div>
+    </div>
+    <div class="sec">
+      <label>说明</label>
+      <div class="hint">
+        <b style="color:var(--txt)">左键</b>涂格 · <b style="color:var(--txt)">右键</b>拖动画布 · 滚轮缩放<br>
+        地面变体与装饰变体<b style="color:var(--txt)">分开存</b>，互不干扰。<br>
+        改动<b style="color:var(--txt)">自动写到磁盘草稿</b>，刷新/重开自动恢复，重建页面也不会丢。<br>
+        <b style="color:var(--warn)">请用本地服务打开</b>（Tools/启动地图编辑器.bat）；直接双击 HTML 时浏览器存储不可靠。<br>
+        <b style="color:var(--accent2)">玩法标记</b>：精英/Boss/宝箱导出后游戏真生效；
+        Boss 自动保持唯一，任务链终点跟着走。<br>
+        导出后覆盖<br>
+        <code>Assets/Resources/Config/gridmap_edit_ch1.txt</code><br>
+        进图即生效（Ctrl+R 后重进地图）。
+      </div>
+    </div>
+  </div>
+  <div id="stage">
+    <canvas id="cv"></canvas>
+    <div id="hud">笔刷 <b id="hudBrush">—</b> · 悬停 <b id="hudCell">—</b></div>
+    <div id="toast"></div>
+    <div id="legend"><b>操作</b>：左键涂抹 · 右键拖动 · 滚轮缩放<br>变体 + 玩法标记都在左侧，点选即用</div>
+  </div>
+</div>
+
+<script>
+/* === 数据占位（构建时注入） === */
+const IMG = __IMG__;
+const BASE = __BASE__;
+const COLS = BASE.cols, ROWS = BASE.rows;
+const N = COLS * ROWS;
+// 单元格 [g,b,gv,bv,m]：g=地面 b=装饰 gv=地面变体 bv=装饰变体 m=玩法标记(0无/3精英/4Boss/11宝箱)
+function normalizeCells(raw){
+  if(!Array.isArray(raw)) throw new Error('无 cells');
+  if(Array.isArray(raw[0]))  // 极旧二维格式
+    return raw.map(x=>[x[0],x[1],x[2],x[3]===undefined?x[2]:x[3],x[4]===undefined?0:x[4]]);
+  if(raw.length === N*5){const a=[];for(let i=0;i<raw.length;i+=5)a.push([raw[i],raw[i+1],raw[i+2],raw[i+3],raw[i+4]]);return a;}
+  if(raw.length === N*4){const a=[];for(let i=0;i<raw.length;i+=4)a.push([raw[i],raw[i+1],raw[i+2],raw[i+3],0]);return a;}
+  if(raw.length === N*3){const a=[];for(let i=0;i<raw.length;i+=3)a.push([raw[i],raw[i+1],raw[i+2],raw[i+2],0]);return a;}
+  throw new Error('格数不符（'+raw.length+'）');
+}
+function toFlat(cells){const f=[];for(const c of cells){f.push(c[0],c[1],c[2],c[3],c[4]||0);}return f;}
+const BASECELLS = normalizeCells(BASE.cells);
+
+/* === 变体笔刷：每种形态一个，缩略图用真实素材 === */
+function gItems(k,prefix,count,label){const a=[];for(let i=0;i<count;i++)
+  a.push({k:k,v:i,img:'grid_tile_forest_'+prefix+'_'+String(i+1).padStart(2,'0'),label:label+(i+1)});return a;}
+function bItems(k,prefix,count,label){const a=[];for(let i=0;i<count;i++)
+  a.push({k:k,v:i,img:'grid_block_forest_'+prefix+'_'+String(i+1).padStart(2,'0'),label:label+(i+1)});return a;}
+const GROUND_GROUPS = [
+  {name:'草地 6 种',   items:gItems(0,'grass',6,'草')},
+  {name:'石头路 3 种', items:gItems(2,'stone',3,'石')},
+  {name:'裸土 5 种',   items:gItems(1,'bare',5,'裸')},
+  {name:'起点',        items:[{k:5,v:0,img:'grid_tile_forest_entry_01',label:'起点'}]},
+  {name:'Boss门',      items:[{k:6,v:0,img:'grid_tile_forest_bossgate_01',label:'Boss'}]},
+  {name:'云 / 岛外',   items:[{k:7,v:0,img:'grid_fog_cloud',label:'云'}]},
+];
+const BLOCK_GROUPS = [
+  {name:'无装饰',    items:[{k:0,v:0,img:null,label:'无'}]},
+  {name:'树 3 种',   items:bItems(1,'tree',3,'树')},
+  {name:'石 2 种',   items:bItems(2,'rock',2,'石')},
+  {name:'水 2 种',   items:bItems(3,'water',2,'水')},
+  {name:'崖',        items:[{k:4,v:0,img:'grid_block_forest_cliff_01',label:'崖'}]},
+];
+/* 玩法标记：写进 kind，游戏里真生效；k 值对齐 GridCellKind。 */
+const MARK_GROUPS = [
+  {name:'玩法标记 · 左键放到地块上', items:[
+    {k:0, img:null,             label:'清除'},
+    {k:3, img:'grid_icon_elite', label:'精英'},
+    {k:4, img:'grid_icon_boss',  label:'Boss'},
+    {k:11,img:'grid_icon_chest', label:'宝箱'},
+  ]},
+];
+/* 选图（与 C# GroundSpriteOf / BlockSpriteOf 一致） */
+function groundSprite(gk,v){
+  if(gk===0) return 'grid_tile_forest_grass_0'+((v%6)+1);
+  if(gk===2) return 'grid_tile_forest_stone_0'+((v%3)+1);
+  if(gk===1) return 'grid_tile_forest_bare_0'+((v%5)+1);
+  if(gk===5) return 'grid_tile_forest_entry_01';
+  if(gk===6) return 'grid_tile_forest_bossgate_01';
+  return null;
+}
+function blockSprite(bk,v){
+  if(bk===1) return 'grid_block_forest_tree_0'+((v%3)+1);
+  if(bk===2) return 'grid_block_forest_rock_0'+((v%2)+1);
+  if(bk===3) return 'grid_block_forest_water_0'+((v%2)+1);
+  if(bk===4) return 'grid_block_forest_cliff_01';
+  return null;
+}
+function markSprite(m){
+  return m===3?'grid_icon_elite' : m===4?'grid_icon_boss' : m===11?'grid_icon_chest' : null;
+}
+// 与 C# BindIcon 一致（12-08 主人「精英和BOSS 营地放大50%」）：精英/Boss ×1.5；宝箱不动
+function markIconPx(m){ return (m===3||m===4)?ICON_PX*1.5:ICON_PX; }
+
+/* === 状态 === */
+let cells = BASECELLS.map(x=>[x[0],x[1],x[2],x[3],x[4]||0]);
+const undoStack=[], redoStack=[];
+// 🔴 草稿：改动自动写 localStorage，刷新/重开页面自动恢复——不会被"重置回初始版"。
+// 用固定 key（与文件 URL 无关）；存的是与导出 JSON 同格式的五元组，可读可导入。
+// v3：加玩法标记字段；旧 v2 草稿读不到就退回初始版（不静默用错格式）。
+const DRAFT_KEY='gridmap_editor_ch1_draft_v3';
+let selG=GROUND_GROUPS[0].items[0], selB=BLOCK_GROUPS[0].items[0],
+    selM=MARK_GROUPS[0].items[0], mode='both', brush=1;
+let scale=0.62, offX=0, offY=0;
+const SX=119, SY=85, TILE=256, LIFT=26, SINK=45;
+// 与 C# 一致：图标 96px 高、底边抬 10px；门图贴地不上抬（12-08 主人拍板）
+const ICON_PX=96, ICON_LIFT=10;
+
+/* === 画布 === */
+const cv=document.getElementById('cv'), ctx=cv.getContext('2d');
+const stage=document.getElementById('stage');
+let ready=false;
+function resize(){ cv.width=stage.clientWidth; cv.height=stage.clientHeight; if(ready) draw(); }
+window.addEventListener('resize',resize);
+
+/* 预解码图片 */
+const imgCache={};
+function imgKey(name){ return IMG[name] ? name : (name + '.png'); }
+function getImg(name){
+  if(!name) return null;
+  const key=imgKey(name);
+  if(imgCache[key]!==undefined) return imgCache[key];
+  const im=new Image();
+  im.onload=()=>draw();
+  const uri=IMG[key];
+  if(!uri){ console.error('[editor] 缺图:',name); imgCache[key]=null; return null; }
+  im.src=uri;
+  imgCache[key]=im;
+  return im;
+}
+function screenPos(c,r){ return { x: offX + (c-r)*SX*scale, y: offY + (c+r)*SY*scale }; }
+function draw(){
+  ctx.clearRect(0,0,cv.width,cv.height);
+  const ts=TILE*scale, sink=SINK*scale;
+  const order=[];
+  for(let i=0;i<N;i++) order.push(i);
+  order.sort((a,b)=>{const ca=a%COLS,ra=a/COLS|0,cb=b%COLS,rb=b/COLS|0;
+    return (ca+ra)-(cb+rb) || ca-cb;});
+  // 云海（岛外）：先画，压在地块下
+  for(const i of order){
+    const c=i%COLS,r=i/COLS|0, gk=cells[i][0];
+    if(gk!==7) continue;
+    const p=screenPos(c,r);
+    if(p.x< -ts||p.x>cv.width+ts||p.y< -ts||p.y>cv.height+ts) continue;
+    const im=getImg('grid_fog_cloud');
+    ctx.globalAlpha=0.55;
+    if(im&&im.complete) ctx.drawImage(im,p.x-ts*0.55,p.y+sink-ts*0.55,ts*1.1,ts*1.1);
+    ctx.globalAlpha=1;
+  }
+  // 🔴 必须分两遍：与 C# 的 _groundLayer → _blockLayer 两层顺序一致。
+  // 原来一遍循环里逐格画「地面+装饰」，后一格的地面会盖住前一格的装饰下缘 →
+  // 装饰看着没上抬（"树2 没向上偏移"老毛病）。先铺完所有地块，再统一叠装饰。
+  for(const i of order){                       // 第一遍：全部地面
+    const c=i%COLS,r=i/COLS|0;
+    const gk=cells[i][0],gv=cells[i][2];
+    if(gk===7) continue;
+    const p=screenPos(c,r);
+    if(p.x< -ts||p.x>cv.width+ts||p.y< -ts||p.y>cv.height+ts) continue;
+    const gs=groundSprite(gk,gv);
+    const gim=getImg(gs);
+    if(gim&&gim.complete) ctx.drawImage(gim,p.x-ts/2,p.y-ts/2,ts,ts);
+    else {
+      ctx.fillStyle='#5a6270';
+      ctx.beginPath();ctx.moveTo(p.x,p.y-ts*0.39);ctx.lineTo(p.x+ts*0.47,p.y);
+      ctx.lineTo(p.x,p.y+ts*0.39);ctx.lineTo(p.x-ts*0.47,p.y);ctx.closePath();ctx.fill();
+    }
+  }
+  for(const i of order){                       // 第二遍：全部装饰（统一上抬）
+    const c=i%COLS,r=i/COLS|0;
+    const gk=cells[i][0],bk=cells[i][1],bv=cells[i][3];
+    if(gk===7) continue;
+    // 🔴 与 C# GridMapTile.Bind 一致（12-08 主人反馈）：有玩法标记的格不画装饰，
+    // 图标不浮在树上；门图（无标记）照画。
+    if(cells[i][4]) continue;
+    const p=screenPos(c,r);
+    if(p.x< -ts||p.x>cv.width+ts||p.y< -ts||p.y>cv.height+ts) continue;
+    // 门图本体在装饰层画（与 C# BlockSpriteOf 一致），垫底草地已在第一遍铺好
+    const bs=(gk===5)?'grid_tile_forest_entry_01'
+            :(gk===6)?'grid_tile_forest_bossgate_01'
+            :blockSprite(bk,bv);
+    // 与 C# GridMapTile.Bind 一致：水贴地(0)、门贴地(0)【12-08 拍板】、其余 BlockLift=26
+    const bl=(gk===5||gk===6||bk===3)?0:LIFT;
+    const bim=getImg(bs);
+    if(bim&&bim.complete) ctx.drawImage(bim,p.x-ts/2,p.y-ts/2-bl*scale,ts,ts);
+  }
+  // 第三遍：玩法标记图标（与 C# _iconLayer 一致，画在装饰之上）
+  for(const i of order){
+    const m=cells[i][4]||0;
+    if(!m || cells[i][0]===7) continue;              // 岛外云格不放玩法标记
+    const c=i%COLS,r=i/COLS|0;
+    const p=screenPos(c,r);
+    if(p.x< -ts||p.x>cv.width+ts||p.y< -ts||p.y>cv.height+ts) continue;
+    const ms=markSprite(m); if(!ms) continue;
+    const mim=getImg(ms);
+    // 与 C# BindIcon 一致（12-08）：精英/Boss ×1.5；宝箱独立尺寸不动
+    const isz=markIconPx(m)*scale;
+    // Unity y 向上 → canvas y 反向：图标底边 = 格心 +10px，中心再 +半个图标高
+    const iy=p.y-(ICON_LIFT+isz*0.5);
+    if(mim&&mim.complete) ctx.drawImage(mim,p.x-isz/2,iy-isz/2,isz,isz);
+  }
+}
+
+/* === 命中测试：屏幕点 → 格（云格也可点，方便涂回地面） === */
+function hit(px,py){
+  let best=-1,bd=1e9;
+  for(let i=0;i<N;i++){
+    const c=i%COLS,r=i/COLS|0;
+    const p=screenPos(c,r);
+    const dx=Math.abs(px-p.x)/(121.5*scale), dy=Math.abs(py-p.y)/(100*scale);
+    if(dx+dy>1) continue;
+    const d=dx+dy;
+    if(d<bd){bd=d;best=i;}
+  }
+  return best;
+}
+
+/* === 涂抹：地面/装饰变体分别写入；mark 模式只写玩法标记 === */
+function paint(idx, doPush){
+  if(idx<0) return;
+  const touched=[{i:idx,old:[...cells[idx]]}];
+  if(mode==='mark'){
+    cells[idx][4]=selM.k;
+    // Boss 唯一：放新 Boss 时清掉其它格的 Boss 标记（加载器据此认唯一 Boss 并同步任务链）
+    if(selM.k===4){
+      for(let j=0;j<N;j++) if(j!==idx && cells[j][4]===4){
+        touched.push({i:j,old:[...cells[j]]});
+        cells[j][4]=0;
+      }
+    }
+  } else {
+    if(mode!=='block'){ cells[idx][0]=selG.k; cells[idx][2]=selG.v; }
+    if(mode!=='ground'){ cells[idx][1]=selB.k; cells[idx][3]=selB.v; }
+  }
+  if(touched.some(t=>t.old.join()!==cells[t.i].join())){
+    if(doPush) undoStack.push(touched);
+    redoStack.length=0;
+    draw(); syncBtns(); saveDraft();
+  }
+}
+function paintBrush(idx){
+  const c0=idx%COLS,r0=idx/COLS|0;
+  const seen=new Set();
+  for(let dr=-(brush-1);dr<=brush-1;dr++)
+    for(let dc=-(brush-1);dc<=brush-1;dc++){
+      const c=c0+dc,r=r0+dr;
+      if(c<0||r<0||c>=COLS||r>=ROWS) continue;
+      const i=r*COLS+c;
+      if(seen.has(i))continue; seen.add(i);
+      paint(i,true);
+    }
+}
+let dragging=false,panning=false,lastX=0,lastY=0;
+cv.addEventListener('mousedown',e=>{
+  if(e.button===0){ const i=hit(e.offsetX,e.offsetY); if(i>=0){dragging=true;paintBrush(i);} else {panning=true;} }
+  else {panning=true;}   // 右键 / 中键拖动平移
+  // 🔴 必须与 mousemove 同源用 clientX/Y：原来记 offsetX（画布内坐标），
+  // 首帧 mousemove 用 clientX 相减会多算侧栏宽度 268px → 地图突跳一下
+  lastX=e.clientX;lastY=e.clientY;
+});
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+window.addEventListener('mousemove',e=>{
+  const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+  const i=hit(x,y);
+  document.getElementById('hudCell').textContent = i>=0 ? `(${i%COLS}, ${i/COLS|0})` : '—';
+  if(panning){ offX+=e.clientX-lastX; offY+=e.clientY-lastY; lastX=e.clientX;lastY=e.clientY; draw(); }
+  else if(dragging && x>=0&&y>=0&&x<cv.width&&y<cv.height){ if(i>=0) paintBrush(i); }
+});
+window.addEventListener('mouseup',()=>{dragging=false;panning=false;});
+cv.addEventListener('wheel',e=>{
+  e.preventDefault();
+  const r=cv.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;
+  const old=scale;
+  scale=Math.min(1.6,Math.max(0.28,scale*(e.deltaY<0?1.1:0.9)));
+  offX=mx-(mx-offX)*(scale/old);
+  offY=my-(my-offY)*(scale/old);
+  draw();
+},{passive:false});
+
+/* === 工具栏构建 === */
+function buildChipGroup(container, groups, kind){
+  container.innerHTML='';
+  groups.forEach(grp=>{
+    const row=document.createElement('div'); row.className='vgroup';
+    const lab=document.createElement('div'); lab.className='vlabel'; lab.textContent=grp.name;
+    row.appendChild(lab);
+    const chips=document.createElement('div'); chips.className='vchips';
+    grp.items.forEach(it=>{
+      const d=document.createElement('div'); d.className='vchip';
+      const cur = kind==='ground'?selG : kind==='block'?selB : selM;
+      if(it === cur) d.classList.add('on');
+      if(it.img){
+        const im=document.createElement('img'); im.src=IMG[imgKey(it.img)]||'';
+        d.appendChild(im);
+      } else {
+        const nx=document.createElement('div'); nx.className='vnone'; nx.textContent=kind==='mark'?'清':'无';
+        d.appendChild(nx);
+      }
+      const t=document.createElement('span'); t.textContent=it.label; d.appendChild(t);
+      d.onclick=()=>{
+        if(kind==='ground'){
+          selG=it;
+          // 🔴 修（12-08 主人反馈）：点地形笔刷自动退出标记模式，
+          // 否则放完 Boss 还停在 mark 模式，点地形"无反应"
+          if(mode==='mark'){ mode='both'; syncModeChips(); }
+        }
+        else if(kind==='block'){
+          selB=it;
+          if(mode==='mark'){ mode='both'; syncModeChips(); }
+        }
+        else {
+          selM=it;
+          mode='mark';   // 点玩法标记自动切到 mark 模式，不必手动改模式
+          syncModeChips();
+        }
+        container.querySelectorAll('.vchip').forEach(c=>c.classList.remove('on'));
+        d.classList.add('on'); modeLabel();
+      };
+      chips.appendChild(d);
+    });
+    row.appendChild(chips); container.appendChild(row);
+  });
+}
+function buildChips(){
+  buildChipGroup(document.getElementById('groundGrid'), GROUND_GROUPS, 'ground');
+  buildChipGroup(document.getElementById('blockGrid'),  BLOCK_GROUPS,  'block');
+  buildChipGroup(document.getElementById('markGrid'),   MARK_GROUPS,   'mark');
+  document.querySelectorAll('[data-mode]').forEach(el=>{
+    el.onclick=()=>{mode=el.dataset.mode;syncModeChips();modeLabel();};
+  });
+}
+function syncModeChips(){
+  document.querySelectorAll('[data-mode]').forEach(c=>c.classList.toggle('on',c.dataset.mode===mode));
+}
+function modeLabel(){
+  document.getElementById('hudBrush').textContent = mode==='mark'
+    ? ('标记 '+selM.label)
+    : (mode==='block'?'—':selG.label) + ' + ' + (mode==='ground'?'—':selB.label);
+}
+document.getElementById('brush').oninput=e=>{brush=+e.target.value;document.getElementById('brushVal').textContent=brush;};
+
+/* === 草稿：磁盘优先（本地服务），浏览器存储仅作双击打开的降级 ===
+   🔴 2026-12-08 事故：草稿只存 localStorage，页面一重载就没了，且失败静默。
+   现在：服务模式 POST /api/draft 写 Tools/GridMapEditor.draft.json；任何失败都明着报。 */
+const DISK = (location.protocol==='http:'||location.protocol==='https:');
+let writeChain=Promise.resolve();
+function setSaveState(text,bad){
+  const el=document.getElementById('saveState');
+  el.textContent=text;
+  el.style.color=bad?'#ff8a8a':'var(--ok)';
+}
+function draftDoc(){ return {v:3,chapter:1,cols:COLS,rows:ROWS,cells:toFlat(cells),t:Date.now()}; }
+function stamp(t){ return new Date(t||Date.now()).toLocaleTimeString('zh-CN',{hour12:false}); }
+
+function saveDraft(msg,withHistory){
+  const doc=draftDoc();
+  writeChain=writeChain.then(async()=>{
+    if(DISK){
+      try{
+        const url=withHistory?'/api/draft?history=1':'/api/draft';
+        const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(doc)});
+        const j=await r.json().catch(()=>({}));
+        if(!r.ok||!j.ok) throw new Error(j.reason||('HTTP '+r.status));
+        setSaveState('✔ 已写磁盘 '+stamp(doc.t)+(j.backed?' · 已留历史 '+j.backed:'')+' · Tools/GridMapEditor.draft.json');
+        if(j.backed) refreshHistory();
+        if(msg) toast(msg);
+        return true;
+      }catch(e){
+        setSaveState('❌ 磁盘写入失败：'+e.message+'（本次改动没存上！）',true);
+        if(msg) toast('保存失败：'+e.message);
+        return false;
+      }
+    }
+    try{
+      localStorage.setItem(DRAFT_KEY,JSON.stringify(doc));
+      setSaveState('⚠ 仅存浏览器 '+stamp(doc.t)+' · 建议用本地服务打开');
+      if(msg) toast('已存浏览器（不稳，建议用本地服务）');
+      return true;
+    }catch(e){
+      setSaveState('❌ 浏览器存储不可用：'+e.message+'（本次改动没存上！）',true);
+      if(msg) toast('保存失败：'+e.message);
+      return false;
+    }
+  }).catch(()=>false);
+  return writeChain;
+}
+
+function applyDraft(d){
+  if(d.cols!==COLS||d.rows!==ROWS) throw new Error('草稿尺寸与当前地图不符（'+d.cols+'×'+d.rows+'）');
+  cells=normalizeCells(d.cells);
+}
+
+async function loadDraft(){
+  // 1) 磁盘草稿（本地服务）
+  if(DISK){
+    try{
+      const r=await fetch('/api/draft',{cache:'no-store'});
+      if(r.ok){
+        const d=await r.json();
+        if(d&&d.cells){
+          applyDraft(d);
+          setSaveState('✔ 已恢复磁盘草稿 '+stamp(d.t)+' · 改动自动写盘');
+          return true;
+        }
+      }
+    }catch(e){ setSaveState('⚠ 读磁盘草稿失败：'+e.message,true); }
+  }
+  // 2) 浏览器草稿（双击打开 / 旧版迁移）
+  try{
+    let raw=localStorage.getItem(DRAFT_KEY);
+    if(!raw) raw=localStorage.getItem('gridmap_editor_ch1_draft_v2');
+    if(!raw) return false;
+    const d=JSON.parse(raw);
+    applyDraft(d);
+    if(DISK) saveDraft();   // 顺手迁到磁盘，以后不再依赖浏览器
+    else setSaveState('⚠ 已恢复浏览器草稿 '+stamp(d.t)+' · 建议用本地服务打开');
+    return true;
+  }catch(e){
+    // 🔴 绝不静默吞掉：保留原始草稿，界面明着提示
+    setSaveState('❌ 草稿读取失败：'+e.message+'（原草稿已保留，没被覆盖）',true);
+    return false;
+  }
+}
+function clearDraft(){
+  if(DISK){
+    fetch('/api/reset',{method:'POST'}).then(r=>r.json()).then(j=>{
+      setSaveState(j.backed?('已恢复初始版 · 清稿前的草稿已存为历史 '+j.backed):'已恢复初始版');
+      refreshHistory();
+    }).catch(e=>setSaveState('清草稿失败：'+e.message,true));
+  }
+  try{localStorage.removeItem(DRAFT_KEY);}catch(e){}
+}
+document.getElementById('save').onclick=()=>saveDraft('草稿已写到磁盘 + 留了一份历史副本，刷新/重开自动恢复',true);
+
+/* === 历史存档：列出 / 恢复 / 下载 === */
+let histNames=[];
+async function refreshHistory(){
+  const el=document.getElementById('histList');
+  if(!DISK){ el.textContent='（双击 HTML 模式无历史存档，请用本地服务打开）'; return; }
+  try{
+    const r=await fetch('/api/status',{cache:'no-store'});
+    const d=await r.json();
+    histNames=(d.history||[]).slice().reverse();  // 最新在前
+    if(!histNames.length){ el.textContent='（暂无历史，点上方「保存草稿」即留一份）'; return; }
+    el.innerHTML='';
+    for(const name of histNames){
+      const row=document.createElement('div');row.className='histitem';
+      const nm=document.createElement('span');nm.className='hn';nm.textContent=name;
+      nm.title='点名称恢复这份到当前草稿';
+      nm.onclick=()=>restoreHistory(name);
+      const dn=document.createElement('button');dn.className='hb';dn.textContent='⬇';
+      dn.title='下载这份历史 JSON';
+      dn.onclick=()=>downloadHistory(name);
+      row.appendChild(nm);row.appendChild(dn);el.appendChild(row);
+    }
+  }catch(e){ el.textContent='读取历史失败：'+e.message; }
+}
+async function restoreHistory(name){
+  if(!confirm('把历史副本「'+name+'」恢复为当前草稿？\n当前草稿也会先留一份历史，可再切回来。'))return;
+  try{
+    const r=await fetch('/api/history/restore',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({name:name})});
+    const j=await r.json();
+    if(!r.ok||!j.ok)throw new Error(j.reason||('HTTP '+r.status));
+    const h=await fetch('/api/draft',{cache:'no-store'});
+    const d=await h.json();
+    applyDraft(d);draw();syncBtns();
+    setSaveState('✔ 已恢复历史 '+name+' · 当前稿已另存一份历史');
+    toast('已恢复 '+name);
+    refreshHistory();
+  }catch(e){ setSaveState('❌ 恢复失败：'+e.message,true); }
+}
+async function downloadHistory(name){
+  try{
+    const r=await fetch('/api/history/'+encodeURIComponent(name),{cache:'no-store'});
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    const text=await r.text();
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([text],{type:'application/json'}));
+    a.download=name;a.click();URL.revokeObjectURL(a.href);
+    toast('已下载 '+name);
+  }catch(e){ toast('下载失败：'+e.message); }
+}
+document.getElementById('histRefresh').onclick=refreshHistory;
+document.getElementById('histExport').onclick=()=>{
+  if(!histNames.length){toast('先刷新历史列表');return;}
+  downloadHistory(histNames[0]);  // 默认最新一份
+};
+
+/* === 撤销 / 重做 / 复位 === */
+function syncBtns(){
+  document.getElementById('undo').disabled=undoStack.length===0;
+  document.getElementById('redo').disabled=redoStack.length===0;
+}
+document.getElementById('undo').onclick=()=>{
+  const batch=undoStack.pop(); if(!batch)return;
+  redoStack.push(batch.map(t=>({i:t.i,old:[...cells[t.i]]})));
+  batch.forEach(t=>cells[t.i]=t.old);   // Boss 唯一化可能一次改多格，整批回退
+  draw(); syncBtns(); saveDraft();
+};
+document.getElementById('redo').onclick=()=>{
+  const batch=redoStack.pop(); if(!batch)return;
+  undoStack.push(batch.map(t=>({i:t.i,old:[...cells[t.i]]})));
+  batch.forEach(t=>cells[t.i]=t.old);
+  draw(); syncBtns(); saveDraft();
+};
+document.getElementById('reset').onclick=()=>{
+  if(!confirm('恢复为初始版？当前草稿会先存成历史副本（可找回），然后清空。'))return;
+  cells=BASECELLS.map(x=>[x[0],x[1],x[2],x[3],x[4]||0]);
+  undoStack.length=0;redoStack.length=0;clearDraft();draw();syncBtns();
+  toast('已恢复初始版，清稿前的草稿已存历史');
+};
+
+/* === 导出 / 导入 === */
+function toast(msg){
+  const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');
+  clearTimeout(toast._t);toast._t=setTimeout(()=>t.classList.remove('show'),1800);
+}
+document.getElementById('export').onclick=()=>{
+  const doc={v:3,chapter:1,cols:COLS,rows:ROWS,cells:toFlat(cells)};
+  const text=JSON.stringify(doc);
+  const blob=new Blob([text],{type:'application/json'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download='gridmap_edit_ch1.txt';
+  a.click();URL.revokeObjectURL(a.href);
+  const marks=cells.filter(c=>c[4]).length;
+  toast('已导出 '+cells.length+' 格（标记 '+marks+' 处）→ 覆盖到 Resources/Config/');
+};
+document.getElementById('import').onclick=()=>document.getElementById('file').click();
+document.getElementById('file').onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  const rd=new FileReader();
+  rd.onload=()=>{
+    try{
+      const d=JSON.parse(rd.result);
+      cells=normalizeCells(d.cells);
+      undoStack.length=0;redoStack.length=0;draw();syncBtns();saveDraft();toast('导入成功，已存为草稿');
+    }catch(err){alert('导入失败：'+err.message);}
+  };
+  rd.readAsText(f);
+  e.target.value='';
+};
+
+/* === 启动 === */
+function fitView(){
+  const minX=-(ROWS-1)*SX, maxX=(COLS-1)*SX;
+  const minY=0, maxY=(COLS+ROWS-2)*SY;
+  const pad=40;
+  const sx=(cv.width-pad*2)/Math.max(1,(maxX-minX));
+  const sy=(cv.height-pad*2)/Math.max(1,(maxY-minY));
+  scale=Math.min(1.0,Math.min(sx,sy));
+  const cx=(minX+maxX)/2, cy=(minY+maxY)/2;
+  offX=cv.width/2 - cx*scale;
+  offY=cv.height/2 - cy*scale;
+}
+async function init(){
+  buildChips();modeLabel();syncBtns();
+  resize();
+  fitView();
+  // 🔴 先等草稿恢复再画，避免闪一下初始版；失败时状态栏明着报错，不静默吞
+  const restored=await loadDraft();
+  ready=true;
+  draw();
+  Object.keys(IMG).forEach(k=>getImg(k));
+  refreshHistory();
+  if(restored) setTimeout(()=>toast('已恢复草稿，继续改吧'),300);
+}
+init();
+</script>
+</body>
+</html>

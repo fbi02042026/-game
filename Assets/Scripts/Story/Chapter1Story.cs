@@ -26,12 +26,9 @@ public static class Chapter1Story
     {
         var beats = new List<StoryBeat>
         {
-            // 【2026-10-18 主人报「剧情没有背景」】这段原先整段没挂 .Bg，露出底下战斗场景；
-            // 当时复用第 7 章 abyss_choice（裂隙深渊悬空石台）顶上，与第 1 章暮影森林石碑剑痕对不上。
-            // 【2026-11-13 修】改挂 Chapter1Stele（Assets/Resources/Story/Backgrounds/森林.jpg，
-            // 与 N2~N7 / 四结局背景同目录、走标准加载），后续台词与选完选项后的剧情自动沿用同一张。
-            // 断行交给 DialogueUI.WrapTextToWidth 按框宽自动排，文案不再写死换行
-            StoryDirector.Narration("击败 Boss 后，你在地上发现一道新鲜的剑痕。").Bg(StoryBackgrounds.Chapter1Stele),
+            // 【2026-12-08 主人拍板「剧情对话直接放在战斗里，不用加背景，黑色半透遮罩 30%」】
+            // 不再挂 .Bg()：战斗场景剧情直接用黑色半透遮罩，不加载场景背景图。
+            StoryDirector.Narration("击败 Boss 后，你在地上发现一道新鲜的剑痕。"),
             StoryDirector.Solo("你",
                 "有人比我早到一步。这剑痕……有点眼熟。",
                 StoryPortraits.Player),
@@ -122,8 +119,7 @@ public static class Chapter1Story
 
         var beats = new List<StoryBeat>
         {
-            StoryDirector.Solo(tuckName, "那道剑痕……是他们的。", tuckId)
-                .Bg(StoryBackgrounds.Chapter1Stele),
+            StoryDirector.Solo(tuckName, "那道剑痕……是他们的。", tuckId),
             StoryDirector.Solo("你", "你认得？", StoryPortraits.Player),
             StoryDirector.Solo(tuckName, "三个月前，有人托我下裂隙，找一支没回来的队。", tuckId),
             StoryDirector.Solo("你", "……三个月前那队？", StoryPortraits.Player),

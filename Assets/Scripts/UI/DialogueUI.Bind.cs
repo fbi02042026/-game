@@ -10,10 +10,11 @@ public partial class DialogueUI
 {
     /// <summary>
     /// 无场景背景时铺满全屏的底（有背景图时 Reveal.SetSceneBackground 会把它 SetActive(false)）。
-    /// 2026-11-12 主人拍板：纯黑 70%（不透明度 0.7），取代原深棕 (0.18,0.1,0.08,1)。
+    /// 【2026-12-08 主人拍板「剧情对话直接放在格子地图或战斗里，不用加背景，黑色半透遮罩 30%」】
+    /// 纯黑 30%（不透明度 0.3），取代原 70%。
     /// 唯一出口：prefab DialogueUI.prefab 的 Dim 用同值，改这里必须同步改 prefab，不许出现第三个值。
     /// </summary>
-    internal static readonly Color DefaultDimColor = new Color(0f, 0f, 0f, 0.7f);
+    internal static readonly Color DefaultDimColor = new Color(0f, 0f, 0f, 0.3f);
 
     public void AutoBindFromHierarchy()
     {

@@ -33,13 +33,16 @@ public partial class GridMapRun
     public event Action<int, int, bool> OnWanderRelocated;
     public event Action<int> OnExploreMilestone;
 
-    /// <summary>生成后挑初始落点：离起点够远的普通格，不站主路、不压锚点。</summary>
+    /// <summary>
+    /// 生成后挑初始落点：普通格，不站主路、不压锚点。
+    /// 🔴 2026-12-08 主人拍板 B：初始挪到出生点附近（4~6 格），进图很快就能碰到；
+    /// 找不到再放宽到 8~14 格；再没有就这一局没有游荡怪（不硬塞）。
+    /// </summary>
     public void InitWander()
     {
         _wanderCellIndex = -1;
-        if (MoveWander(12, 999)) return;
-        // 兜底：找不到 12 格外的就放宽到 6 格；再没有就这一局没有游荡怪（不硬塞）
-        MoveWander(6, 999);
+        if (MoveWander(4, 6)) return;
+        MoveWander(8, 14);
     }
 
     /// <summary>UI 画图标用：这一格是不是游荡怪蹲着。</summary>

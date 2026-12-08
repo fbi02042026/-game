@@ -101,8 +101,14 @@ public struct GridCell
     public bool visited;
     /// <summary>是否已消耗：宝箱开了 / 可选战斗打完了 / 赌格玩过了 —— 重进不再给奖励</summary>
     public bool consumed;
-    /// <summary>贴图变体序号（底块随机挑图用，纯表现）</summary>
+    /// <summary>贴图变体序号（地面底块随机挑图用，纯表现）</summary>
     public byte variant;
+    /// <summary>
+    /// 【2026-12-08】装饰贴图变体（树/石/水的形态，纯表现）与地面 variant 拆开，
+    /// 这样编辑器能把每个变体单独作为笔刷、地面与装饰可分别指定，不再共用一个序号被带着乱变。
+    /// 程序生成时同步 variant 保持原表现；仅编辑器覆盖文件会写不同的值。
+    /// </summary>
+    public byte blockVariant;
     /// <summary>
     /// 【2026-12-03 剧情/事件数据化】本格绑定的内容行号（grid_map_event.csv 的 slot，1 起；0 = 未指定）。
     /// 🔴 只给 Story / Event 格用：点格子时按它取标题/正文/图标，以后接 StoryDirector 也读它。
@@ -427,6 +433,10 @@ public static partial class GridMapDefs
         // 生成后自检：遮挡覆盖率 / 地面合法值 / 草地占比 / 主线可达（不静默）
         ValidateTerrain(map);
         ValidateLayout(map);
+
+        // 【2026-12-08】装饰变体默认跟地面变体同值 → 无编辑器文件时表现与改造前完全一致；
+        // 有编辑器文件时 GridMapEditLoader.Apply 会按格覆盖本字段，实现地面/装饰分别选图。
+        for (int i = 0; i < map.cells.Length; i++) map.cells[i].blockVariant = map.cells[i].variant;
 
         return map;
     }

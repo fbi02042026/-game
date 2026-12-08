@@ -6,7 +6,7 @@ using UnityEngine.UI;
 /// <para>· 直接克隆主界面 GuildHallUI/LeftBar/任务栏 的现成子树（含运行时按路径补好的 8 张美术图），
 ///   外观与主界面 1:1，不另画一套、不写第二份数据出口；</para>
 /// <para>· 数据只读 QuestBarData.Build()，与 QuestBarBinder 同源；文案/字号口径照抄主界面；</para>
-/// <para>· 点击三行仍走格子地图的罗盘指引（ShowGuideFromHud），不是主界面的功能页跳转；
+/// <para>· 点击三行走格子地图的指引圆点（ShowGuideFromHud，2026-12-08 起铺完圆点形象自动走过去），不是主界面的功能页跳转；
 ///   支线为空时隐藏支线行、日常补位；折叠按钮收起/展开三行+黑底；</para>
 /// <para>· 挂在 GridMapHud 下（不是 _content），拖图时不动；地图 Hide 随 HUD 一起收掉，无需归还。</para>
 /// </summary>

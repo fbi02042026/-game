@@ -282,13 +282,30 @@ public static class GridMapBattleSession
         }
         Debug.Log($"[GridMapSession] 遭遇战结束 cell={cell} won={won}，回格子地图");
 
-        // 【2026-12-05 主人拍板「里程奖励弹窗也去掉吧」】不再弹 BattleSettlementUI 结算面板，
+        // 【2026-12-05 主人拍板「里程奖励弹窗也去掉吧」】不再弹 BattleSettlementUI 里程奖励面板，
         // 直接回城恢复地图。奖励已在 ReportBattleResult / NotifyGridBattleWon 里落盘，不靠弹窗展示。
         // 【2026-12-06 修「战后回到冒险界面」】切场景前清掉回城自动开冒险的旗：
         // RestoreOnTown 里也清了一道，但 TownHubController.Start() 的 ConsumePendingAdventure
         // 可能先于 sceneLoaded 回调执行 → 旗还在 true → 自动开冒险页盖住地图。
         // 在源头（切场景前）清掉，两道保险。
         TownHubController.PendingOpenAdventure = false;
+        // 【2026-12-08 主人报「战斗完没有出现战斗结果界面」】里程奖励面板 ≠ 战斗结果界面：
+        // 胜利也要播 BattleResultScreen（战斗场景内播，看完点确定再回图），之前被整条短路掉了。
+        if (won)
+        {
+            var stats = BattleManager.Instance != null ? BattleManager.Instance.RunStats : null;
+            if (stats != null)
+            {
+                BattleResultScreen.Show(true, stats, () =>
+                {
+                    GameSceneManager.Instance?.LoadTownScene();
+                }, battleSceneOnly: true);
+                return true;
+            }
+            // RunStats 取不到（战斗管理器异常）：不硬播界面，直接回图
+            GameSceneManager.Instance?.LoadTownScene();
+            return true;
+        }
         GameSceneManager.Instance?.LoadTownScene();
         return true;
     }
@@ -322,7 +339,6 @@ public static class GridMapBattleSession
         Debug.Log("[GridMapDiag] RestoreOnTown called _returningToTown=" + _returningToTown);
         if (!_returningToTown) return;
         _returningToTown = false;
-        _resultConsumed = false;   // 回程完成：本场已消费标志归位，避免后续正常主线结算被误短路
         RefreshHook();
         // 战斗里没抓到装备（异常/空背包）就回退职业开局套，别让棋子裸着回来。
         // 【2026-12-03 主人拍板「出来也要加载 用 loading03」】回图也走一遍 loading 遮罩
@@ -336,6 +352,11 @@ public static class GridMapBattleSession
             () =>
             {
                 GridMapUI.Show(_run, _fog, costume: _costumeSnapshot ?? BuildInitialCostumeSnapshot());
+                // 🔴【2026-12-08 修「打完仗回图后点战斗格没反应」】方法上面的 RefreshHook 在 SceneLoaded
+                // 回调里调，那时 GridMapUI 还是上一座 Town 场景销毁后的旧实例（Unity null）→ 直接 return，
+                // 桥接没挂上；Show 重建的新实例上 BattleBridge 没有任何订阅者 → 回图后点战斗格只会
+                // 打「战斗桥接未接入」警告、进不了战斗。必须在 Show 之后（新实例已建）再挂一次。
+                RefreshHook();
                 // 【2026-12-04】竞技场胜利奖励提示：toast 层级 11000 > loading 10000，遮罩期也能看见。
                 // 装备已在 TryFinish 里写进存档，这里只播报，不依赖玩家点弹窗。
                 if (_pendingArenaEquip != null)

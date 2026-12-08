@@ -109,11 +109,17 @@ public partial class DialogueUI
     /// 没背景就留这层黑底，剧情窗不再裸浮在战斗画面上。
     /// 与 Hide() 的关系：Hide 关掉、下一场 Play 开头由本方法拉起 —— 一开一关都有唯一出口。
     /// 战前选择（hideFullDim=true）不走本方法：只留 ShowPersistent 的 50% 常驻底。
+    /// 【2026-12-08】每次拉起时同步刷新 alpha 为 DefaultDimColor（30%），防止 prefab 旧值 70% 残留。
     /// </summary>
     public void ShowFullDim()
     {
         var dim = transform.Find("Dim");
-        if (dim != null) dim.gameObject.SetActive(true);
+        if (dim != null)
+        {
+            var img = dim.GetComponent<Image>();
+            if (img != null) img.color = DefaultDimColor;
+            dim.gameObject.SetActive(true);
+        }
     }
 
     /// <summary>显示或清除剧情道具叠图（null = 立刻隐藏）。</summary>

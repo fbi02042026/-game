@@ -112,7 +112,10 @@ public partial class GridMapRun
     /// <summary>生成并开启一局：内部调 GridMapDefs.Generate，落点为起点，任务索引从 0 起。</summary>
     public static GridMapRun Generate(int chapterId, int seed)
     {
-        var run = new GridMapRun(GridMapDefs.Generate(chapterId, seed), chapterId, seed);
+        var data = GridMapDefs.Generate(chapterId, seed);
+        // 【2026-12-08 地图编辑器】可选：用编辑器导出的表现层覆盖地面/装饰（无文件则保持程序生成）
+        GridMapEditLoader.Apply(data, chapterId);
+        var run = new GridMapRun(data, chapterId, seed);
         run.InitWander();   // 【2026-12-03 探索层】游荡精英初始落点：离起点远、避开主路与锚点
         run.InitCritters();   // 【2026-12-03 小生物】按 critter_spawn 表全图撒 8~12 只装饰小动物（避开游荡格）
         run.InitMonsters();   // 【2026-12-07 地块小怪】主线可见怪（按区域/等级分档，越深越强）+ 探索区隐形伏击

@@ -76,9 +76,9 @@ public partial class GridMapUI
         // 这一帧 TickWalkActors 拿到 walking=false → 棋子切 IDLE 动画，位置却还在朝旧目标滑 → 看着就是待机滑步。
         // 这里立刻拉回 true，CoWalk 首行再写一次也无妨，保证重启期间动画不闪 IDLE。
         _walking = true;
-        // 【2026-12-06 主人报「点击地块还是没有出现路线」】闲置 3 秒自动罗盘(_autoGuide 未手动触发)
+        // 【2026-12-06 主人报「点击地块还是没有出现路线」】闲置 3 秒自动指引(_autoGuide 未手动触发)
         // 会在玩家走第一步时 ClearPath，把点击刚铺的整条圆点清掉（路线只闪一帧）。
-        // 手动点格 = 接管指引：作废闲置罗盘，路线保留到走完（手动罗盘走 ApplyQuestGuide 那条路，不从这里进）。
+        // 手动点格 = 接管指引：作废闲置指引，路线保留到走完（手动指引走 ApplyQuestGuide 那条路，不从这里进）。
         _autoGuide = false;
         _guideManuallyTriggered = false;
         ClearPath();

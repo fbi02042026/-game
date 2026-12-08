@@ -115,9 +115,8 @@ public static class ChapterStoryBeats
     {
         var beats = new List<StoryBeat>
         {
-            // 【2026-11-11 背景校对】战前剧情补挂本章背景（图早已在 WarmupChapterAssets 预热，此前只给战后用）：
-            // 挂图后自带地点揭示黑场（大字取 StoryBackgrounds.DisplayName）；战后 N 同 ID → 同景续话不重复黑场。
-            StoryDirector.Narration("幽冥墓园：城外的旧墓园，三年前起埋着的东西开始往外爬。").Bg(StoryBackgrounds.GraveSeven),
+            // 【2026-12-08 主人拍板「剧情对话直接放在战斗里，不用加背景，黑色半透遮罩 30%」】
+            StoryDirector.Narration("幽冥墓园：城外的旧墓园，三年前起埋着的东西开始往外爬。"),
             StoryDirector.Narration("你想起艾丽娅曾说过——『这片园里埋着以前的冒险者。公会对外说是地脉波动——你信吗？』"),
             StoryDirector.Solo("你", "第八支小队之前的七支，全都进过裂缝。一个都没回来。", StoryPortraits.Player),
             StoryDirector.Narration("她那时还说——『所以我们才要走到最里面，看看他们到底碰上了什么。』"),
@@ -143,8 +142,8 @@ public static class ChapterStoryBeats
     {
         var beats = new List<StoryBeat>
         {
-            // 【2026-11-11 背景校对】同 Pre2：补挂本章背景（预热过但没用上）。
-            StoryDirector.Narration("晨曦草原：裂隙第二层的风车草原。叶片一圈三年，替谁数着日子。").Bg(StoryBackgrounds.Windmill),
+            // 【2026-12-08】不再挂 .Bg()：战斗场景剧情用黑色半透遮罩。
+            StoryDirector.Narration("晨曦草原：裂隙第二层的风车草原。叶片一圈三年，替谁数着日子。"),
             // 【2026-11-01 主人拍板「不要回顾剧情这个模式，改成关卡里的」】c4_field 两句并入战前
             StoryDirector.Narration("草原的风里混着铁锈味，那是更远处的战火被吹了过来。"),
             StoryDirector.Narration("你在草根下捡到一块木牌，背面刻着一个名字，笔画很新。"),
@@ -159,7 +158,7 @@ public static class ChapterStoryBeats
         var beats = new List<StoryBeat>
         {
             // 【2026-11-11 背景校对】同 Pre2：补挂本章背景（黑场大字「搁浅的补给船」，与首句文案正好衔接）。
-            StoryDirector.Narration("你想起艾丽娅说过——『三条岔路在海岛遗迹汇合。那艘补给船的残骸是新的，最多三个月。』").Bg(StoryBackgrounds.WreckShip),
+            StoryDirector.Narration("你想起艾丽娅说过——『三条岔路在海岛遗迹汇合。那艘补给船的残骸是新的，最多三个月。』"),
             StoryDirector.Solo("你", "三个月前……正好是我们转正的月份。", StoryPortraits.Player),
             StoryDirector.Narration("她那时还说——『怪物越来越像被赶过来的。有什么东西在深处催它们。』"),
         };
@@ -252,7 +251,7 @@ public static class ChapterStoryBeats
     {
         var beats = new List<StoryBeat>
         {
-            StoryDirector.Narration("墓园最里侧有一排没有名字的公会墓碑。你数了数，一共七块。").Bg(StoryBackgrounds.GraveSeven),
+            StoryDirector.Narration("墓园最里侧有一排没有名字的公会墓碑。你数了数，一共七块。"),
             StoryDirector.Narration("碑上的日期一块挨一块往下排，间隔都是三年：十七年前、十四年前、十一年前……只有最后一块是三个月前。"),
             StoryDirector.Solo("你", "……七块。", StoryPortraits.Player),
             StoryDirector.Narration("十一年前那块刻了名字：「M. 灰鸦小队 记录员」。再往旁边挪一步，还有第八块——空的。"),
@@ -293,7 +292,7 @@ public static class ChapterStoryBeats
 
         var beats = new List<StoryBeat>
         {
-            StoryDirector.Narration("遗迹深处的藤蔓后面，居然有一处收拾干净的营地。篝火还热着。").Bg(StoryBackgrounds.MelissaCamp),
+            StoryDirector.Narration("遗迹深处的藤蔓后面，居然有一处收拾干净的营地。篝火还热着。"),
             StoryDirector.Solo("?", "别动。你踩到我第二道线了。", StoryPortraits.Melissa).Shake(),
             StoryDirector.Narration("一个头发花白的女人从阴影里出来，手里攥着一支笔，不是刀。"),
             StoryDirector.Solo("?", "我等了三天才等到下一个活人走进来。坐下，先别问，我写字慢。", StoryPortraits.Melissa),
@@ -334,7 +333,7 @@ public static class ChapterStoryBeats
     {
         var beats = new List<StoryBeat>
         {
-            StoryDirector.Narration("风车停住了。不是坏了——它的叶片正对着某个位置，像是被谁按下暂停键。").Bg(StoryBackgrounds.Windmill),
+            StoryDirector.Narration("风车停住了。不是坏了——它的叶片正对着某个位置，像是被谁按下暂停键。"),
             StoryDirector.Narration("齿轮上刻的不是图腾，是刻度。一圈三年。"),
             StoryDirector.Solo("你", "这不是用来稳定裂缝的设备。", StoryPortraits.Player),
             StoryDirector.Narration("轴上还有一列没刻完的名字。最后两个是空的。再往下，有一道新的划痕——"),
@@ -367,7 +366,7 @@ public static class ChapterStoryBeats
     {
         var beats = new List<StoryBeat>
         {
-            StoryDirector.Narration("搁浅的补给船歪在礁石里。舱门是被人从里面撬开的。").Bg(StoryBackgrounds.WreckShip),
+            StoryDirector.Narration("搁浅的补给船歪在礁石里。舱门是被人从里面撬开的。"),
             StoryDirector.Narration("补给箱码得整整齐齐，箱面编号你能背出来——那是她的队号。"),
             StoryDirector.Solo("你", "她不是去执行普通委托吗。", StoryPortraits.Player),
             StoryDirector.Narration("箱底压着一张纸条，纸是新的。上面只有一个名字：——M"),
@@ -415,7 +414,7 @@ public static class ChapterStoryBeats
         var beats = new List<StoryBeat>
         {
             // 【2026-11-11 主人拍板「不要出现简化不明白的词」】「黑曜结构/搏动」改直白；首次见沉座本体加震屏。
-            StoryDirector.Narration("洞穴正中悬着一块漆黑的石头，一鼓一缩，像在替什么人喘气。").Bg(StoryBackgrounds.ThroneSeat).Shake(),
+            StoryDirector.Narration("洞穴正中悬着一块漆黑的石头，一鼓一缩，像在替什么人喘气。").Shake(),
             StoryDirector.Narration("周围散落着更旧的战斗痕迹。十四年前的盾。十一年前那批的箭。"),
             StoryDirector.Solo("你", "简报里写的『沉座』，就是这东西。它是把椅子——等着人坐上去。", StoryPortraits.Player),
             StoryDirector.Narration("你在十一年前的那堆残骸里翻到半张烧过的纸。只剩两行字："),
@@ -459,7 +458,7 @@ public static class ChapterStoryBeats
     {
         var beats = new List<StoryBeat>
         {
-            StoryDirector.Narration("黑雾从她身上崩散。她软下去，你把她接住。").Bg(StoryBackgrounds.AbyssChoice).Shake(),
+            StoryDirector.Narration("黑雾从她身上崩散。她软下去，你把她接住。").Shake(),
             StoryDirector.Solo("艾丽娅", "……你追到这儿来了。真笨。", StoryPortraits.Xiaomei),
             StoryDirector.Solo("艾丽娅", "听我说，别浪费时间。它不是想杀我们——", StoryPortraits.Xiaomei),
             StoryDirector.Solo("艾丽娅", "它是想让我坐上去。坐进那个沉座。", StoryPortraits.Xiaomei),
@@ -587,7 +586,7 @@ public static class ChapterStoryBeats
         {
             // 【2026-10-31 修】原来固定用 EndHappy 背景 +「庆功宴摆了三天」，但选 C 的《留下的是她》
             // 里艾丽娅已经坐进沉座，不可能有庆功宴。改成中性场景（公会大厅、长桌没撤），任何结局都接得住。
-            StoryDirector.Narration("回城后的第三个夜里，公会大厅的长桌还没撤。你弯腰捡东西时，在桌底摸到一张没写完的领用单。").Bg(StoryBackgrounds.GuildHall),
+            StoryDirector.Narration("回城后的第三个夜里，公会大厅的长桌还没撤。你弯腰捡东西时，在桌底摸到一张没写完的领用单。"),
             StoryDirector.Narration("装填人一栏，签着一个花体的 M。日期从十一年前排到三个月前——中间没断过。"),
             StoryDirector.Solo("你", "……十一年。每一支进裂隙的队伍，箱子都是同一个人装的？", StoryPortraits.Player),
             StoryDirector.Solo("你", "这账要是真的，公会大门上那块『英魂长存』的匾，怕是要换个挂法。", StoryPortraits.Player),
@@ -689,7 +688,7 @@ public static class ChapterStoryBeats
 
     static void BuildHappy(List<StoryBeat> b)
     {
-        b.Add(StoryDirector.Narration("沉座在你面前碎成八瓣。第八块空碑，终于不用刻名字了。").Bg(StoryBackgrounds.EndHappy).Shake());
+        b.Add(StoryDirector.Narration("沉座在你面前碎成八瓣。第八块空碑，终于不用刻名字了。").Shake());
         b.Add(StoryDirector.Solo("艾丽娅", "结束了。对我们来说，结束了。", StoryPortraits.Xiaomei));
         b.Add(StoryDirector.Narration("你们拼命往回跑。跑出口的时候天亮得刺眼。"));
         b.Add(StoryDirector.Solo("艾丽娅", "……三枚铜板。我还没还。", StoryPortraits.Xiaomei));
@@ -702,7 +701,7 @@ public static class ChapterStoryBeats
 
     static void BuildBadHome(List<StoryBeat> b)
     {
-        b.Add(StoryDirector.Narration("你先把她背了回去。剩下的那段路，你一个人又走了一遍。").Bg(StoryBackgrounds.EndBadHome));
+        b.Add(StoryDirector.Narration("你先把她背了回去。剩下的那段路，你一个人又走了一遍。"));
         b.Add(StoryDirector.Narration("她确实活下来了。医官说恢复得不错。"));
         b.Add(StoryDirector.Narration("只是从那以后，她每隔几天就会忘记一件事。先是裂隙里的名字，再是阿尔托的全名。"));
         b.Add(StoryDirector.Solo("艾丽娅", "……今天我是不是又问过你一遍，我欠你多少钱？", StoryPortraits.Xiaomei));
@@ -714,7 +713,7 @@ public static class ChapterStoryBeats
 
     static void BuildBadGate(List<StoryBeat> b)
     {
-        b.Add(StoryDirector.Narration("折返到巨岩深窟的洞窟时，她坐了上去。黑石合拢成椅背的那一刻，她回头看了你最后一眼。").Bg(StoryBackgrounds.EndBadGate).Shake());
+        b.Add(StoryDirector.Narration("折返到巨岩深窟的洞窟时，她坐了上去。黑石合拢成椅背的那一刻，她回头看了你最后一眼。").Shake());
         b.Add(StoryDirector.Narration("裂隙真的止住了。王国今年没有新的裂缝记录。公会照常发任务、照常清点人数、照常涨价。"));
         b.Add(StoryDirector.Solo("会长", "牺牲少数保全多数——这就是结算方式。", StoryPortraits.GuildMaster));
         b.Add(StoryDirector.Solo("你", "她的名字，写进去吗。", StoryPortraits.Player));
@@ -725,7 +724,7 @@ public static class ChapterStoryBeats
 
     static void BuildTrue(List<StoryBeat> b)
     {
-        b.Add(StoryDirector.Narration("沉座崩解的最后，你看到一个不属于这里的东西卡在碎裂的晶体里——一张叠了十一年的纸条。").Bg(StoryBackgrounds.EndTrue).Shake());
+        b.Add(StoryDirector.Narration("沉座崩解的最后，你看到一个不属于这里的东西卡在碎裂的晶体里——一张叠了十一年的纸条。").Shake());
         // 【2026-11-29 修编号】上一拍是「叠了十一年的纸条」＝十一年前那支＝灰鸦小队
         //（N2 第三块碑「M. 灰鸦小队 记录员」、C04 灰鸦墓志）；全文无「第九支」设定，按真源改。
         b.Add(StoryDirector.Solo("梅莉莎", "那是我塞的。灰鸦小队的箱子。", StoryPortraits.Melissa));

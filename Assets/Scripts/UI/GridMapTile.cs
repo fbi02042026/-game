@@ -22,8 +22,9 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
     /// </summary>
     public const float BlockLift = 26f;
     /// <summary>
-    /// 【2026-12-06 主人拍板「石门再往上移一点」】门图在通用 BlockLift(26) 之上的额外上抬（px）。
-    /// 12-06 门图 0.5→0.8 放大后底边会自然下沉约 38px，上抬把拱门拉回视觉中心。只作用于 entry/bossgate 门格。
+    /// 【历史常量 · 12-06 拍板、12-08 停用】门图在通用 BlockLift(26) 之上的额外上抬（px）。
+    /// 🔴 2026-12-08 主人反馈「Boss 门地块怎么在地块上面」：门图改为贴地，Bind 里已不再读取本常量。
+    /// 保留仅为历史痕迹 / 兼容外部引用，正常渲染路径不使用（死字段说明）。
     /// </summary>
     public const float GateLiftExtra = 20f;
     // 【2026-12-06 主人「营地什么的图标再大一点」】82→96 / 122→142（约 +17%），
@@ -72,7 +73,7 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
     // 0 = 完全不显示（波前还没到），1 = 正常大小。显现时整格各层一起从 0 放大弹出。
     float _blockBaseScale = 1f;
     float _appear = 1f;
-    // 【2026-12-06 更新】当前格的装饰层上移量：普通装饰 26；entry/bossgate 门图 26+GateLiftExtra（Bind 里叠加）。
+    // 【2026-12-08 更新】当前格的装饰层上移量：普通装饰 26；水 0；entry/bossgate 门图 0（贴地，见 Bind）。
     float _blockLift = BlockLift;
     // 迷雾状态与两个固有压暗口径分开存，颜色统一在 ApplyTint 合成，互不覆盖
     GridFogState _fogState = GridFogState.Visible;
@@ -189,10 +190,12 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
         // 【2026-12-04 主人二次拍板】门图要在装饰层"跟其他装饰一样"处理：统一用 BlockLift 上移。
         // 【2026-12-04 主人反馈】水面是平的，不应上移：Water → 0（贴地），其余装饰 → BlockLift(26)。
         _blockLift = cell.blockKind == GridBlockKind.Water ? 0f : BlockLift;
-        // 【2026-12-06 主人拍板「石门再往上移一点」】门格在通用上移之上再抬 GateLiftExtra；
-        // 普通装饰（树/石/崖/水）不受影响。
+        // 【2026-12-08 主人反馈「Boss 门地块怎么在地块上面」】门图贴地：上抬归零，与周围地块齐平。
+        // 历史：12-04 挪到装饰层 +BlockLift(26)，12-06 再 +GateLiftExtra(20) = 抬 46px。
+        // 门图仍走装饰层（门洞下垫草地不变，不双影），只是这一层位移归零。
+        // GateLiftExtra 常量保留但不再使用（历史拍板痕迹，勿删，避免其它引用失效）。
         if (cell.groundKind == GridGroundKind.Entry || cell.groundKind == GridGroundKind.BossGate)
-            _blockLift += GateLiftExtra;
+            _blockLift = 0f;
         _appear = 1f;
         Root.anchoredPosition = basePos;
         if (Root != null) Root.localScale = Vector3.one;
@@ -210,7 +213,10 @@ public class GridMapTile : MonoBehaviour, IPointerClickHandler, ICanvasRaycastFi
         if (_block != null)
         {
             _block.sprite = block;
-            _block.enabled = block != null;
+            // 🔴 2026-12-08 主人反馈「任务标志在装饰上面」：有事件图标的格不画装饰，
+            // 图标不再浮在树/石/水上（生成时随机撒的装饰没排除任务格）。
+            // 门图（Entry/BossGate）本身无图标，不受影响，仍走装饰层贴地。
+            _block.enabled = block != null && icon == null;
             float s = blockScale <= 0f ? 1f : blockScale;
             _blockBaseScale = s;
             _blockRt.localScale = new Vector3(s, s, 1f);   // Bind 统一满显；显现动画由 SetAppear 之后驱动

@@ -143,7 +143,8 @@ public static class IslandStoryBeats
 
         var beats = new List<StoryBeat>
         {
-            StoryDirector.Narration(t.Narration).Bg(BgId(islandId)),
+            // 【2026-12-08 主人拍板「剧情对话直接放在战斗里，不用加背景，黑色半透遮罩 30%」】
+            StoryDirector.Narration(t.Narration),
             StoryDirector.Narration(t.Note),
             StoryDirector.Solo("你", t.YouLine, StoryPortraits.Player),
         };

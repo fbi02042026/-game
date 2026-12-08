@@ -146,6 +146,9 @@ public partial class GridMapUI
         // 支线蓝款/其它图标一律不动；在 IconSizeOf 的 MaxWidth 截断之后乘，确保真·两倍。
         // 【2026-12-07 主人「任务标志太大缩小20%」】2f → 1.6f（原放大值 ×0.8）。
         if (kind == GridCellKind.Story) size *= 1.6f;
+        // 【2026-12-08 主人「精英和BOSS 营地这一批图片放大50%」】精英/Boss/营地 ×1.5，
+        // 商店/休息/剧情/事件等其它图标一律不动；宝箱走独立实体尺寸也不动。
+        else if (kind == GridCellKind.Elite || kind == GridCellKind.Boss || kind == GridCellKind.Camp) size *= 1.5f;
         _iconSizes[kind] = size;
     }
 
@@ -168,8 +171,9 @@ public partial class GridMapUI
         if (_tiles == null || _tiles.Length == 0) return null;
         switch (cell.groundKind)
         {
-            case GridGroundKind.Bare:      return _tiles[6 + cell.variant % 2];              // bare_01/02
-            case GridGroundKind.Stone:     return _tiles[11 + cell.variant % 2];             // stone_01/02
+            // 【2026-12-08 变体全开放】裸土 5 种 / 石路 3 种全可选；编辑器按 variant 直接选图
+            case GridGroundKind.Bare:      return _tiles[6 + cell.variant % 5];              // bare_01~05
+            case GridGroundKind.Stone:     return _tiles[11 + cell.variant % 3];             // stone_01~03
             case GridGroundKind.BareEdge:  return _tiles[cell.variant % 2 == 0 ? 8 : 10];    // bare_03/05
             case GridGroundKind.StoneEdge: return _tiles[13];                                // stone_03
             // 【2026-12-04 主人二次拍板】门图从地面层挪到装饰层画（跟树石一样上移 BlockLift）。
@@ -198,9 +202,10 @@ public partial class GridMapUI
         if (_blocks == null || _blocks.Length == 0) return null;
         switch (cell.blockKind)
         {
-            case GridBlockKind.Tree:  return _blocks[3 + cell.variant % 3]; // tree_01~03
-            case GridBlockKind.Rock:  return _blocks[1 + cell.variant % 2]; // rock_01/02
-            case GridBlockKind.Water: return _blocks[6 + cell.variant % 2]; // water_01/02
+            // 【2026-12-08】装饰用独立 blockVariant（编辑器可逐格指定树/石/水形态，不再跟地面变体串）
+            case GridBlockKind.Tree:  return _blocks[3 + cell.blockVariant % 3]; // tree_01~03
+            case GridBlockKind.Rock:  return _blocks[1 + cell.blockVariant % 2]; // rock_01/02
+            case GridBlockKind.Water: return _blocks[6 + cell.blockVariant % 2]; // water_01/02
             case GridBlockKind.Cliff: return _blocks[0];                    // cliff_01
             default:                  return null;                          // None：不叠
         }
@@ -318,6 +323,20 @@ public partial class GridMapUI
 
         bool tilesChanged = false;
 
+        // 【2026-12-08 岛外云】先回收「不再是 Void / 已滚出视口」的云，再在绑定循环里逐格 ensure。
+        // 与区域锁云同一节奏（先 Sweep 后 Ensure），保证云节点不会只增不减。
+        if (_islandCloud != null)
+        {
+            _islandCloud.Sweep(
+                idx => data.cells[idx].groundKind == GridGroundKind.Void,
+                (cc, cr) =>
+                {
+                    Vector2 p = TileCenter(cc, cr);
+                    return p.x >= bounds.xMin && p.x <= bounds.xMax && p.y >= bounds.yMin && p.y <= bounds.yMax;
+                },
+                data.cells.Length, data.cols);
+        }
+
         // 先回收视口外的节点（含 1 格外扩的余量）
         for (int i = _active.Count - 1; i >= 0; i--)
         {
@@ -340,7 +359,12 @@ public partial class GridMapUI
             if (_activeIndices.Contains(i)) continue;
             // 【2026-12-07 岛形轮廓】岛外格（groundKind=Void）整格不建 tile → 完全透明露出章节背景，
             // 形成浮空岛悬空效果；不绑定就不会画地面/遮挡/图标/雾（比逐个 sprite 返回 null 更干净）。
-            if (data.cells[i].groundKind == GridGroundKind.Void) continue;
+            if (data.cells[i].groundKind == GridGroundKind.Void)
+            {
+                // 【2026-12-08 主人「云托着地块」】岛外格不建地块，改铺一朵云（位置偏下）。
+                if (_islandCloud != null) _islandCloud.EnsureForCell(i % data.cols, i / data.cols, i, c);
+                continue;
+            }
 
             GridMapTile tile = AcquireTile();
             // 【2026-12-03 主人拍板】值钱死胡同的路口借现有事件图当"里面有东西"暗示，不新增美术

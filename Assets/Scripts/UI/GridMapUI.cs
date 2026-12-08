@@ -82,7 +82,9 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
     float _pulseAlpha;
     bool _dragging;
 
-    /// <summary>主线圆点罗盘：手动点当前主线节点后点亮，每走一步按新位置重算；进图默认关。</summary>
+    /// <summary>主线指引圆点：手动点当前主线节点后点亮，每走一步按新位置重算；进图默认关。
+    /// 🔴 2026-12-08 主人澄清：「罗盘」专指遇敌概率减半的付费道具（GridMapRun.CompassRemain），
+    /// 与本字段无关；本字段一律叫「指引圆点」。</summary>
     bool _autoGuide;
     /// <summary>当前指引格不可达只报一次（换目标时复位），避免每步刷屏。</summary>
     bool _guideUnreachableLogged;
@@ -160,6 +162,8 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         ui._regionLock = new GridMapRegionLock(run.Data, run.QuestCount);
         ui._keyWallet = new GridMapKeyWallet(ui._regionLock);
         if (ui._regionCloud != null) ui._regionCloud.ResetAll();
+        // 【2026-12-08 岛外云】换章 / 重进：旧章的云按旧格心绑定，必须先归还池。
+        if (ui._islandCloud != null) ui._islandCloud.ResetAll();
         ui.Subscribe();
         ui.gameObject.SetActive(true);
         ui.transform.SetAsLastSibling();
@@ -324,8 +328,9 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         // 🔴 分层容器：地面 / 装饰 / 图标 / 角色 / 迷雾，层间固定顺序，层内再按深度排序。
         BuildLayerContainers();
         // 🔴 区域锁云层：挂在 _content 下、在图标层之上（按格心铺展），在 Actor 之下。
-        // siblingIndex=3 → Ground(0)/Block(1)/Icon(2) 之后、Critter 之前。
-        _regionCloud = GridMapRegionCloud.Create(_content, 3);
+        // 【2026-12-08 岛外云落地后层数+1】siblingIndex 3→4：
+        // IslandCloud(0)/Ground(1)/Block(2)/Icon(3) 之后、Critter(4) 之前。
+        _regionCloud = GridMapRegionCloud.Create(_content, 4);
         BuildWalkActors();
 
         // 飘动的云 + 云形半透阴影（2026-12-03 主人要求）：屏幕空间层，挂 Viewport 下、Content 之后，
@@ -540,8 +545,12 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
     }
 
     /// <summary>
-    /// 【2026-12-05 指引箭头】点 HUD 任务条 → 亮罗盘指引当前主线任务。
-    /// 手动触发后走路不自动清（区别于静止 3 秒自动亮）。
+    /// 【2026-12-05 指引箭头】点 HUD 任务条 → 铺指引圆点指向当前主线任务。
+    /// 【2026-12-08 主人拍板「点主线任务条给指引 形象会自动走」】铺完圆点立刻沿 A* 自动走过去：
+    /// 走 StartWalkTo 同一条链路（点哪走哪：圆点整条常驻、每步正常结算、
+    /// 路上踩到必打格停下开打、走到格心再弹任务卡；走不过去弹 toast）。
+    /// 🔴 术语口径：「罗盘」只属于遇敌概率减半的付费道具（GridMapRun.CompassRemain），
+    /// 与指引无关；这里铺的统一叫「指引圆点」。
     /// </summary>
     public void ShowGuideFromHud()
     {
@@ -552,11 +561,12 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         _guideManuallyTriggered = true;
         _standStillTime = 0f;
         AutoGuideToCurrentQuest();
+        StartWalkTo(_run.Data.questIndices[qi]);
     }
 
     /// <summary>
     /// 进图自动指向当前主线节点；章节已完成 / 任务索引越界（-1）就彻底收起指引。
-    /// <para>🔴 与「走一步即清」不同：这是罗盘，每走一步都按新位置重算，直到主线全部走完。</para>
+    /// <para>🔴 与「走一步即清」不同：这是指引圆点，每走一步都按新位置重算，直到主线全部走完。</para>
     /// </summary>
     void AutoGuideToCurrentQuest()
     {
@@ -899,7 +909,7 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         // 并保证清路线只走这一行（带 !_walking 防抖）——否则清路线类回归会复活。
         if (_autoGuide && !_guideManuallyTriggered && !_walking) { _autoGuide = false; ClearPath(); }
         // 【2026-12-06 定稿】圆点路径整条常驻到走完：走的过程中不消点、不清路线，
-        // 收尾统一由 EndWalk 清；只有主线罗盘（_autoGuide）按新位置重算剩余圆点。
+        // 收尾统一由 EndWalk 清；只有主线指引（_autoGuide）按新位置重算剩余圆点。
         if (_autoGuide) AutoGuideToCurrentQuest();
         // 🔴 走一步揭一圈；迷雾只影响渲染，不进 TryWalk 的通行判定
         if (_fog != null) _fog.RevealAt(col, row, cell.weather, _run != null && _run.Phase == DayPhase.Night);
@@ -965,32 +975,11 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
 
     void OnOptionalBattleOffered(GridMapRun.BattleAsk ask)
     {
-        // 【2026-12-06 支线线索链】线索目标不再给「绕开」：玩家已接线索并点过「前往」，
-        // 走到跟前再问一次会断链（绕开后目标 consumed，支线永远完成不了）。
-        if (_run != null && _run.SideQuestStage == GridMapRun.SideQuestTracking
-            && ask.cellIndex == _run.SideQuestTargetCell)
-        {
-            _run.AcceptOptionalBattle(ask.cellIndex);
-            return;
-        }
-        // 【2026-12-03 主人拍板】点击时确认过「过去打」的：到达不再弹第二次选择，直接迎战
-        if (ask.cellIndex == _autoAcceptOptionalIdx)
-        {
-            _autoAcceptOptionalIdx = -1;
-            _run.AcceptOptionalBattle(ask.cellIndex);
-            return;
-        }
-
-        int idx = ask.cellIndex;
-        // 【2026-12-06 主人要求】遭遇战必打：只显示「战斗」按钮，不给绕开选项。
-        GridMapPopupUI.ShowLeader(
-            ask.elite ? "精英出没" : "有敌人",
-            ask.elite ? "这头不好惹，打赢奖励丰厚。" : "前方有敌人，过去就开打。",
-            RunLoadout.TotalPower() > 0 ? RunLoadout.TotalPower().ToString() : null,
-            ask.elite ? GetIcon(GridCellKind.Elite) : _battleIcon,
-            true,   // isBattle
-            () => _run.AcceptOptionalBattle(idx),
-            mandatory: true);
+        // 🔴 2026-12-08 主人「遇到遭遇怪不要弹窗，直接出现遭遇战来袭的图片然后进战斗」：
+        // 可选战斗格到达后不再弹「有敌人/精英出没」确认窗，直接走 ForwardBattle
+        // （播「遭遇战来袭」横条 → 桥接进战斗），与随机遇敌同一口径。
+        // 支线线索目标 / 点击确认过的格子同样直接进战斗，无第二次询问。
+        ForwardBattle(ask);
     }
 
     /// <summary>【2026-12-06】抽奖币计数（运行时内存，出图清零；持久化后续接 SaveData）。</summary>

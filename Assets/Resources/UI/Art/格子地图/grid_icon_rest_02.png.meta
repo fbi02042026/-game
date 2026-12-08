@@ -1,5 +1,5 @@
 fileFormatVersion: 2
-guid: b2b182df5ed24ba8b091e361b5d14d71
+guid: XXhNtCKvBy3jb9Cq+OpsnH8/D884mwt9A+KjolK6azP22nz9kBHZebM=
 TextureImporter:
   internalIDToNameTable: []
   externalObjects: {}
@@ -128,7 +128,7 @@ TextureImporter:
     forceMaximumCompressionQuality_BC6H_BC7: 0
   - serializedVersion: 3
     buildTarget: Android
-    maxTextureSize: 2048
+    maxTextureSize: 128
     maxPlaceholderSize: 32
     resizeAlgorithm: 0
     textureFormat: 50
