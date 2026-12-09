@@ -33,6 +33,10 @@ public class TownHubController : MonoBehaviour
     AdventureLogUI _log;
     TavernUI _tavern;
     AdventureUI _adventure;
+    /// <summary>【2026-12-09 冒险战斗化】新冒险页（BattleUI_New），接管冒险 tab；老的 _adventure 保留供回退。</summary>
+    AdventureBattlePage _battlePage;
+    /// <summary>true = 冒险 tab 显示新的挂机战斗页；回老页后置 false。</summary>
+    bool _useBattlePage = true;
     CharacterUI _character;
     MainBottomNav _nav;
     bool _wired;
@@ -304,7 +308,17 @@ public class TownHubController : MonoBehaviour
         _character?.HidePage();
         _log?.HidePage();
         if (suppressGuide && _adventure != null) _adventure.SuppressGuideOnce = true;
-        _adventure?.ShowPage();
+        // 【2026-12-09】默认开新挂机战斗页；两页互斥，先隐藏另一个。
+        if (_useBattlePage && _battlePage != null)
+        {
+            if (_adventure != null) _adventure.HidePage();
+            _battlePage.ShowPage();
+        }
+        else
+        {
+            if (_battlePage != null) _battlePage.HidePage();
+            _adventure?.ShowPage();
+        }
         _current = MainNavTab.Adventure;
         Debug.Log($"[BgmDiag] OpenAdventure before Town current={GameBgm.Current}");
         GameBgm.Play(GameBgm.Track.Town);
@@ -468,6 +482,7 @@ public class TownHubController : MonoBehaviour
         // 已经隐藏的页不再跑 HidePage：Hide 里若销毁整页内容，重复调用纯属浪费。
         HideIfVisible(_tavern);
         HideIfVisible(_adventure);
+        if (_battlePage != null) HideIfVisible(_battlePage);
         HideIfVisible(_character);
         HideIfVisible(_log);
 
@@ -479,7 +494,9 @@ public class TownHubController : MonoBehaviour
         }
         else if (tab == MainNavTab.Adventure)
         {
-            _adventure?.ShowPage();
+            // 【2026-12-09】默认显示新的挂机战斗冒险页；回老页后 _useBattlePage=false 走老页。
+            if (_useBattlePage && _battlePage != null) _battlePage.ShowPage();
+            else _adventure?.ShowPage();
             TutorialDirector.Instance?.NotifyAdventureOpened();
             Debug.Log($"[BgmDiag] SwitchTabNow Adventure before Town current={GameBgm.Current}");
             GameBgm.Play(GameBgm.Track.Town);
@@ -508,7 +525,8 @@ public class TownHubController : MonoBehaviour
     ITownPage PageOf(MainNavTab tab)
     {
         if (tab == MainNavTab.Tavern) return _tavern;
-        if (tab == MainNavTab.Adventure) return _adventure;
+        if (tab == MainNavTab.Adventure)
+            return (_useBattlePage && _battlePage != null) ? _battlePage : _adventure;
         if (tab == MainNavTab.Character) return _character;
         if (tab == MainNavTab.Log) return _log;
         return null;
@@ -641,6 +659,81 @@ public class TownHubController : MonoBehaviour
 
         _adventure.PreloadOnce();
         _adventure.HidePage();
+
+        // 【2026-12-09 冒险战斗化】额外预加载新的挂机战斗冒险页（BattleUI_New）。
+        // 老 _adventure 仍保留：点「回老页」时切回它选章节/难度/副本。
+        if (_battlePage == null)
+        {
+            var newPrefab = Resources.Load<GameObject>("Prefabs/Battle/BattleUI_New");
+            if (newPrefab != null)
+            {
+                var go = Instantiate(newPrefab, transform, false);
+                go.name = "BattleUI_New";
+                _battlePage = go.GetComponent<AdventureBattlePage>();
+                if (_battlePage == null) _battlePage = go.AddComponent<AdventureBattlePage>();
+            }
+            else
+            {
+                Debug.LogError("[TownHub] 找不到 Prefabs/Battle/BattleUI_New，新冒险页不可用，将用老冒险页");
+            }
+        }
+        if (_battlePage != null)
+        {
+            _battlePage.PreloadOnce();
+            _battlePage.HidePage();
+        }
+    }
+
+    /// <summary>切回老冒险页（选章节/难度/副本）。新页上的「回老页」按钮调这里。</summary>
+    public void OpenLegacyAdventure()
+    {
+        _useBattlePage = false;
+        EnsureWired();
+        if (!_pagesPreloaded) PreloadAllPages();
+        _nav?.SetSelected(MainNavTab.Adventure, notify: false);
+        if (_battlePage != null) _battlePage.HidePage();
+        if (_adventure != null) _adventure.ShowPage();
+        _current = MainNavTab.Adventure;
+        Debug.Log("[TownHub] 切回老冒险页");
+    }
+
+    /// <summary>
+    /// 【2026-12-09 就地起局】新页副本入口（无限裂隙/每日副本）→ 用老冒险页对应模式打开。
+    /// 老页隐藏左标签、左上角返回按钮回新页；hub 负责两页互斥显隐（composition root）。
+    /// mode：1=每日副本，2=无限裂隙（与 AdventureUI.ModeNames 同索引）。
+    /// </summary>
+    public void OpenLegacyEntryMode(int mode)
+    {
+        EnsureWired();
+        if (!_pagesPreloaded) PreloadAllPages();
+        if (_adventure == null)
+        {
+            Debug.LogError("[TownHub] 老冒险页未就绪，无法打开副本入口");
+            return;
+        }
+
+        _useBattlePage = false;
+        _nav?.SetSelected(MainNavTab.Adventure, notify: false);
+        if (_battlePage != null) _battlePage.HidePage();
+
+        _adventure.ShowPage();
+        _adventure.ShowForEntry(mode, ReturnToNewAdventure);
+        _current = MainNavTab.Adventure;
+        Debug.Log($"[TownHub] 副本入口 mode={mode} → 老冒险页（隐藏左标签+返回按钮）");
+    }
+
+    /// <summary>老冒险页「按入口进入」态点左上角返回 → 回新挂机页。</summary>
+    public void ReturnToNewAdventure()
+    {
+        EnsureWired();
+        if (!_pagesPreloaded) PreloadAllPages();
+
+        if (_adventure != null) _adventure.HidePage();
+        _useBattlePage = true;
+        if (_battlePage != null) _battlePage.ShowPage();
+        _nav?.SetSelected(MainNavTab.Adventure, notify: false);
+        _current = MainNavTab.Adventure;
+        Debug.Log("[TownHub] 副本入口返回 → 新挂机页");
     }
 
     void EnsureTavernPreloaded()

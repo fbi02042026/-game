@@ -40,6 +40,9 @@ public static class AdGateway
     /// <summary>点位名：背包格子解锁。</summary>
     public const string PlacementBagCell = "backpack_cell";
 
+    /// <summary>点位名：挂机宝箱广告加速（2026-12-09 三段标志流转）。</summary>
+    public const string PlacementIdleChest = "idle_chest";
+
     /// <summary>
     /// 当前运行环境是否真的能播出一条激励视频（不含业务开关与远程急停，只判「有没有实现」）。
     /// </summary>

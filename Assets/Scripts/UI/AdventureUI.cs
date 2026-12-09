@@ -591,6 +591,7 @@ public partial class AdventureUI : MonoBehaviour, ITownPage, IBeginDragHandler, 
     {
         HideTip();
         HideFloatToast();
+        ExitEntryMode();   // 【2026-12-09】按入口进入态：离开页必复位左标签/返回按钮，防底栏切走残留
         if (!gameObject.activeSelf) return;
         // 【2026-10-28】离开冒险页还原主界面四格（金币/天赋石恢复）——进冒险页时收成钻石+体力两格。
         // 放在 activeSelf 判断之后：本页已隐藏时不再回写模式，避免盖掉别的页当前的资源条模式。

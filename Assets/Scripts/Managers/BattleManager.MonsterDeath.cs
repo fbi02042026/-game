@@ -33,6 +33,7 @@ public partial class BattleManager
         if (m == null) return;
 
         RunStats.KillCount++;
+        MainQuestSystem.NotifyKill(CurrentChapter);   // 【2026-12-09 任务链】kill_monsters 主线任务：真实战斗击杀按章累计
         if (m.IsEliteWave)
         {
             RunStats.EliteKillCount++;

@@ -300,6 +300,8 @@ public partial class CharacterUI : MonoBehaviour, ITownPage
         TownHeroCostumePreview.EnsureOn(this)?.Hide();
         if (!gameObject.activeSelf) return;
         gameObject.SetActive(false);
+        // 【2026-12-09】角色页关闭后刷新主界面战斗力（换装后回主界面，数字要跟上）
+        if (GuildHallUI.Instance != null) GuildHallUI.RefreshAllHudStatic();
         // 顶栏交还（与 ShowPage 的 SetTopBarVisible(false) 成对）：下一页 ShowPage 也会点亮，
         // 这里还原是防「离开角色页后顶栏一直不见」的兜底路径。
         Transform hall = GuildHallUI.Instance != null ? GuildHallUI.Instance.transform : transform.root;

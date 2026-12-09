@@ -157,7 +157,11 @@ public static class ResourceWallet
         if (type == ResourceType.Diamond)
             Analytics.DiamondChange("gain", amount, Get(data, type)); // 埋点：钻石收入（不影响返回值）
         if (type == ResourceType.Gold)
+        {
             data.CountGoldGain(add);   // 【2026-10-29】每日任务「财源广进」金币收入计数（实到账 add，溢出邮件不计）
+            // 【2026-12-09 任务链】gain_gold 主线任务：按当前章累计（唯一发放口，一处覆盖挂机/战斗/宝箱/任务奖励）
+            MainQuestSystem.NotifyGoldGain(MainQuestSystem.CurrentChapter(), add);
+        }
 
         if (overflow > 0 && overflowToMail)
             MailSystem.EnqueueResourceOverflow(type, overflow);

@@ -36,3 +36,6 @@ e72524dade4520349b4d5956b2fc7b9b   # DialogueUI.prefab LeftPortrait ×1；指向
 
 # ===== 场景实例引用（1 条）=====
 429795ccaa0c615408a6c4b24a06711d   # Battle.unity：Monster 预制体实例的 m_SourcePrefab / m_CorrespondingSourceObject，属实例化残留
+
+c504e6bf9cb074c4786bc308a0e8c13e   # AdventureBattleUI.prefab ×3 / BattleUI.prefab ×3；头像 Portrait 静态占位断链（图 .meta 早已丢失，2026-09-16 缺图清单在案）；战斗头像运行时由 MercPortraitSprites.GetHead（Resources/UI/Icons/MercHead）覆盖赋值，显示正常（2026-12-09 主人确认）
+d1b000ea2c26d2eb23fc0f950d8f4094   # AdventureBattleUI.prefab ×2 / BattleUI.prefab ×2 / ArenaPopupUI.prefab ×3；头像 HeadImg/Head 静态占位断链，同上运行时覆盖赋值，显示正常（2026-12-09 主人确认）

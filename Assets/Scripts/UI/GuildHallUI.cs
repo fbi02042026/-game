@@ -27,6 +27,10 @@ public class GuildHallUI : MonoBehaviour
     public Text playerLevelText;  // 玩家名牌/Level：玩家等级
     public Image playerAvatarIcon; // 玩家名牌/Icon：当前头像（点击打开头像选择框，确认后这里同步换图）
     Transform _avatarRoot;         // 【2026-11-03 修】名牌「头像1」根节点（该节点没有 Image，只能存 Transform 去绑 mask/icon/kuang）
+
+    [Header("战斗力（topleft 下，2026-12-09 主人加的）")]
+    public Image powerTitleImage;     // 战斗力/zhandouli 标题（可空）
+    public Image[] powerDigitSlots;   // 战斗力/number~number5 数字位（6 个 Image）
     // 【2026-10-28 更正】10-27 的需求是「角色页」头像去掉，本文件（主界面名牌）头像被那次提交误伤隐藏，当日恢复——主界面头像保留。
     // 【2026-10-25 主人反馈「左上角的头像有点小」】名牌 Icon 本体放大倍率：
     // 只乘在 Icon 的 localScale 上（预制体作者刻度 0.9 之上 ×1.3），名牌底板/文字一律不动；
@@ -319,6 +323,7 @@ public class GuildHallUI : MonoBehaviour
         RefreshStamina();
         RefreshDiamond();   // 2026-10-22 主人拍板（T14）：钻石余额并入现有 HUD 刷新链（ResourceWallet.Add/TrySpend 会自动调 RefreshAllHudStatic）
         RefreshNameplate(); // 2026-10-25 主人加的 topleft 玩家名牌：名字/等级并入同一刷新链
+        RefreshPower();     // 2026-12-09 主人加的 topleft 战斗力节点
     }
 
     /// <summary>
@@ -343,6 +348,18 @@ public class GuildHallUI : MonoBehaviour
             playerAvatarIcon.sprite = AvatarDefs.LoadSprite(AvatarDefs.CurrentSlot());   // 旧叶子 Icon 口径
         else
             Debug.LogError("[GuildHall] 名牌头像节点取不到（玩家名牌下无 头像1/Icon），头像刷新不了（不兜底）");
+    }
+
+    /// <summary>
+    /// 【2026-12-09 主人需求】战斗力节点刷新：取城镇口径战力（PowerCalc.TownPlayerPower），
+    /// 复用 MercPowerBadge.Paint 绘制（标题换图 + 数字按位换 sprite）。
+    /// 幂等：每次全量重刷，不会残留上一次的位数。
+    /// </summary>
+    void RefreshPower()
+    {
+        if (powerDigitSlots == null || powerDigitSlots.Length == 0) return;
+        int power = PowerCalc.TownPlayerPower();
+        MercPowerBadge.Paint(powerTitleImage, powerDigitSlots, power);
     }
 
     /// <summary>名牌头像点击入口：打开头像选择弹窗（2026-10-25 主人需求；2026-10-28 随主界面头像一并恢复）。</summary>
@@ -549,6 +566,34 @@ public class GuildHallUI : MonoBehaviour
             }
             else
                 Debug.LogError("[GuildHall] 玩家名牌下缺 头像1/Icon 节点，头像不显示也无法点开头像选择框");
+        }
+
+        // 【2026-12-09 主人加的 topleft 战斗力节点】标题 zhandouli + number~number5 共 6 个数字位；
+        // 复用 MercPowerBadge.Paint 绘制（图集加载 + 按位换 sprite），缺节点 LogError 不兜底。
+        if (powerDigitSlots == null || powerDigitSlots.Length == 0)
+        {
+            Transform powerNode = FindDeepChild(transform, "战斗力");
+            if (powerNode == null)
+            {
+                Debug.LogError("[GuildHall] 未找到战斗力节点（应在主界面预制体 topleft 下），战力数字不显示");
+            }
+            else
+            {
+                Transform titleT = FindDeepChild(powerNode, "zhandouli");
+                if (titleT != null) powerTitleImage = titleT.GetComponent<Image>();
+                powerDigitSlots = new Image[6];
+                for (int i = 0; i < 6; i++)
+                {
+                    string nodeName = i == 0 ? "number" : "number" + i;
+                    Transform slotT = FindDeepChild(powerNode, nodeName);
+                    if (slotT != null)
+                        powerDigitSlots[i] = slotT.GetComponent<Image>();
+                    else
+                        Debug.LogError("[GuildHall] 战斗力下缺数字位 " + nodeName + "，战力数字缺这一位");
+                }
+                if (powerTitleImage == null || powerDigitSlots[0] == null)
+                    Debug.LogError("[GuildHall] 战斗力节点缺 zhandouli 或 number，战力数字不完整");
+            }
         }
 
         // 【2026-10-24 主人拍板「提取顶条资源条」】金/钻引用绑完后再提取（迁移保留引用，主界面刷新照常生效）；

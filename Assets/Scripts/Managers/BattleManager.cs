@@ -9,6 +9,19 @@ using UnityEngine;
 /// </summary>
 public partial class BattleManager : Singleton<BattleManager>, ICombatBoundSingleton
 {
+    /// <summary>
+    /// 【T3 就地起局】true = 当前战斗在冒险界面内就地进行（不切场景）。
+    /// 由 AdventureBattleStarter 在 StartNewRun 前置 true，SettleNormalStageClear 消费后清回 false。
+    /// 副本玩法（裂隙/活动/竞技场）不走这条路，保持 false。
+    /// </summary>
+    public static bool IsInPlaceBattle;
+
+    /// <summary>
+    /// 【T3 就地起局】就地战斗结算完成（清理完毕、不回城）后触发。
+    /// AdventureBattleStarter 监听此事件 → 调 AdventureBattleStateDriver.ReturnIdle() 降回挂机态。
+    /// </summary>
+    public static event System.Action OnInPlaceBattleFinished;
+
     #region 场景引用与单位
     [Header("场景引用")]
     public Hero hero;

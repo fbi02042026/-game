@@ -24,6 +24,17 @@ public enum MainQuestType
     /// 进度基线 = 首次评估时本章已通关数，见 MainQuestSystem.ProgressOf。</summary>
     ClearStages = 5,
     GuideLogReached = 6,
+    /// <summary>【2026-12-09 任务链重排】本章累计击杀 targetCount 只怪（挂机/战斗击杀均计）。
+    /// 进度基线 = 首次评估时本章击杀数，见 MainQuestSystem.ProgressOf。</summary>
+    KillMonsters = 7,
+    /// <summary>【2026-12-09】本章累计获得 targetCount 金币（基线同 KillMonsters）。</summary>
+    GainGold = 8,
+    /// <summary>【2026-12-09】领取挂机宝箱 targetCount 次（基线 = 首次评估时已领取数）。</summary>
+    IdleChest = 9,
+    /// <summary>【2026-12-09】佣兵升 targetCount 级（MercLevelSystem 涨级事件累计）。</summary>
+    MercLevelUp = 10,
+    /// <summary>【2026-12-09】喂养宠物 targetCount 次（PetUI 喂养成功累计）。</summary>
+    PetFeed = 11,
 }
 
 /// <summary>
@@ -161,6 +172,11 @@ public static class MainQuestDefs
             case "recruit_merc": return MainQuestType.RecruitMerc;
             case "upgrade_talent": return MainQuestType.UpgradeTalent;
             case "guide_log": return MainQuestType.GuideLogReached;
+            case "kill_monsters": return MainQuestType.KillMonsters;
+            case "gain_gold": return MainQuestType.GainGold;
+            case "idle_chest": return MainQuestType.IdleChest;
+            case "merc_level_up": return MainQuestType.MercLevelUp;
+            case "pet_feed": return MainQuestType.PetFeed;
             default:
                 Debug.LogError("[MainQuest] quest.csv 未知 target_type: " + s + "（按 ClearStage 处理）");
                 return MainQuestType.ClearStage;
@@ -207,6 +223,16 @@ public static class MainQuestDefs
                 return "招募 " + Math.Max(1, def.targetCount) + " 人";
             case MainQuestType.UpgradeTalent:
                 return "点 " + Math.Max(1, def.targetCount) + " 次天赋";
+            case MainQuestType.KillMonsters:
+                return "击杀 " + Math.Max(1, def.targetCount) + " 只怪";
+            case MainQuestType.GainGold:
+                return "获得 " + Math.Max(1, def.targetCount) + " 金币";
+            case MainQuestType.IdleChest:
+                return "领取挂机宝箱 " + Math.Max(1, def.targetCount) + " 次";
+            case MainQuestType.MercLevelUp:
+                return "佣兵升 " + Math.Max(1, def.targetCount) + " 级";
+            case MainQuestType.PetFeed:
+                return "喂养宠物 " + Math.Max(1, def.targetCount) + " 次";
             case MainQuestType.GuideLogReached:
                 return "到冒险日志看看";
             default:

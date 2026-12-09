@@ -114,6 +114,20 @@ public static class QuestTable
     }
 
     /// <summary>
+    /// 探索任务行（2026-12-09 新增，category=探索：打精英/开宝箱/探索事件）。
+    /// 按 (chapter, order) 升序；不进主线链，独立追踪。
+    /// </summary>
+    public static List<Row> ExploreRows()
+    {
+        EnsureLoaded();
+        var list = _rows.FindAll(r => r.category == "探索");
+        list.Sort((a, b) => a.chapter != b.chapter
+            ? a.chapter.CompareTo(b.chapter)
+            : a.order.CompareTo(b.order));
+        return list;
+    }
+
+    /// <summary>
     /// 挑战行（2026-11-05 新增，category=挑战：困难/噩梦的章末 Boss），按 (chapter, order) 升序。
     /// 🔴 独立于主线链：不进 <see cref="MainRows"/>，不参与主线推进/「本章 X/Y」计数。
     /// </summary>

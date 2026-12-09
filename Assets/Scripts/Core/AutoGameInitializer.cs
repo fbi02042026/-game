@@ -905,6 +905,18 @@ public class AutoGameInitializer : MonoBehaviour
     // ===== GameRoot 和系统组件 =====
 
     /// <summary>
+    /// 【2026-12-09 就地起局】在 Town 场景就地开战时，确保战斗系统已装配。
+    /// 与 Initialize() 不同：不受 GameSceneGate.IsBattle 门禁限制（这里本来就在 Town），
+    /// 只幂等补齐 GameRoot + 全套战斗单例（PoolManager/BattleManager/ChapterManager 等），
+    /// 不刷场景对象、不绑引用、不 StartNewRun——那些由 AdventureBattleStarter 负责。
+    /// 冷启动直接进冒险页也能拿到 BattleManager.Instance（ICombatBoundSingleton 拒绝 getter 自动 new）。
+    /// </summary>
+    public static void EnsureBattleSystemsForInPlace()
+    {
+        EnsureGameRoot();
+    }
+
+    /// <summary>
     /// GameRoot：所有常驻系统的宿主。战斗必需单例由这里 AddIfMissing，禁止 Singleton getter 抢先 new。
     /// </summary>
     static GameObject EnsureGameRoot()

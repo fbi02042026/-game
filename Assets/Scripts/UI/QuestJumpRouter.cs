@@ -55,6 +55,24 @@ public static class QuestJumpRouter
             case MainQuestType.UpgradeTalent:
                 // 点天赋：角色页 → 天赋界面
                 return GoTalent();
+
+            // 【2026-12-09 任务链重排】新增类型落点
+            case MainQuestType.KillMonsters:
+            case MainQuestType.GainGold:
+                // 挂机累计型：进度挂机自动涨，前往 = 去冒险页挂机
+                return GoAdventure(def.chapter, def.difficulty);
+
+            case MainQuestType.IdleChest:
+                // 挂机宝箱：领取发生在冒险页挂机区（宝箱 UI 施工前先落冒险页，不白点）
+                return GoAdventure(def.chapter, def.difficulty);
+
+            case MainQuestType.MercLevelUp:
+                // 佣兵涨级：佣兵界面在酒馆页
+                return GoTavern();
+
+            case MainQuestType.PetFeed:
+                // 喂养宠物：角色页宠物界面
+                return GoPet();
         }
         return false;
     }

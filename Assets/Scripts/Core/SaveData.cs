@@ -883,6 +883,24 @@ public class SaveData
     /// 横版 clearedStages 不经过此处，两渠道进度取 max，基线机制沿用 mainQuestBase。</summary>
     public int[] gridBattleWinsByChapter = new int[9];
 
+    // === 【2026-12-09 任务链重排】挂机/战斗累计计数（kill_monsters / gain_gold / idle_chest / merc_level_up / pet_feed）===
+    /// <summary>每章累计击杀怪数（挂机模拟 + 真实战斗击杀都计；基线机制沿用 mainQuestBase）。</summary>
+    public int[] chapterKillCount = new int[9];
+    /// <summary>每章累计获得金币数（ResourceWallet 金币实到账 add 计；溢出邮件不计）。</summary>
+    public int[] chapterGoldGain = new int[9];
+    /// <summary>挂机宝箱累计领取次数（IdleChestSystem.Claim 成功计）。</summary>
+    public int idleChestClaimCount = 0;
+    /// <summary>佣兵累计涨级次数（MercLevelSystem.AddExp levelsGained>0 计）。</summary>
+    public int mercLevelUpCount = 0;
+    /// <summary>喂养宠物累计次数（PetUI 喂养扣费成功计）。</summary>
+    public int petFeedCount = 0;
+
+    // === 【2026-12-09 探索任务】每章精英击杀计数（explore_kill_elite 进度真源）===
+    /// <summary>每章累计击杀精英/Boss 数（格子地图精英/Boss 战胜计；探索任务 explore_kill_elite 读它）。</summary>
+    public int[] chapterExploreKill = new int[9];
+    /// <summary>探索任务完成 id 集合（JsonUtility 可序列化 HashSet 镜像）。</summary>
+    public List<string> exploreQuestDone = new List<string>();
+
     /// <summary>洗点次数（天赋系统只读，本文件只负责加字段）。</summary>
     public int respecCount = 0;
     /// <summary>背包已解锁行数，默认 3（与 GameConfig 默认值保持一致）。</summary>
@@ -980,6 +998,18 @@ public class SaveData
 
     // === 体力药水（2026-10-18 主人拍板：药水改道具入背包，背包里手动使用，使用时超出上限会提示浪费）===
     public int staminaPotions = 0;
+
+    // === 挂机系统（2026-12-08 主人拍板）===
+    /// <summary>挂机累计在线时长（秒，代理值 = 累计击杀数）</summary>
+    public long idleOnlineTime = 0;
+    /// <summary>挂机宝箱进度 0~100</summary>
+    public float idleChestProgress = 0f;
+    /// <summary>挂机宝箱经验池（领取时平分给玩家+队列佣兵，2026-12-09）</summary>
+    public int idleChestExp = 0;
+    /// <summary>挂机上次 tick 时间（Unix 秒，用于离线补算）</summary>
+    public long idleLastTickUtc = 0;
+    /// <summary>挂机宝箱领取轮内标志（0=免费 / 1=广告 / 2=钻石；三段标志流转持久化）。</summary>
+    public int idleChestStage = 0;
 
     // === 佣兵养成道具（2026-09-18 新增：徽记 + 本命碎片）===
     // id 口径：徽记 "badge:{职业key}:{档位}"（如 badge:剑盾:传奇）；本命碎片 "frag:{hireId}"（如 frag:H001）

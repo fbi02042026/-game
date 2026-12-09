@@ -59,8 +59,8 @@ public static class UiSpriteRefGuard
                 {
                     string line = raw.Trim();
                     if (line.Length == 0 || line.StartsWith("#")) continue;
-                    string[] seg = line.Split('|');
-                    string g = seg[0].Trim();
+                    // guid 与备注分隔兼容两种写法：竖线（guid|备注）或井号（guid   # 备注）
+                    string g = line.Split('|')[0].Split('#')[0].Trim();
                     if (g.Length == 32) _allow.Add(g.ToLower());
                 }
             }

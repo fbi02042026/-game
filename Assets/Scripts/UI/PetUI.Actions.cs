@@ -158,6 +158,8 @@ public partial class PetUI
         if (!ResourceWallet.TrySpend(ResourceWallet.ResourceType.Gold, cost, false, true)) return;
         save.SetPetFeedCount(bodyId, fed + 1);
         save.CountPetFeed();   // 【2026-11-25】日常「喂养宠物」计数（每日清零；日常未开启时方法内部早退）
+        // 【2026-12-09 任务链】pet_feed 主线任务：喂养成功即计数（Persist 由 Notify 内部处理）
+        MainQuestSystem.NotifyPetFeed();
 
         // 2026-11-22：喂养随机给攻/血/防其中一项，落盘（皮肤与本体共享 bodyId）。
         // 2026-11-26 主人「喂养涨的属性再+50%」：原 1~3 → 2/3/5（向上取整）。

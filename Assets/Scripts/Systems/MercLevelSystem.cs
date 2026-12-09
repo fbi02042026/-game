@@ -105,6 +105,8 @@ public static class MercLevelSystem
 
         data.SetMercLevel(hireId, level);
         data.SetMercExp(hireId, exp);
+        // 【2026-12-09 任务链】merc_level_up 主线任务：升了几级通知几次（Persist 由 Notify 内部处理）
+        if (levelsGained > 0) MainQuestSystem.NotifyMercLevelUp(levelsGained);
         // 【2026-11-26 主人拍板·彻底隔离】不写回 permanentMercs：战斗等级只在战斗内用。
         return level;
     }

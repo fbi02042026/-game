@@ -459,6 +459,28 @@ public partial class BattleManager
     /// </summary>
     public void SettleNormalStageClear()
     {
+        // 【T3 就地起局】就地战斗：清理但不切场景，触发 OnInPlaceBattleFinished 让上层降回挂机态。
+        if (IsInPlaceBattle)
+        {
+            IsInPlaceBattle = false;
+            // 清理局内资源（与 EndRunAndReturnToTown 同口径，但去掉 ReturnToTown 场景切换）
+            _runClosed = true;
+            currentGold = 0;
+            _goldAtRunStart = 0;
+            BattleEntryDraftPanel.NotifyPoolGoldChanged(0);
+            BattleBagSystem.Instance?.ClearRunEquipment();
+            MercenaryManager.Instance?.ClearAllMercs();
+            MercHireSession.ClearHired();
+            EndRunLoadout();
+            BattleStateSaver.Instance?.ClearBattleState();
+            EquipReplaceConfirmUI.CloseIfOpen();
+            MercReplaceConfirmUI.CloseIfOpen();
+            // 不调 GameSceneManager.ReturnToTown()——就地战斗不切场景
+            Debug.Log("[BattleManager] 就地战斗结算完成，触发 OnInPlaceBattleFinished");
+            OnInPlaceBattleFinished?.Invoke();
+            return;
+        }
+
         // 【2026-11-05 主人拍板】章节战（普通/困难/噩梦，含章末 Boss）结束一律自动回冒险页，
         // 并带上本局难度：回城后冒险页是新建实例，由 ShowPage 按该难度真源落位（失败/撤离见 Death.cs 同口径）。
         // 本方法只被 NormalBattleMode.SettleStageClear 调用（BattleModes.cs:61），即章节战专属，不影响其它模式。

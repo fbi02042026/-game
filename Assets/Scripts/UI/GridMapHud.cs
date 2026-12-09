@@ -40,6 +40,7 @@ public class GridMapHud : MonoBehaviour
     Text _baitTimer;
     GridMapNameplate _nameplate;
     GridMapQuestBar _questBar;
+    GridMapExploreQuestBar _exploreQuestBar;
     GridMapChapterLabel _chapterLabel;
     GridMapSquadBar _squadBar;
     GridMapLegendBtn _legendBtn;
@@ -68,6 +69,10 @@ public class GridMapHud : MonoBehaviour
         // 【2026-12-06 主人拍板「任务条从主界面复制过来」】用 GridMapQuestBar 克隆主界面完整三行任务栏，
         // 取代原先那行自画简易 QuestBar（外观/数据/美术与主界面同源，点行仍走罗盘指引）。
         h._questBar = GridMapQuestBar.Create(go.transform);
+
+        // 【2026-12-09 主人拍板「探索地图里也统一任务条 名字改成探索」】探索任务条：独立于主线任务条，
+        // 显示当前章探索任务（ExploreQuestSystem），点击铺指引圆点指向精英/Boss 格。
+        h._exploreQuestBar = GridMapExploreQuestBar.Create(go.transform);
 
         // 【2026-12-05 钥匙制 / 12-06 换钥匙图标】钥匙计数：任务条下方，显示「钥匙图标 × N」
         var keyRow = new GameObject("KeyRow", typeof(RectTransform));

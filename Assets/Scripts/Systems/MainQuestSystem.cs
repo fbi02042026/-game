@@ -420,6 +420,37 @@ public static class MainQuestSystem
                 return Math.Max(0, cur - Baseline(def.id + "_click", cur));
             }
 
+            // === 【2026-12-09 任务链重排】挂机/养成累计型（基线 = 首次评估时快照）===
+            case MainQuestType.KillMonsters:
+            {
+                int cur = ChapterCount(d.chapterKillCount, def.chapter);
+                return Math.Max(0, cur - Baseline(def.id, cur));
+            }
+
+            case MainQuestType.GainGold:
+            {
+                int cur = ChapterCount(d.chapterGoldGain, def.chapter);
+                return Math.Max(0, cur - Baseline(def.id, cur));
+            }
+
+            case MainQuestType.IdleChest:
+            {
+                int cur = d.idleChestClaimCount;
+                return Math.Max(0, cur - Baseline(def.id, cur));
+            }
+
+            case MainQuestType.MercLevelUp:
+            {
+                int cur = d.mercLevelUpCount;
+                return Math.Max(0, cur - Baseline(def.id, cur));
+            }
+
+            case MainQuestType.PetFeed:
+            {
+                int cur = d.petFeedCount;
+                return Math.Max(0, cur - Baseline(def.id, cur));
+            }
+
             case MainQuestType.GuideLogReached:
                 return d.guideStep >= (int)FirstRunGuide.GuideStep.LogReward ? 1 : 0;
         }
@@ -430,6 +461,62 @@ public static class MainQuestSystem
     static int Baseline(string id, int current)
     {
         return ReadBase(id, current);
+    }
+
+    /// <summary>按章取累计数组值（数组未初始化/章越界返回 0，不兜底 LogError——调用方保证章号有效）。</summary>
+    static int ChapterCount(int[] arr, int chapter)
+    {
+        if (arr == null || chapter < 0 || chapter >= arr.Length) return 0;
+        return arr[chapter];
+    }
+
+    // === 【2026-12-09 任务链重排】累计型计数入口（各系统唯一调用点）===
+
+    /// <summary>本章击杀一只怪（挂机模拟 Tick / BattleManager.OnMonsterDead 调）。
+    /// 不逐次落盘（与 dailyKill 同类计数同口径），随存档常规保存一起写。</summary>
+    public static void NotifyKill(int chapter)
+    {
+        var d = Data;
+        if (d == null || chapter < 0 || chapter >= 9) return;
+        if (d.chapterKillCount == null) d.chapterKillCount = new int[9];
+        d.chapterKillCount[chapter]++;
+    }
+
+    /// <summary>本章获得金币（ResourceWallet.Add 金币实到账处调；溢出邮件不计）。
+    /// 不逐次落盘（挂机每秒调，随常规保存写）。</summary>
+    public static void NotifyGoldGain(int chapter, long added)
+    {
+        var d = Data;
+        if (d == null || chapter < 0 || chapter >= 9 || added <= 0) return;
+        if (d.chapterGoldGain == null) d.chapterGoldGain = new int[9];
+        d.chapterGoldGain[chapter] += (int)System.Math.Min(added, (long)int.MaxValue - d.chapterGoldGain[chapter]);
+    }
+
+    /// <summary>领取挂机宝箱一次（IdleChestSystem.Claim 成功处调）。</summary>
+    public static void NotifyIdleChestClaim()
+    {
+        var d = Data;
+        if (d == null) return;
+        d.idleChestClaimCount++;
+        Persist();
+    }
+
+    /// <summary>佣兵涨级 levelsGained 级（MercLevelSystem.AddExp 出口处 levelsGained&gt;0 调）。</summary>
+    public static void NotifyMercLevelUp(int levelsGained)
+    {
+        var d = Data;
+        if (d == null || levelsGained <= 0) return;
+        d.mercLevelUpCount += levelsGained;
+        Persist();
+    }
+
+    /// <summary>喂养宠物一次（PetUI 喂养扣费成功处调）。</summary>
+    public static void NotifyPetFeed()
+    {
+        var d = Data;
+        if (d == null) return;
+        d.petFeedCount++;
+        Persist();
     }
 
     // ============================================================

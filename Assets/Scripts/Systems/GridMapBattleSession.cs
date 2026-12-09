@@ -267,6 +267,8 @@ public static class GridMapBattleSession
             {
                 GridMapRetryWindow.Clear();
                 _pendingArenaEquip = BuildArenaReward(_arenaIsBoss);
+                // 【2026-12-09 探索任务】精英/Boss 战胜 → 探索任务 explore_kill_elite 进度 +1
+                ExploreQuestSystem.NotifyExploreKill(_chapterId);
             }
             else
                 GridMapRetryWindow.OnFailed(cell);

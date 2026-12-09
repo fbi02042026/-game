@@ -348,8 +348,45 @@ public partial class AdventureUI
         }
         finally
         {
+            // 【2026-12-09 入口态】上面 base 还原/瘦屏重算都已落位，最后才把右列居中：
+            // 放在 finally 兼顾标准屏的提前 return 与瘦屏路径，且居中值不写进 base，退出入口态可原样退回。
+            CenterRightContentForEntry(transform.Find("RightContent") as RectTransform);
             _adventureUiApplying = false;
         }
+    }
+
+    /// <summary>
+    /// 【2026-12-09 入口态】隐藏 LeftSidebar 后把 RightContent 整块水平居中。
+    /// 只改 x 锚点与配对 offset：宽度、纵向锚点/偏移一律保持 Fit 刚算好的值（幂等，重复调用不累积）。
+    /// 首次调用记录「正常布局」快照，退出入口态由 AdventureUI.EntryMode.cs 原样写回。
+    /// </summary>
+    void CenterRightContentForEntry(RectTransform right)
+    {
+        if (!_entryModeActive || right == null) return;
+        var parent = right.parent as RectTransform;
+        if (parent == null) return;
+
+        if (!_entryRightCentered)
+        {
+            _entryRightRt = right;
+            _entryRightAnchorMin = right.anchorMin;
+            _entryRightAnchorMax = right.anchorMax;
+            _entryRightOffsetMin = right.offsetMin;
+            _entryRightOffsetMax = right.offsetMax;
+            _entryRightCentered = true;
+        }
+
+        Vector2 pMin = parent.rect.min;
+        Vector2 pMax = parent.rect.max;
+        // 从 Fit 刚算好的当前矩形取真实左右边缘，再反推居中锚点下的 offset（同 FitAdventureRightContent 范式）。
+        Vector2 curMin = AnchorPointInParent(pMin, pMax, right.anchorMin) + right.offsetMin;
+        Vector2 curMax = AnchorPointInParent(pMin, pMax, right.anchorMax) + right.offsetMax;
+        var centerMinA = new Vector2(0.5f, right.anchorMin.y);
+        var centerMaxA = new Vector2(0.5f, right.anchorMax.y);
+        right.anchorMin = centerMinA;
+        right.anchorMax = centerMaxA;
+        right.offsetMin = curMin - AnchorPointInParent(pMin, pMax, centerMinA);
+        right.offsetMax = curMax - AnchorPointInParent(pMin, pMax, centerMaxA);
     }
 
     /// <summary>
