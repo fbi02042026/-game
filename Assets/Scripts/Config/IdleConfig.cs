@@ -45,6 +45,8 @@ public static class IdleConfig
 
     // ── 挂机 tick ──
     public const float TickInterval = 1f;
+    // 【2026-12-09 任务1】普通怪击杀发抽奖币概率（主人拍板 0.4）；精英/Boss 固定发，不读此概率。
+    public const float KillCoinChance = 0.4f;
 
     // ── 宝箱进度标尺（0~100，15 分钟满）──
     public const float ChestProgressMax = 100f;

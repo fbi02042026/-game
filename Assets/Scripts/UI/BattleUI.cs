@@ -265,6 +265,12 @@ public partial class BattleUI : MonoBehaviour
 
     void DelayedUpdateSlots()
     {
+        // 【2026-12-09】城镇预加载的 BattleUI_New 在 HidePage 隐藏后，Start 里 0.1s 的
+        // Invoke 仍会触发本刷新：战斗单例不存在 → 刷 Singleton Error；RefreshBattleHud →
+        // UpdateGold 在 inactive 对象上 StartCoroutine 必失败。隐藏页一律跳过，
+        // 真战斗由 AutoGameInitializer.EnsureGameRoot → RebindAfterSystemsReady 全量重绑。
+        if (!gameObject.activeInHierarchy) return;
+
         if (BattleBagSystem.Instance != null)
         {
             BattleBagSystem.Instance.OnBackpackChanged -= UpdateBackpackGrid;

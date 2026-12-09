@@ -612,4 +612,75 @@ public static class SlotMachineDefs
     public const float ROLL_TICK_END = 0.40f;
     public const int ROLL_MIN_TICKS = 12;
     public const int ROLL_MAX_TICKS = 26;
+
+    // ============================================================
+    // 六、挂机抽奖（局外）概率与保底 —— 2026-12-09 任务4，与局内三套保底完全隔离。
+    // 公示文案由 IdleDrawOddsText 用下面这些常量现拼，改数值 = 改公示，不另写死一句话。
+    // ============================================================
+    /// <summary>挂机抽奖出「好」的基础概率（含其中的「更好」）。</summary>
+    public const float IDLE_DRAW_GOOD_CHANCE = 0.10f;
+    /// <summary>挂机抽奖出「更好」的基础概率。</summary>
+    public const float IDLE_DRAW_BETTER_CHANCE = 0.01f;
+    /// <summary>「好」保底抽数：连续 N 抽必出（主人 12-09 拍板 10）。</summary>
+    public const int IDLE_DRAW_GOOD_PITY_MAX = 10;
+    /// <summary>「更好」保底抽数：连续 N 抽必出（主人 12-09 拍板 100）。</summary>
+    public const int IDLE_DRAW_BETTER_PITY_MAX = 100;
+    /// <summary>「好」判定（第一章）：稀有及以上。</summary>
+    public const Rarity IDLE_DRAW_GOOD_RARITY_FIRST_CHAPTER = Rarity.Rare;
+    /// <summary>
+    /// 「好」判定（第二章起）：星图展示星数 >= 1（主人 12-09 星图口径：白/绿 0 星，蓝档及以上即「好」）。
+    /// 挂机装备生成公式 star = 品质 -1（RiftEquipGenerator:290，不改），挂机池只产白/蓝/紫/橙四档，
+    /// 故展示星 >= 1 实际等价于「蓝档及以上」。
+    /// </summary>
+    public const int IDLE_DRAW_GOOD_STAR_LATER = 1;
+    /// <summary>「更好」判定（第一章）：本章封顶品质 = 稀有（第一章不出紫/橙）。</summary>
+    public const Rarity IDLE_DRAW_BETTER_RARITY_FIRST_CHAPTER = Rarity.Rare;
+    /// <summary>
+    /// 「更好」判定（第二章起）：星图展示星数 >= 3（主人 12-09 星图口径：橙档 = 3 星封顶）。
+    /// 展示星按 <see cref="IdleDrawStarOf"/> 封顶后比较：紫封顶 2 星不进「更好」，橙 3 星才进。
+    /// </summary>
+    public const int IDLE_DRAW_BETTER_STAR_LATER = 3;
+
+    // ── 星图封顶常量（2026-12-09 主人拍板：展示与判定同源；主人补充：项目当前无紫装）──
+    // 主人星图口径：白/绿 = 0 星，蓝 = 1~2 星随机（平时 1 星、好情况 2 星），橙 = 3 星封顶。
+    // 装备生成公式 star = rarity -1（Common 0 / Uncommon 1 / Rare 2 / Epic 3 / Legendary 4），
+    // 展示时按下面各档封顶钳制；紫档（Epic）项目当前无紫装掉落，封顶值仅为防御性钳制。
+    /// <summary>星图封顶：白 / 绿（Common / Uncommon）展示 0 星。</summary>
+    public const int IDLE_STAR_CAP_WHITE_GREEN = 0;
+    /// <summary>星图封顶：蓝（Rare）最多 2 星。</summary>
+    public const int IDLE_STAR_CAP_BLUE = 2;
+    /// <summary>星图封顶：橙（Legendary）3 星封顶。</summary>
+    public const int IDLE_STAR_CAP_ORANGE = 3;
+    /// <summary>蓝档星级下限（主人 12-09：蓝档 1~2 星随机，平掷在区间内）。</summary>
+    public const int IDLE_BLUE_STAR_MIN = 1;
+    /// <summary>蓝档掷出上限星（2 星 = 好情况）的概率；掷出下限星（1 星）= 平时。【待原型验证】</summary>
+    public const float IDLE_DRAW_BLUE_STAR_TWO_CHANCE = 0.3f;
+
+    /// <summary>
+    /// 星图展示星数（2026-12-09）：生成星 star = 品质 -1，按档位封顶常量钳制。
+    /// 判定（好 / 更好）与公示文案都走这一个出口，保证「看到的星」=「判定的星」。
+    /// </summary>
+    public static int IdleDrawStarOf(Rarity rarity)
+    {
+        int cap = rarity == Rarity.Legendary ? IDLE_STAR_CAP_ORANGE
+                : rarity == Rarity.Rare ? IDLE_STAR_CAP_BLUE
+                : IDLE_STAR_CAP_WHITE_GREEN;
+        if (rarity == Rarity.Epic) cap = IDLE_STAR_CAP_BLUE;   // 紫档无紫装，兜底按蓝封顶
+        return Mathf.Clamp((int)rarity - 1, 0, cap);
+    }
+
+    /// <summary>挂机抽奖第一章品质封顶（不超章，主人 12-09 拍板）。</summary>
+    public const Rarity IDLE_DRAW_MAX_RARITY_FIRST_CHAPTER = Rarity.Rare;
+    /// <summary>挂机抽奖第二章起品质封顶（不超章）。</summary>
+    public const Rarity IDLE_DRAW_MAX_RARITY_LATER = Rarity.Legendary;
+    /// <summary>概率公示模板（合规硬要求：数字全部来自上方常量，不另写死；{4}/{5} = 星图判定阈值，{6}~{8} = 星图封顶）。</summary>
+    public const string IDLE_DRAW_ODDS_TEMPLATE =
+        "概率公示：挂机抽奖每抽 {0:P0} 出「好」（第一章稀有及以上，第二章起 {4} 星及以上即蓝档），其中 {1:P0} 出「更好」（第一章稀有封顶，第二章起 {5} 星即橙档）；连续 {2} 抽必出「好」、{3} 抽必出「更好」。星图：白/绿 {6} 星，蓝档 {7}~{8} 星随机（好情况 {8} 星），橙档封顶 {9} 星。";
+
+    /// <summary>概率公示正文：与实际掷点同源（2026-12-09 任务4）。</summary>
+    public static string IdleDrawOddsText => string.Format(
+        IDLE_DRAW_ODDS_TEMPLATE, IDLE_DRAW_GOOD_CHANCE, IDLE_DRAW_BETTER_CHANCE,
+        IDLE_DRAW_GOOD_PITY_MAX, IDLE_DRAW_BETTER_PITY_MAX,
+        IDLE_DRAW_GOOD_STAR_LATER, IDLE_DRAW_BETTER_STAR_LATER,
+        IDLE_STAR_CAP_WHITE_GREEN, IDLE_BLUE_STAR_MIN, IDLE_STAR_CAP_BLUE, IDLE_STAR_CAP_ORANGE);
 }

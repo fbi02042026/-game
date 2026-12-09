@@ -591,7 +591,7 @@ public partial class BattleUI : MonoBehaviour
         var sb = new System.Text.StringBuilder();
         sb.Append("loadoutActive=").Append(RunLoadout.IsActive)
           .Append(" ids=").Append(ids == null ? "null" : string.Join(",", ids));
-        if (SkillRegistry.Instance == null) sb.Append(" SkillRegistry=NULL");
+        if (SkillRegistry.InstanceQuiet == null) sb.Append(" SkillRegistry=NULL");
         for (int i = 0; i < runSkillSlots.Count; i++)
         {
             var s = runSkillSlots[i];
@@ -753,7 +753,8 @@ public partial class BattleUI : MonoBehaviour
         if (runSkillSlots != null && runSkillSlots.Count > 0)
         {
             var ids = RunLoadout.IsActive ? RunLoadout.SkillIds() : null;
-            var sys = SkillSystem.Instance;
+            // 【2026-12-09】用静默查询：城镇预加载/开战首帧系统尚未装配时不刷 Singleton Error（sys 为 null 走原 0f 分支）
+            var sys = SkillSystem.InstanceQuiet;
             for (int i = 0; i < runSkillSlots.Count; i++)
             {
                 var slot = runSkillSlots[i];
@@ -811,8 +812,10 @@ public partial class BattleUI : MonoBehaviour
             UpdateRunSkillSlots();
         }
 
-        var bm = BattleManager.Instance;
-        var sys = SkillSystem.Instance;
+        // 【2026-12-09】与 TickCooldownMasks 同一口径：城镇预加载/开战首帧系统未装配时静默返回 null，
+        // 下游 bm 已全部走 bm != null 分支，sys 在本方法内不参与计算，不会出现空引用。
+        var bm = BattleManager.InstanceQuiet;
+        var sys = SkillSystem.InstanceQuiet;
         for (int i = 0; i < runSkillSlots.Count; i++)
         {
             var slot = runSkillSlots[i];

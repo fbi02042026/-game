@@ -150,6 +150,11 @@ public class SaveData
     /// 战斗通关产出，抽奖消耗；城镇升级 / 商店 / 天赋仍旧只花 totalGold。
     /// </summary>
     public int slotCoins = 0;
+    // 【2026-12-09 任务4】挂机抽奖两档保底计数（局外）；与局内 SlotMachineSystem._equipWhiteStreak 完全隔离。
+    /// <summary>挂机抽奖「好」保底计数（0~9，10 抽必出好，抽到好清零）。</summary>
+    public int idleDrawGoodPity = 0;
+    /// <summary>挂机抽奖「更好」保底计数（0~99，100 抽必出更好，抽到更好与好都清零）。</summary>
+    public int idleDrawBetterPity = 0;
     /// <summary>
     /// 佣兵币（2026-10-07 主人拍板新增）：只用于「佣兵」这一类**定向抽奖**的支付币种。
     /// 主人原话「定向招募改用特殊的金币 也可以叫佣兵币」，与 totalGold / slotCoins 三边不通用。
@@ -1010,6 +1015,9 @@ public class SaveData
     public long idleLastTickUtc = 0;
     /// <summary>挂机宝箱领取轮内标志（0=免费 / 1=广告 / 2=钻石；三段标志流转持久化）。</summary>
     public int idleChestStage = 0;
+    // 【2026-12-09 任务5】挂机独立层数轴存档字段：老档缺字段时 JsonUtility 反序列化留默认 0，不报错。
+    /// <summary>挂机层数（0 起，每 IdleLayerDefs.KillsPerLayer 击杀进一层）；只驱动怪物池取参与展示。</summary>
+    public int idleLayer = 0;
 
     // === 佣兵养成道具（2026-09-18 新增：徽记 + 本命碎片）===
     // id 口径：徽记 "badge:{职业key}:{档位}"（如 badge:剑盾:传奇）；本命碎片 "frag:{hireId}"（如 frag:H001）

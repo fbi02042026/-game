@@ -240,6 +240,9 @@ public partial class BattleUI : MonoBehaviour
     public void UpdateGold(long gold)
     {
         if (goldText == null) return;
+        // 【2026-12-09】隐藏页（城镇预加载的 BattleUI_New）不播金币：协程无法在 inactive
+        // 对象上启动（Coroutine couldn't be started because the game object is inactive）。
+        if (!gameObject.activeInHierarchy) return;
         // 数字没变就不碰（频繁刷新也不闪），只在「钱变了」时跳动一次。
         if (gold == _lastGoldShown) return;
         _lastGoldShown = gold;

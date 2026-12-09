@@ -165,6 +165,15 @@ public class MercenaryManager : Singleton<MercenaryManager>
         return null;
     }
 
+    /// <summary>
+    /// 【2026-12-09】单位 prefab 只读查询出口：给不生成战斗单位的展示层（挂机页真单位舞台）
+    /// 复用同一份加载链，避免各处重写 Resources.Load 与三级回退。不实例化、不初始化，找不到返回 null。
+    /// </summary>
+    public static GameObject TryLoadUnitPrefab(string prefabName, string assetId)
+    {
+        return LoadUnitPrefab(prefabName, assetId);
+    }
+
     public Sprite GetStandPortrait(string hireIdOrAssetId)
         => MercPortraitSprites.GetStand(hireIdOrAssetId);
 
