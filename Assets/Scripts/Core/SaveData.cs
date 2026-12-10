@@ -150,6 +150,11 @@ public class SaveData
     /// 战斗通关产出，抽奖消耗；城镇升级 / 商店 / 天赋仍旧只花 totalGold。
     /// </summary>
     public int slotCoins = 0;
+    /// <summary>
+    /// 探索币（2026-12-10 主人拍板）：只用于格子地图内的骰子抽奖 / 赌坊，图标 icon_mileage。
+    /// 与 slotCoins（挂机抽奖币）完全分开；产出 = 探索捡到 / 地图战斗胜利 / 骰子日奖。
+    /// </summary>
+    public int mileageCoins = 0;
     // 【2026-12-09 任务4】挂机抽奖两档保底计数（局外）；与局内 SlotMachineSystem._equipWhiteStreak 完全隔离。
     /// <summary>挂机抽奖「好」保底计数（0~9，10 抽必出好，抽到好清零）。</summary>
     public int idleDrawGoodPity = 0;
@@ -1018,6 +1023,13 @@ public class SaveData
     // 【2026-12-09 任务5】挂机独立层数轴存档字段：老档缺字段时 JsonUtility 反序列化留默认 0，不报错。
     /// <summary>挂机层数（0 起，每 IdleLayerDefs.KillsPerLayer 击杀进一层）；只驱动怪物池取参与展示。</summary>
     public int idleLayer = 0;
+    // 【2026-12-10 主人口径】概率项（钻石/装备/徽记）按挂机时间累积进宝箱，点开宝箱弹窗即可见、点收取时发放。
+    /// <summary>挂机宝箱待领取钻石（按挂机时间概率累积，领取时发放）。</summary>
+    public int idleChestPendingDiamond = 0;
+    /// <summary>挂机宝箱待领取装备（EquipmentData 持久记录，领取时 FromPersistent 还原入仓）。</summary>
+    public List<EquipInstance> idleChestPendingEquips = new List<EquipInstance>();
+    /// <summary>挂机宝箱待领取徽记（id=badge:/u804C/u4E1A:/u6863/u4F4D/uFF0C/u9886/u53D6/u65F6/u5165/u517B/u6210/u5E93/u5B58/uFF09/u3002</summary>
+    public List<StringIntEntry> idleChestPendingBadges = new List<StringIntEntry>();
 
     // === 佣兵养成道具（2026-09-18 新增：徽记 + 本命碎片）===
     // id 口径：徽记 "badge:{职业key}:{档位}"（如 badge:剑盾:传奇）；本命碎片 "frag:{hireId}"（如 frag:H001）

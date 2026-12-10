@@ -10,10 +10,10 @@ using UnityEngine;
 /// </summary>
 public class AdventureBattleStarter : MonoBehaviour
 {
-    static bool _battleWorldReady;
+    bool _battleWorldReady;
 
-    /// <summary>战斗世界实例（首次进战斗时实例化，常驻不销毁）。</summary>
-    static GameObject _battleWorldInstance;
+    /// <summary>战斗世界实例（首次进战斗时实例化，本页生命周期内常驻）。</summary>
+    GameObject _battleWorldInstance;
 
     void OnEnable()
     {
@@ -29,6 +29,19 @@ public class AdventureBattleStarter : MonoBehaviour
         if (driver != null)
             driver.OnBattleStarted -= OnBattleStarted;
         BattleManager.OnInPlaceBattleFinished -= OnInPlaceBattleFinished;
+    }
+
+    void OnDestroy()
+    {
+        // 【2026-12-10 生命周期修复】static 标记跨场景残留会导致回城后战斗世界不绑定；
+        // 改为实例字段 + 场景卸载时清标记/销毁实例，避免留下孤儿战斗世界。
+        BattleManager.IsInPlaceBattle = false;
+        _battleWorldReady = false;
+        if (_battleWorldInstance != null)
+        {
+            Destroy(_battleWorldInstance);
+            _battleWorldInstance = null;
+        }
     }
 
     void OnBattleStarted()
@@ -55,9 +68,39 @@ public class AdventureBattleStarter : MonoBehaviour
         }
 
         _battleWorldInstance = Instantiate(prefab);
-        _battleWorldInstance.name = "AdventureBattleWorld";
+        // 【2026-12-10 修复】AdventureBattleWorld.prefab 是多根 prefab：Instantiate 返回的主根
+        // 可能就是 WorldRoot 本人。此前改名成 AdventureBattleWorld，导致场景里再无 WorldRoot：
+        // ① BindSceneRefs 找不到；② StageClearRewardDirector 退回全局找到 UI 的 box（无 shadow）。
+        // 主根保持 prefab 原名，不改名。
         Debug.Log("[AdventureBattleStarter] 战斗世界已实例化");
         _battleWorldReady = true;
+    }
+
+    /// <summary>递归整棵子树按名字找节点（大小写不敏感）；找不到返回 null。</summary>
+    static Transform FindDeepIgnoreCase(Transform root, string name)
+    {
+        if (root == null) return null;
+        if (string.Equals(root.name, name, System.StringComparison.OrdinalIgnoreCase)) return root;
+        for (int i = 0; i < root.childCount; i++)
+        {
+            var hit = FindDeepIgnoreCase(root.GetChild(i), name);
+            if (hit != null) return hit;
+        }
+        return null;
+    }
+
+    /// <summary>诊断用：拼出节点及其子树名字（限深 4 层、限长防止刷屏）。</summary>
+    static string DumpChildren(Transform t, int depth)
+    {
+        if (t == null || depth > 4) return "";
+        string s = t.name;
+        if (depth < 4)
+            for (int i = 0; i < t.childCount; i++)
+            {
+                s += (i == 0 ? "/" : ",") + DumpChildren(t.GetChild(i), depth + 1);
+                if (s.Length > 400) { s += "..."; break; }
+            }
+        return s;
     }
 
     /// <summary>从实例化的 prefab 里找到 WorldRoot 子树，设到 BattleManager。</summary>
@@ -72,30 +115,62 @@ public class AdventureBattleStarter : MonoBehaviour
 
         if (_battleWorldInstance == null) return;
 
-        // WorldRoot
-        Transform worldRoot = _battleWorldInstance.transform.Find("WorldRoot");
+        // 【2026-12-10 修·点开始战斗报「找不到 WorldRoot」】AdventureBattleWorld 是多根 prefab
+        //（两个根：Main Camera + WorldRoot），实例化后团结把主根命名为 prefab 名(Clone)，
+        // 旧代码只查「直接子 + 场景顶层」，层级对不上就漏 → unitRoot 没绑 → Hero 加载失败 →
+        // StartNewRun 报「找不到 Hero」。现改为递归整棵实例树 + 场景根，不假设固定深度。
+        Transform inst = _battleWorldInstance.transform;
+        Transform worldRoot = FindDeepIgnoreCase(inst, "WorldRoot");
         if (worldRoot == null)
         {
-            Debug.LogError("[AdventureBattleStarter] 找不到 WorldRoot");
+            // 兜底1：多根 prefab 的 WorldRoot 可能是同场景的独立根（非 inst 子树）。
+            var roots = inst.gameObject.scene.GetRootGameObjects();
+            for (int i = 0; i < roots.Length && worldRoot == null; i++)
+                worldRoot = FindDeepIgnoreCase(roots[i].transform, "WorldRoot");
+        }
+        if (worldRoot == null)
+        {
+            // 兜底2：初始化一次性代码，GameObject.Find 全场景按名找（不受层级假设限制）。
+            var found = GameObject.Find("WorldRoot");
+            if (found != null) worldRoot = found.transform;
+        }
+        if (worldRoot == null)
+        {
+            // 诊断：把实例子树 + 所有场景根名都打出来，一次运行即可定位（不猜、不静默）。
+            string dump = DumpChildren(inst, 0);
+            var rts = inst.gameObject.scene.GetRootGameObjects();
+            string rootNames = "";
+            for (int i = 0; i < rts.Length; i++)
+                rootNames += (i > 0 ? ", " : "") + rts[i].name;
+            Debug.LogError("[AdventureBattleStarter] 找不到 WorldRoot（实例主根=" + inst.name +
+                "）子树=[" + dump + "] 场景根=[" + rootNames + "]");
             return;
         }
 
-        // Ground → Monster / SpawnPoint / EndPoint / unit
-        Transform ground = worldRoot.Find("Ground");
+        // 【2026-12-10 修】真实层级（实测 prefab）：
+        //   WorldRoot → Ground → { SpawnPoint, Monster }
+        //   Monster → { unit, EndPoint, MonsterSpawn_* }
+        // 旧代码把 unit/EndPoint 当成 Ground 直接子 → 永远 null → 报「找不到…」。
+        // 现 spawn/monster 仍按直接子，unit/EndPoint 从 monster 子树递归，不限层级。
+        Transform ground = FindDeepIgnoreCase(worldRoot, "Ground");
         if (ground == null)
         {
             Debug.LogError("[AdventureBattleStarter] 找不到 Ground");
             return;
         }
 
-        Transform monster = ground.Find("Monster");
-        Transform spawnPoint = ground.Find("SpawnPoint");
-        Transform endPoint = ground.Find("EndPoint");
-        Transform unit = ground.Find("unit");
+        Transform monster = FindDeepIgnoreCase(ground, "Monster");
+        Transform spawnPoint = FindDeepIgnoreCase(ground, "SpawnPoint");
+        Transform endPoint = monster != null ? FindDeepIgnoreCase(monster, "EndPoint") : null;
+        Transform unit = monster != null ? FindDeepIgnoreCase(monster, "unit") : null;
 
         if (spawnPoint == null || endPoint == null || unit == null)
         {
-            Debug.LogError("[AdventureBattleStarter] 找不到 SpawnPoint/EndPoint/unit");
+            Debug.LogError("[AdventureBattleStarter] 找不到 SpawnPoint/EndPoint/unit" +
+                "（ground=" + ground.name + " monster=" + (monster != null ? monster.name : "null") +
+                " spawn=" + (spawnPoint != null ? spawnPoint.name : "null") +
+                " end=" + (endPoint != null ? endPoint.name : "null") +
+                " unit=" + (unit != null ? unit.name : "null") + "）");
             return;
         }
 
@@ -195,7 +270,7 @@ public class AdventureBattleStarter : MonoBehaviour
     }
 
     /// <summary>战斗结束后清理（返回挂机态时调用）。</summary>
-    public static void ResetForReturn()
+    public void ResetForReturn()
     {
         // 战斗世界常驻不销毁；只清标记，下次进战斗重新绑定
         _battleWorldReady = false;

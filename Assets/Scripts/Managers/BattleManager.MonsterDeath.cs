@@ -93,7 +93,10 @@ public partial class BattleManager
         // 通关补贴抽奖币已按同日口径对裂隙停发。
         // 【2026-11-29 主人拍板】表现不再用 DamageTextSystem.SpawnGoldText（怪头顶飘像加血），
         // 改到顶栏 DraftDisplay 抽奖券条上弹「+N」。数字本身仍走 AddRunGold → NotifyPoolGoldChanged。
-        if (!IsGoldDungeon && !IsBadgeDungeon && !IsScrollDungeon && !IsGiftDungeon && !IsEndlessRift)
+        // 【2026-12-10 主人拍板「击杀不给币」】断流期间整块不执行：不计算击杀币、不弹「+N」飘字。
+        // AddRunGold 内部也会拦，但 ShowDraftCoinGain 在外面 —— 只拦 AddRunGold 会留下假飘字。
+        if (SlotMachineDefs.RUN_COIN_ENABLED
+            && !IsGoldDungeon && !IsBadgeDungeon && !IsScrollDungeon && !IsGiftDungeon && !IsEndlessRift)
         {
             // 【2026-11-25 主人拍板「后期一关掉一堆抽奖币抽不完」】改按章取值：
             // ch1/ch2 维持 10/25/50，ch3 起 5/12/25（真源 = GameConfig.KillGoldNormal/Elite/Boss）。

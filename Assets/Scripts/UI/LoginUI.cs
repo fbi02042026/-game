@@ -557,6 +557,13 @@ public class LoginUI : MonoBehaviour
     void OnClickStart()
     {
         if (!EnsureAgreed()) return;
+        // 【2026-12-10 主人报「登录界面点击进入游戏没有音效」】
+        // 根因：OnClickStart 内 EnterTown() 同步切场景，UiClickSfx.Update 来不及在切场景前播完音效。
+        // 修法：在切场景前直接播按钮点击音（GameAudio.PlaySfx 走 DontDestroyOnLoad 的 _sfxPlayer，
+        // 场景切换后音效仍继续播）。
+        var clickClip = Resources.Load<AudioClip>("Audio/SFX/ui_click");
+        if (clickClip != null)
+            GameAudio.PlaySfx(clickClip, 0.7f);
         // 2026-10-13：TapTap 接入后，游客也视为已选择身份（本地 UUID），
         // TapTapBootstrap.Ensure() 幂等，未初始化时在此兜一次初始化。
         TapTapBootstrap.Ensure();

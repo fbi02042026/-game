@@ -151,6 +151,9 @@ public static class SlotMachineSystem
     {
         int n = CoinsForStage(stageType, RunStageIndex());
         if (n <= 0) return;
+        // 【2026-12-10 主人拍板「局内金币去掉」】断流期间不发，也不弹「通关奖励：抽奖币 +N」——
+        // AddRunGold 会拦下进账，但这条 toast 不拦就会变成假收益（玩家拿了币却花不出去）。
+        if (!SlotMachineDefs.RUN_COIN_ENABLED) return;
         var bm = BattleManager.Instance;
         if (bm == null)
         {

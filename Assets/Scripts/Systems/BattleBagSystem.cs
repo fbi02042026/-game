@@ -561,22 +561,25 @@ public class BattleBagSystem : Singleton<BattleBagSystem>
     {
         string name = equip != null && !string.IsNullOrEmpty(equip.equipName) ? equip.equipName : "旧装备";
         string goldTxt = gold > 0 ? $" +{gold}" : "";
+        // 【2026-12-10 主人拍板「局内金币去掉」】断流期间折币进的是城镇金币钱包，词跟着换，
+        // 别在提示里写「抽奖币」—— 玩家会去找那个已经不存在的抽奖入口。
+        string coin = SlotMachineDefs.RUN_COIN_ENABLED ? "抽奖币" : "金币";
         switch (PlayerJobDefs.GetSelected())
         {
             case PlayerJobId.SwordShield:
-                return $"盾墙换防！{name} 折成抽奖币{goldTxt}";
+                return $"盾墙换防！{name} 折成{coin}{goldTxt}";
             case PlayerJobId.Heavy:
-                return $"沉甸甸的不要了——{name} 折成抽奖币{goldTxt}";
+                return $"沉甸甸的不要了——{name} 折成{coin}{goldTxt}";
             case PlayerJobId.Berserker:
-                return $"旧货碍手！{name} 折成抽奖币{goldTxt}";
+                return $"旧货碍手！{name} 折成{coin}{goldTxt}";
             case PlayerJobId.Ranger:
-                return $"换新的更好射——{name} 折成抽奖币{goldTxt}";
+                return $"换新的更好射——{name} 折成{coin}{goldTxt}";
             case PlayerJobId.Mage:
-                return $"魔力重组：{name} → 抽奖币{goldTxt}";
+                return $"魔力重组：{name} → {coin}{goldTxt}";
             case PlayerJobId.Priest:
-                return $"旧物归尘，化为抽奖币{goldTxt}（原：{name}）";
+                return $"旧物归尘，化为{coin}{goldTxt}（原：{name}）";
             default:
-                return $"{name} 折成抽奖币{goldTxt}";
+                return $"{name} 折成{coin}{goldTxt}";
         }
     }
 

@@ -163,6 +163,13 @@ public partial class BattleEntryDraftPanel
         // 现在 unitRoot 恒在 GROUND_Y，玩家、佣兵、怪物、地面同一条线；不留开关。
     }
 
+    // ── 面板几何统一 + 位移幂等（2026-12-10 主人拍板「面板位置也都统一」）─────────────
+    /// <summary>面板「未被动过」时的原始位置，第一次 ApplyPanelState 时抓，之后恒按它算。</summary>
+    bool _panelBaseCaptured;
+    float _panelBaseAnchoredY;
+    Vector2 _panelBaseOffsetMin;
+    Vector2 _panelBaseOffsetMax;
+
     /// <summary>
     /// 【2026-11-06 主人报「进战斗背景卡一下」】ApplyState 拆出的<b>面板 UI 部分</b>
     /// （面板高 / 内容位移 / DraftRoot 落位），不含 map 与世界层。
@@ -171,21 +178,37 @@ public partial class BattleEntryDraftPanel
     /// </summary>
     void ApplyPanelState(float k)
     {
+        // 【2026-12-10 主人拍板「面板位置也都统一」】局内抽奖下线后（RUN_COIN_ENABLED=false），
+        // 600 / 750 两态唯一用途就是「露出抽奖按钮」；按钮没了还分两态，各玩法面板高度就对不上：
+        // 正式关走 EnterFightOnly 落到 750，裂隙 / 资源本 / 羁绊本停在 Prewarm 的 600，底部面板差 150。
+        // 这里统一钉死在展开态 —— 所有模式、所有进出（Build / BeginFightOnly / Finish）都是同一套几何。
+        if (!SlotMachineDefs.RUN_COIN_ENABLED) k = 1f;
+
         float panelH = Mathf.Lerp(HeightCollapsed, HeightExpanded, k);
         if (_panel != null)
         {
             _panel.sizeDelta = new Vector2(_panel.sizeDelta.x, panelH);
-            // 【2026-12-06 主人「整个面板往下」】抽奖下线后面板下移 60px，贴近屏幕底边
+            // 【2026-12-06 主人「整个面板往下」】抽奖下线后面板下移 60px，贴近屏幕底边。
+            // 【2026-12-10 修「面板越跑越往下」】旧写法在<b>当前值</b>上累加 -60，而本函数一场战斗至少跑两次
+            //（Prewarm 的 Build 一次、开战 EnterFightOnly 一次，切两态动画更是每帧一次）→ 每跑一次就再沉 60。
+            // 现在第一次调用记下预制体基准，之后恒写「基准 + 偏移」：幂等，跑多少遍都落在同一处。
             var prt = _panel as RectTransform;
             if (prt != null)
             {
-                float shiftY = -60f;
+                if (!_panelBaseCaptured)
+                {
+                    _panelBaseCaptured = true;
+                    _panelBaseAnchoredY = prt.anchoredPosition.y;
+                    _panelBaseOffsetMin = prt.offsetMin;
+                    _panelBaseOffsetMax = prt.offsetMax;
+                }
+                const float shiftY = -60f;
                 if (prt.anchorMin.y == prt.anchorMax.y)
-                    prt.anchoredPosition = new Vector2(prt.anchoredPosition.x, prt.anchoredPosition.y + shiftY);
+                    prt.anchoredPosition = new Vector2(prt.anchoredPosition.x, _panelBaseAnchoredY + shiftY);
                 else
                 {
-                    prt.offsetMin = new Vector2(prt.offsetMin.x, prt.offsetMin.y + shiftY);
-                    prt.offsetMax = new Vector2(prt.offsetMax.x, prt.offsetMax.y + shiftY);
+                    prt.offsetMin = new Vector2(prt.offsetMin.x, _panelBaseOffsetMin.y + shiftY);
+                    prt.offsetMax = new Vector2(prt.offsetMax.x, _panelBaseOffsetMax.y + shiftY);
                 }
             }
         }

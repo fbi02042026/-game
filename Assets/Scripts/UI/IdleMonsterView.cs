@@ -85,9 +85,9 @@ public class IdleMonsterView : MonoBehaviour
         }
 
         int chapter = MainQuestSystem.CurrentChapter();
-        // 【2026-12-09 任务5】层数轴：击杀推进层数（IdleBattleSimulator.TotalKills / IdleLayerDefs.KillsPerLayer）
+        // 【2026-12-09 任务5】层数轴：击杀推进层数（TotalKills / KillsPerLayer）；取池按每章 10 关循环映射回章内关号 0..9，池子恒非空
         int layer = IdleLayerDefs.LayerOf(IdleBattleSimulator.TotalKills);
-        var pool = cfg.GetWaveMonsterPool(chapter, layer);
+        var pool = cfg.GetWaveMonsterPool(chapter, layer % GameConfig.STAGES_PER_CHAPTER);
         int shown = 0;
         if (pool != null)
         {

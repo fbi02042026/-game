@@ -11,8 +11,7 @@ public class IdleDriver : MonoBehaviour
 {
     static float _tickAccum;
 
-    // 【2026-12-09 任务2】运行时挂载挂机怪物视图（不改 prefab / 不加场景节点）
-    IdleMonsterView _monsterView;
+    // 【2026-12-10】4 图标片 IdleMonsterView 已去掉；怪物演出改由 IdleBattleStage 离屏舞台承担。
     // 【2026-12-09 任务3】运行时挂载击杀飘字（不改 prefab）
     IdleFloatText _floatText;
     // 【2026-12-09 主人「不要那个概率浮层面板，抽奖按钮接挂机抽奖」】常驻抽奖浮层 IdleDrawUI 已撤，
@@ -39,9 +38,6 @@ public class IdleDriver : MonoBehaviour
             IdleBattleSimulator.Init(0, 0, 0f, 0, 0, 0);
         }
 
-        _monsterView = gameObject.GetComponent<IdleMonsterView>();
-        if (_monsterView == null) _monsterView = gameObject.AddComponent<IdleMonsterView>();
-
         _floatText = gameObject.GetComponent<IdleFloatText>();
         if (_floatText == null) _floatText = gameObject.AddComponent<IdleFloatText>();
 
@@ -64,11 +60,15 @@ public class IdleDriver : MonoBehaviour
         int insertAt = mapTf != null ? mapTf.GetSiblingIndex() + 1 : 1;
         go.transform.SetSiblingIndex(insertAt);
         var rt = go.GetComponent<RectTransform>();
-        rt.anchorMin = new Vector2(0f, 0.5f);
-        rt.anchorMax = new Vector2(1f, 0.5f);
+        // 【2026-12-10 主人「别拍成一排，把战斗玩法复制过来」】舞台窗口从 720×300 扁条改为
+        // 全屏 stretch，与真战斗一样：离屏相机 orthoSize=5.4 / aspect=0.5625 铺满整块地图，
+        // 单位按可行走带分车道散开、怪从右侧压过来，才不会再挤在中间一条线上。
+        // RT 背景全透明，只有单位/刀光显示，map 底图透过空处显示（与战斗 Parallax 背景同观感）。
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
         rt.pivot = new Vector2(0.5f, 0.5f);
-        rt.anchoredPosition = new Vector2(0f, -210f);
-        rt.sizeDelta = new Vector2(0f, 300f);
+        rt.offsetMin = Vector2.zero;
+        rt.offsetMax = Vector2.zero;
 
         var view = go.GetComponent<RawImage>();
         view.raycastTarget = false;
@@ -77,6 +77,10 @@ public class IdleDriver : MonoBehaviour
         _stage = gameObject.GetComponent<IdleBattleStage>();
         if (_stage == null) _stage = gameObject.AddComponent<IdleBattleStage>();
         _stage.EnsureStage(view);
+        // 【2026-12-10 诊断】RawImage 屏幕矩形与层级：确认显示窗口在屏幕内、没被 map 盖住。
+        Debug.Log("[IdleDriver] IdleStageView rect=" + rt.rect.ToString() +
+            " sibling=" + go.transform.GetSiblingIndex() +
+            " mapSibling=" + (mapTf != null ? mapTf.GetSiblingIndex() : -1));
     }
 
     void Update()
@@ -86,9 +90,6 @@ public class IdleDriver : MonoBehaviour
         _tickAccum -= IdleConfig.TickInterval;
 
         IdleBattleSimulator.Tick();
-
-        // 【2026-12-09 任务2】章节进度变化才刷新怪物图（避免每秒重建 UI）
-        if (_monsterView != null) _monsterView.TickRefresh();
     }
 
     void OnApplicationPause(bool pause)
@@ -120,6 +121,7 @@ public class IdleDriver : MonoBehaviour
         data.idleChestProgress = chestProgress;
         data.idleLastTickUtc = lastTick;
         data.idleChestStage = chestStage;
-        SaveSystem.Instance.Save();
+        // 【2026-12-10】概率项待领随挂机保存一起落盘（内部自带 Save）
+        IdleChestSystem.SavePending();
     }
 }

@@ -25,7 +25,7 @@ using UnityEngine;
 ///   主人原话「**战斗内的都是局内的，每局携带的也都是局内的，
 ///             只有最后结算界面按通过的关卡数量给局外金币**」。
 ///
-///   ① **局内 · 战斗钱包 currentGold**（【2026-10-10 主人拍板】抽奖币 SlotCoin 已退场）
+///   ① **局内 · 战斗钱包 currentGold**（局内抽奖花 currentGold；SlotCoin 已退场局内抽奖，复用为局外挂机币 = 存档 slotCoins：IdleDrawSystem 扣 / IdleBattleSimulator 发，局外 Gold 见②）
 ///      —— 抽奖花的就是它（一抽 40 起【2026-10-23 拍板】，**每抽一次下一抽 +10**）。
 ///      载体 = `BattleManager.currentGold`；**进战斗时不带城镇老本**，只带本局启动金。
 ///      来源（**就这三条，别处不再有第二个给币口径**，全部走 `BattleManager.AddRunGold`）：
@@ -48,6 +48,19 @@ using UnityEngine;
 /// </summary>
 public static class SlotMachineDefs
 {
+    // ============================================================
+    // 【2026-12-10 主人拍板「局内金币去掉 / 启动金去掉 / 击杀不给币 /
+    //   其他战斗里也不要这些东西了，统一处理」】局内抽奖币池总闸门。
+    //
+    // false = 断流：五个产币口（启动金 / 击杀币 / 通关补贴 / 抽中金币 / 弃装折币）全部失效，
+    //               三个消费口（进关抽奖 / 本场事件 / 局内商店）全部打不开，currentGold 恒 0，
+    //               顶栏资源条整块隐藏（BattleUI.ApplyTopBarResourceVisibility）。
+    // ⚠ 只切入口、不删逻辑：改回 true 即完整恢复抽奖经济，代码一行都不用回滚。
+    // ⚠ 断流期间弃装折币与抽中的金币卡改发「城镇金币」（WeaponLoadoutRules / RunDraftDirector），
+    //   不出现「提示拿到币、实际进不了账」的假收益。
+    // ============================================================
+    public const bool RUN_COIN_ENABLED = false;
+
     // ============================================================
     // 一、价格（花多少）
     //

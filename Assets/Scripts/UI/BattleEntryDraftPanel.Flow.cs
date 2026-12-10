@@ -193,6 +193,16 @@ public partial class BattleEntryDraftPanel
     void BeginLive(Action onFight)
     {
         Build();
+        // 【2026-12-10 主人拍板「抽奖只留挂机一个入口」】仅开战局（正式关）里的「还原」请求一律忽略：
+        // onFight == null 就是还原语义（已开打，只求把面板刷回常显）。不拦的话强盗乱入剧情收面板后，
+        // 这里会走 SetDraftVisible(true) 把抽奖按钮原样建回来。
+        if (_fightOnlyActive && onFight == null)
+        {
+            Debug.Log("[BattleEntryDraftPanel] 本局为仅开战形态（正式关无局内抽奖），忽略抽奖面板还原请求");
+            return;
+        }
+        // onFight != null = 新一局正常 LiveMode 开局：清掉上一局残留的仅开战标记。
+        _fightOnlyActive = false;
         _liveMode = true;
         _draftActive = false;
         _drawLocked = false;

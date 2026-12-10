@@ -150,16 +150,20 @@ public class TownHubController : MonoBehaviour
 
     /// <summary>
     /// 进镇预热（2026-09-18 用户要求：加载过程中把要提前加载的都加载掉）：
-    /// 亮 Loading 界面 → ① StartupPreloader 预加载常用资源 → ② 把常点页面逐帧
+    /// 亮 Loading 界面 → ① StartupPreloader 预加载常用资源 → ② 只把默认冒险页
     /// 「点亮一遍再藏回去」完成首次构建 → 收起 Loading。
-    /// 之后点任何入口都是纯 Show/Hide。若玩家已经在用某页（回城自动开冒险）则放弃预热。
+    /// 其余页首次点击走 CoFirstSwitch 遮罩构建，之后才是纯 Show/Hide。
+    /// 若玩家已经在用某页（回城自动开冒险）则放弃预热。
     /// </summary>
     System.Collections.IEnumerator CoWarmupPages()
     {
-        var order = new[] { MainNavTab.Character, MainNavTab.Adventure, MainNavTab.Tavern, MainNavTab.Log };
+        // 【2026-12-10 加载优化】只预热默认冒险页；其余三页首次点击走 CoFirstSwitch 的遮罩构建。
+        // 检测“玩家已在某页”仍看全部页，避免角色/日志页开着时被冒险页预热盖掉。
+        var allTabs = new[] { MainNavTab.Character, MainNavTab.Adventure, MainNavTab.Tavern, MainNavTab.Log };
+        var warmTabs = new[] { MainNavTab.Adventure };
 
-        // 玩家已在用某页（回城自动开冒险）→ 不遮、不预热
-        foreach (var tab in order)
+        // 玩家已在用某页（回城自动开冒险/角色）→ 不遮、不预热
+        foreach (var tab in allTabs)
         {
             var mb0 = PageOf(tab) as MonoBehaviour;
             if (mb0 != null && mb0.gameObject.activeSelf)
@@ -219,9 +223,9 @@ public class TownHubController : MonoBehaviour
         }
 
         // ② 常点页面逐帧构建一次（首建成本提前摊掉）
-        for (int i = 0; i < order.Length; i++)
+        for (int i = 0; i < warmTabs.Length; i++)
         {
-            var tab = order[i];
+            var tab = warmTabs[i];
             var page = PageOf(tab);
             var mb = page as MonoBehaviour;
             if (page == null || mb == null) continue;
@@ -238,7 +242,7 @@ public class TownHubController : MonoBehaviour
             if (loading != null)
             {
                 loading.SetTip(LoadingFlavorText.Next());
-                loading.SetProgress(0.4f + 0.55f * ((i + 1) / (float)order.Length));
+                loading.SetProgress(0.4f + 0.55f * ((i + 1) / (float)warmTabs.Length));
             }
             page.ShowPage();
             _shownOnce.Add(tab);

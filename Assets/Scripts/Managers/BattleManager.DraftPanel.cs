@@ -146,6 +146,16 @@ public partial class BattleManager
         // 装备在这里补穿（BattleBagSystem 此时必然就绪）。内部有"每次进本只做一次"的闸门，每层调安全。
         if (IsEndlessRift) EndlessRiftCheckpoint.RestoreEquipsOnce();
 
+        // 【2026-12-10 主人拍板「其他战斗里也不要这些东西了，统一处理」】局内抽奖币断流期间，
+        // 所有模式的进关抽奖面板一律不弹，协程直接放行去刷首波。
+        // ⚠ 位置必须在上面 ResetStageFreeDraws / RestoreEquipsOnce 之后 —— 裂隙的额度重置与
+        // 解卡层装备恢复照做，只是不再开面板。
+        if (!SlotMachineDefs.RUN_COIN_ENABLED)
+        {
+            Debug.Log("[BattleManager] 局内抽奖币已停用（RUN_COIN_ENABLED=false），进关抽奖面板不弹出");
+            yield break;
+        }
+
         var cats = SlotMachineSystem.AvailableCategories();
         if (cats.Count == 0)
         {

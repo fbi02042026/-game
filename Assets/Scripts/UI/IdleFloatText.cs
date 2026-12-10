@@ -3,9 +3,10 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// 挂机击杀飘字（2026-12-09 任务3）：屏幕空间 Canvas 下「抽奖币图标 +N」，0.8s 淡出。
+/// 挂机击杀飘字（2026-12-09 任务3，2026-12-10 去 4 图标片改造）：屏幕空间 Canvas 下「抽奖币图标 +N」，0.8s 淡出。
 /// <para>不复用 DamageTextSystem（世界空间 + 战斗层）、BattleUI.ShowDraftCoinGain（战斗 UI）、UIManager.ShowToast（傲娇飞字）。</para>
-/// <para>锚点来自 IdleMonsterView；图标走 CommonIconSprites.Load（Resources.Load 唯一出口）；无图隐藏 + LogError。</para>
+/// <para>落点改为舞台 RawImage（IdleStageView）区域内随机点，不再依赖 IdleMonsterView 的 4 个 Image 锚点；
+/// 图标走 CommonIconSprites.Load（Resources.Load 唯一出口）；无图隐藏 + LogError。</para>
 /// </summary>
 public class IdleFloatText : MonoBehaviour
 {
@@ -18,6 +19,10 @@ public class IdleFloatText : MonoBehaviour
     const float FloatWidth = 120f;
     const float FloatHeight = 44f;
     const float RisePixels = 46f;
+    // 舞台 Rect 还没建好时的兜底落点（与 IdleDriver 里 IdleStageView 的布局一致）
+    const float FallbackStageY = -210f;
+    const float FallbackHalfW = 160f;
+    const float FallbackHalfH = 120f;
 
     class Entry
     {
@@ -31,7 +36,7 @@ public class IdleFloatText : MonoBehaviour
     readonly List<Entry> _active = new List<Entry>();
     Canvas _canvas;
     RectTransform _canvasRect;
-    IdleMonsterView _view;
+    RectTransform _stageRect;
     long _lastKills = -1;
     float _lastSpawn = -100f;
     Sprite _coinSprite;
@@ -39,7 +44,6 @@ public class IdleFloatText : MonoBehaviour
 
     void Awake()
     {
-        _view = GetComponent<IdleMonsterView>();
         BuildCanvas();
     }
 
@@ -92,21 +96,7 @@ public class IdleFloatText : MonoBehaviour
             if (oldest.go != null) Destroy(oldest.go);
         }
 
-        int anchorCount = _view != null ? _view.AnchorCount : 0;
-        var anchor = anchorCount > 0 ? _view.GetAnchor((int)(_lastKills % (long)anchorCount)) : null;
-        Vector2 local;
-        if (anchor != null && anchor.gameObject.activeInHierarchy)
-        {
-            Camera cam = _canvas.worldCamera;
-            Vector2 screen = RectTransformUtility.WorldToScreenPoint(cam, anchor.position);
-            RectTransformUtility.ScreenPointToLocalPointInRectangle(_canvasRect, screen, cam, out local);
-            local.x += Random.Range(-14f, 14f);
-        }
-        else
-        {
-            // 没有可用怪物锚点就静默不出飘字（依赖任务2，不造新锚点）
-            return;
-        }
+        Vector2 local = RandomStagePointLocal();
 
         if (!_spriteTried)
         {
@@ -159,6 +149,37 @@ public class IdleFloatText : MonoBehaviour
         text.text = "+" + amount;
 
         _active.Add(new Entry { go = go, rect = rt, group = group, age = 0f, baseY = local.y });
+    }
+
+    /// <summary>
+    /// 从舞台 RawImage（IdleStageView）区域取随机点，转成飘字 Canvas 本地坐标。
+    /// 注意：IdleFloatText 由 IdleDriver.Awake 先于 SetupBattleStage 挂载，Awake 时舞台 Rect 尚未生成，
+    /// 因此这里惰性查找（首次 Spawn 时舞台已存在）。
+    /// </summary>
+    Vector2 RandomStagePointLocal()
+    {
+        Camera cam = _canvas != null ? _canvas.worldCamera : null;
+        RectTransform stage = _stageRect;
+        if (stage == null)
+        {
+            var tf = transform.Find("IdleStageView");
+            if (tf != null) stage = tf.GetComponent<RectTransform>();
+            _stageRect = stage;
+        }
+        if (stage == null || _canvasRect == null)
+            return new Vector2(Random.Range(-FallbackHalfW, FallbackHalfW),
+                               FallbackStageY + Random.Range(-FallbackHalfH, FallbackHalfH));
+
+        Vector3[] corners = new Vector3[4];
+        stage.GetWorldCorners(corners);
+        Vector2 bl = RectTransformUtility.WorldToScreenPoint(cam, corners[0]); // 左下
+        Vector2 tr = RectTransformUtility.WorldToScreenPoint(cam, corners[2]); // 右上
+        float minX = Mathf.Min(bl.x, tr.x), maxX = Mathf.Max(bl.x, tr.x);
+        float minY = Mathf.Min(bl.y, tr.y), maxY = Mathf.Max(bl.y, tr.y);
+        Vector2 screen = new Vector2(Random.Range(minX, maxX), Random.Range(minY, maxY));
+        RectTransformUtility.ScreenPointToLocalPointInRectangle(_canvasRect, screen, cam, out Vector2 local);
+        local.x += Random.Range(-14f, 14f);
+        return local;
     }
 
     void Advance()

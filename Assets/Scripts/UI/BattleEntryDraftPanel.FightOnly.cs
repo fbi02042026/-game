@@ -36,6 +36,9 @@ public partial class BattleEntryDraftPanel
     void BeginFightOnly(Action onFight, bool hideFightButton = false)
     {
         Build();
+        // 【2026-12-10 主人拍板「抽奖只留挂机一个入口」】本局标记为仅开战形态。
+        // BeginLive 用它拦住「强盗乱入剧情后的还原请求」，否则抽奖按钮会当场回来。
+        _fightOnlyActive = true;
         // 与 BeginLive 同构的状态落位，但 _liveMode=false：不进实时抽体系
         _liveMode = false;
         _draftActive = false;
@@ -62,4 +65,15 @@ public partial class BattleEntryDraftPanel
         Debug.Log("[BattleEntryDraftPanel] 仅开战模式：抽奖入口已全部关闭，"
                   + (hideFightButton ? "格子地图普通战不显示「开始战斗」" : "等待点「开始战斗」"));
     }
+
+    /// <summary>
+    /// 本局是否为「仅开战」形态（正式关已无局内抽奖，抽奖只留挂机界面一个入口）。
+    /// <para>2026-12-10 新增：供 BattleManager 在「还原抽奖面板」的分支上判断本局该恢复成哪种形态，
+    /// 避免强盗乱入剧情收面板后把抽奖按钮还原回来。跨局清零由 BeginLive(onFight != null) 负责。</para>
+    /// </summary>
+    internal static bool IsFightOnlyMode => Instance != null && Instance._fightOnlyActive;
+
+    /// <summary>本局走的是「仅开战」而非实时抽。开局在 BeginFightOnly 置 true，
+    /// 下一局正常 LiveMode 开局（BeginLive 且 onFight != null）时清回 false。</summary>
+    bool _fightOnlyActive;
 }

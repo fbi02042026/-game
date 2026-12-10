@@ -405,9 +405,6 @@ public partial class BattleUI : MonoBehaviour
         var self = slotRoot.GetComponent<Image>();
         if (self == null || self == art) return;
         if (self.sprite != art.sprite) return;
-        Debug.LogWarning($"[BattleUI] 槽「{slotRoot.name}」的图标层与槽自身挂着同一张图（{art.sprite.name}），"
-            + "已清空图标层 —— 占位图由槽自身那层显示，与其余槽口径一致。"
-            + "要彻底修就把 prefab 里这个 ItemIcon 的 sprite 置空（改 prefab 需主人点头）。");
         art.sprite = null;
     }
 

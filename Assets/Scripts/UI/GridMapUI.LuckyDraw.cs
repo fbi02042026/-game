@@ -3,7 +3,7 @@ using UnityEngine;
 
 /// <summary>
 /// GridMapUI「骰子抽奖点」分片（2026-12-08 主人拍板）：
-/// 踩骰子格开抽奖弹窗（GridMapLuckyDrawUI），消耗抽奖币（SlotCoin）掷物资奖池，
+/// 踩骰子格开抽奖弹窗（GridMapLuckyDrawUI），消耗探索币（ResourceType.Mileage）掷物资奖池，
 /// 结果走通用获得弹窗 RewardPopupUI（单抽一格原样；十连 >4 条自动多行 + 框体上下拉伸自适应）。
 /// <para>· 抽奖币双闭环：骰子格每日每格送 3 枚（跨天清零）；采集点 8% 掉 1~2 枚（见 GrantSpotReward）。</para>
 /// <para>· 奖品池数据真源 = GridMapLuckyDrawDefs；发放全走现有出口，不新造发放链；
@@ -31,8 +31,8 @@ public partial class GridMapUI
             string cellKey = _run.ChapterId + ":" + idx;
             if (data.diceClaimedToday != null && data.diceClaimedToday.Add(cellKey))
             {
-                ResourceWallet.Add(ResourceWallet.ResourceType.SlotCoin, DiceDailyBonus, save: true, notify: true);
-                UIManager.Instance?.ShowToast("骰子送你 " + DiceDailyBonus + " 枚抽奖币！");
+                ResourceWallet.Add(ResourceWallet.ResourceType.Mileage, DiceDailyBonus, save: true, notify: true);
+                UIManager.Instance?.ShowToast("骰子送你 " + DiceDailyBonus + " 枚探索币！");
             }
         }
         GridMapLuckyDrawUI.Show(OnLuckyDraw);
@@ -44,13 +44,13 @@ public partial class GridMapUI
         if (_run == null) return;
         int cost = tenPull ? GridMapLuckyDrawDefs.TenPullCost : GridMapLuckyDrawDefs.DrawCost;
         var data = SaveSystem.Instance?.Data;
-        long have = data != null ? data.slotCoins : 0;
+        long have = data != null ? ResourceWallet.Get(data, ResourceWallet.ResourceType.Mileage) : 0;
         if (have < cost)
         {
-            UIManager.Instance?.ShowToast("抽奖币不足（持有 " + have + "，需要 " + cost + "）");
+            UIManager.Instance?.ShowToast("探索币不足（持有 " + have + "，需要 " + cost + "）");
             return;
         }
-        if (!ResourceWallet.TrySpend(ResourceWallet.ResourceType.SlotCoin, cost)) return;
+        if (!ResourceWallet.TrySpend(ResourceWallet.ResourceType.Mileage, cost)) return;
 
         int chapter = Mathf.Clamp(_run.ChapterId, 1, 8);
         var roll = new System.Random();

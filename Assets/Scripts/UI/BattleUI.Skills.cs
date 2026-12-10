@@ -449,8 +449,12 @@ public partial class BattleUI : MonoBehaviour
     /// <summary>「自动」开关是否已解锁（第 3 关起）。进度取不到时按未解锁 —— 宁灰不亮。</summary>
     static bool IsAutoCastUnlocked()
     {
-        var cm = ChapterManager.Instance;
-        return cm != null && cm.CurrentSubIndex0 >= AutoCastUnlockSub0;
+        // 【2026-12-10 主人拍板「战斗就战斗，可以手动释放技能」】解除「引导局 + 前两关恒灰 + 强制自动」门槛：
+        // 手动施法从 1-1 第一场就能用（否则默认手动会被下面 407 行当场掰回自动，测不出上手难度）。
+        // 要恢复旧口径：把下面 return true 换回被注释的两行即可。
+        return true;
+        // var cm = ChapterManager.Instance;
+        // return cm != null && cm.CurrentSubIndex0 >= AutoCastUnlockSub0;
     }
 
     /// <summary>变灰要覆盖的可见 Graphic：zidong 文字 + AgreeToggle 的框与勾（节点都没有 Image 之外的装饰）。</summary>

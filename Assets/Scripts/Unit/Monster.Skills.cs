@@ -321,9 +321,9 @@ public partial class Monster
     static Sprite _circleSprite;
     static Sprite _ringSprite;
     const float SkillProjectileScale = 1.6f;
-    // 2026-09-21：MONSTER_SKILL_PROJECTILE_SPEED_MUL 已迁 combat_tuning 表（运行时读），
-    // 右值不再是编译期常量 → const 改 static readonly（仅此一处引用，行为不变）。
-    static readonly float SkillProjectileSpeedMul = GameConfig.MONSTER_SKILL_PROJECTILE_SPEED_MUL;
+    // 2026-09-21：MONSTER_SKILL_PROJECTILE_SPEED_MUL 走 combat_tuning 表运行时读取；改用表达式体属性把读表延迟到首次使用（技能发射时），
+    // 避开 Monster 静态构造期的 Resources.Load 禁令；实际引用两处（1210 扇形弹幕、1501 单体技能），行为不变。
+    static float SkillProjectileSpeedMul => GameConfig.MONSTER_SKILL_PROJECTILE_SPEED_MUL;
 
     // ==================== 头顶技能充能条（2026-11-14 主人「只放精英和 boss 头顶，不要放别处」）====================
     // 只给 IsBossUnit / IsEliteWave 在怪头顶（世界空间、跟怪走）建条子；普通小怪连节点都不建，

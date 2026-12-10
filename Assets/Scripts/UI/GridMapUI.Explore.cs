@@ -108,10 +108,11 @@ public partial class GridMapUI
         }
         else
         {
-            // 【2026-12-08 主人拍板】抽奖币（骰子抽奖专用）：1~2 枚，只在地图获取与使用。
+            // 【2026-12-10 主人拍板】探索币（骰子抽奖/赌坊专用）：1~2 枚，只在地图获取与使用。
+            // 与挂机抽奖币 SlotCoin 分开，两边不通用。
             int coins = 1 + roll.Next(2);
-            ResourceWallet.Add(ResourceWallet.ResourceType.SlotCoin, coins, save: true, notify: true);
-            UIManager.Instance?.ShowToast("捡到 " + coins + " 枚抽奖币！");
+            ResourceWallet.Add(ResourceWallet.ResourceType.Mileage, coins, save: true, notify: true);
+            UIManager.Instance?.ShowToast("捡到 " + coins + " 枚探索币！");
         }
         _run.ConsumeCell(idx);
         RebindTileAt(idx);

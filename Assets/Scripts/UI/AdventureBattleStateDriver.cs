@@ -6,8 +6,8 @@ using UnityEngine.UI;
 /// <summary>
 /// 冒险界面状态机（2026-12-09 主人拍板口径）。
 /// 单一职责：管理「挂机 ↔ 战斗」两态的界面切换——
-/// · 挂机态：map 在 y=170，战斗面板收起，5 入口 + 两侧玩法可见
-/// · 战斗态：map 升到 y=650；战斗面板**同幅跟着升**（防穿帮）；
+/// · 挂机态：map 在 y=220，战斗面板隐藏，5 入口 + 两侧玩法可见
+/// · 战斗态：map 升到 y=700；战斗面板**同幅跟着升**（与 map 一起上移，2026-12-10 主人拍板）；
 ///          5 入口 + 两侧玩法**反向同幅往下**（滑出屏幕，不被 map 盖住）
 /// · 战斗结束：上层弹 BattleSettlementUI（下一关 / 返回）；点返回才回落回挂机态
 /// 节点全部 Inspector 指定，不改预制体结构。
@@ -15,9 +15,9 @@ using UnityEngine.UI;
 public class AdventureBattleStateDriver : MonoBehaviour
 {
     [Header("状态节点（Inspector 指定）")]
-    [Tooltip("战斗地图节点：挂机 y=170 / 战斗 y=650")]
+    [Tooltip("战斗地图节点：挂机 y=220 / 战斗 y=700")]
     [SerializeField] RectTransform _map;
-    [Tooltip("下面的战斗面板（角色栏/技能栏/装备栏容器）：与 map 同幅升降")]
+    [Tooltip("下面的战斗面板（角色栏/技能栏/装备栏容器）：与 map 同幅升降，挂机隐藏")]
     [SerializeField] RectTransform _battlePanel;
     [Tooltip("5 入口 + 两侧玩法按钮：与 map 反向同幅移动（map 升它们降）")]
     [SerializeField] List<RectTransform> _chromeNodes = new List<RectTransform>();
@@ -25,8 +25,8 @@ public class AdventureBattleStateDriver : MonoBehaviour
     [SerializeField] Button _nextStageBtn;
 
     [Header("位置常量（主人 2026-12-09 定）")]
-    [SerializeField] float _mapYIdle = 170f;
-    [SerializeField] float _mapYBattle = 650f;
+    [SerializeField] float _mapYIdle = 220f;
+    [SerializeField] float _mapYBattle = 700f;
     [SerializeField] float _moveDuration = 0.35f;
 
     /// <summary>进入战斗态时触发（上层接起局）。</summary>
@@ -41,6 +41,9 @@ public class AdventureBattleStateDriver : MonoBehaviour
 
     void Start()
     {
+        // 【2026-12-10 主人拍板】挂机态 map Y 固定 200。_mapYIdle 是 SerializeField，
+        // 预制体里序列化的旧值（220）会压过代码默认值，这里运行时强制覆盖，不动预制体。
+        _mapYIdle = 200f;
         if (_nextStageBtn != null)
             _nextStageBtn.onClick.AddListener(EnterBattle);
         SetIdleImmediate();
@@ -74,7 +77,8 @@ public class AdventureBattleStateDriver : MonoBehaviour
         if (_map != null) _map.anchoredPosition = new Vector2(0f, _mapYIdle);
         if (_battlePanel != null)
         {
-            _battlePanelStart = _battlePanel.anchoredPosition;
+            // 【2026-12-10 主人拍板】挂机态面板归底 y=0 并隐藏；开战随 map 同幅上移。
+            _battlePanelStart = new Vector2(0f, 0f);
             _battlePanel.gameObject.SetActive(false);
         }
         for (int i = 0; i < _chromeNodes.Count; i++)
@@ -94,7 +98,7 @@ public class AdventureBattleStateDriver : MonoBehaviour
         _move = StartCoroutine(MoveRoutine());
     }
 
-    /// <summary>map 升 Δ、战斗面板升 Δ、5 入口+两侧玩法降 Δ（反向同幅）。</summary>
+    /// <summary>map 升 Δ、战斗面板同幅升 Δ、5 入口+两侧玩法降 Δ（反向同幅）。</summary>
     IEnumerator MoveRoutine()
     {
         if (_map == null) yield break;
@@ -105,8 +109,8 @@ public class AdventureBattleStateDriver : MonoBehaviour
 
         if (_battlePanel != null)
         {
-            _battlePanelStart = _battlePanel.anchoredPosition;
-            _battlePanel.gameObject.SetActive(true);
+            // 【2026-12-10 主人拍板】开战显示、随 map 同幅上移；回挂机隐藏。
+            _battlePanel.gameObject.SetActive(_battle);
         }
         var chromeStarts = new Dictionary<RectTransform, Vector2>();
         for (int i = 0; i < _chromeNodes.Count; i++)

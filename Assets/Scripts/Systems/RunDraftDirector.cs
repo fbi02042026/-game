@@ -415,6 +415,14 @@ public class RunDraftDirector : MonoBehaviour
                 // 【2026-10-19 主人拍板】生效才计数（本局抽中次数上限的唯一记账点，
                 // 见 SlotMachineDefs.MAX_GOLD_PRIZE_PER_RUN / SlotMachineSystem.GoldAllowed）。
                 if (card.Amount <= 0) { msg = "抽奖币奖励数值异常"; return false; }
+                // 【2026-12-10 主人拍板「局内金币去掉」】断流期间抽中的金币改发城镇金币，
+                // 不出现「获得抽奖币 ×N」却进不了账的假收益（真源 SlotMachineDefs.RUN_COIN_ENABLED）。
+                if (!SlotMachineDefs.RUN_COIN_ENABLED)
+                {
+                    ResourceWallet.Add(ResourceWallet.ResourceType.Gold, card.Amount, save: false, notify: true);
+                    msg = $"获得金币 ×{card.Amount}";
+                    return true;
+                }
                 var bm = BattleManager.Instance;
                 if (bm == null) { msg = "抽奖币奖励发放失败：不在战斗中"; return false; }
                 bm.AddRunGold(card.Amount, false);

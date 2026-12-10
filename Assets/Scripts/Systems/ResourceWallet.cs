@@ -31,7 +31,13 @@ public static class ResourceWallet
         MercGold,
         /// <summary>2026-11-18 主人拍板：招募卷轴收编为资源，底层映射存档 mercScrollCommon / mercScrollLegendary（存档零迁移）。</summary>
         ScrollCommon,
-        ScrollLegendary
+        ScrollLegendary,
+        /// <summary>
+        /// 探索币（2026-12-10 主人拍板）：只用于格子地图内的骰子抽奖 / 赌坊，图标 icon_mileage。
+        /// 与抽奖币 SlotCoin（挂机产出、挂机抽装消耗）完全分开，两边不通用。
+        /// 追加在枚举末尾，保证既有枚举值（存档/表里若按 int 存）不位移。
+        /// </summary>
+        Mileage
     }
 
     /// <summary>
@@ -84,6 +90,7 @@ public static class ResourceWallet
             case ResourceType.MercGold: return data.mercGold;
             case ResourceType.ScrollCommon: return data.mercScrollCommon;
             case ResourceType.ScrollLegendary: return data.mercScrollLegendary;
+            case ResourceType.Mileage: return data.mileageCoins;
             default: return 0;
         }
     }
@@ -102,6 +109,7 @@ public static class ResourceWallet
             case ResourceType.MercGold: data.mercGold = (int)Mathf.Clamp(value, 0, int.MaxValue); break;
             case ResourceType.ScrollCommon: data.mercScrollCommon = (int)Mathf.Clamp(value, 0, int.MaxValue); break;
             case ResourceType.ScrollLegendary: data.mercScrollLegendary = (int)Mathf.Clamp(value, 0, int.MaxValue); break;
+            case ResourceType.Mileage: data.mileageCoins = (int)Mathf.Clamp(value, 0, int.MaxValue); break;
         }
     }
 
@@ -122,6 +130,7 @@ public static class ResourceWallet
             case ResourceType.MercGold: return "佣兵币";
             case ResourceType.ScrollCommon: return "普通招募卷轴";
             case ResourceType.ScrollLegendary: return "高级招募卷轴";
+            case ResourceType.Mileage: return "探索币";
             default: return "资源";
         }
     }

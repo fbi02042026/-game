@@ -143,7 +143,9 @@ public static class WeaponLoadoutRules
         if (bm != null && bm.IsEndlessRift) return 0;
         int g = GameConfig.EquipScrapDraftCoin(equip.rarity, ResolveLogicalSlot(equip));
         if (g <= 0) return 0;
-        if (bm != null)
+        // 【2026-12-10 主人拍板「局内金币去掉」】断流期间折币直接进城镇金币钱包：
+        // 钱不白扔、金额公式一字不动，只是换了个钱包；闸门恢复后自动走回局内币池。
+        if (bm != null && SlotMachineDefs.RUN_COIN_ENABLED)
         {
             bm.AddRunGold(g, false);
         }

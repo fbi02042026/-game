@@ -28,6 +28,9 @@ using UnityEngine.UI;
 ///   GoldDiaStamina 宿主界面三列一排：金币/钻石/体力（2026-12-03 格子地图专用）——体力列**临时迁进条根**
 ///                  （它平时留在 TopBar，会被格子地图的全屏遮罩盖住），Release 回家时迁回 TopBar，
 ///                  位置由回家后的 ApplyRightAlign 按主人 prefab 原位重排；体力加号（买体力）随列一起可用。
+///   Adventure 冒险页四格：金币/钻石/体力/抽奖币（2026-12-10 主人拍板「顶条不要天赋石，抽奖币替换到天赋石那个位置」）——
+///                  体力列与 GoldDiaStamina 同样临时迁进条根（整屏页会盖住留在 TopBar 的体力）；
+///                  天赋石列隐藏，抽奖币格由 SlotCoinStripColumn 运行时克隆金币列样式、占天赋石原位、绑 SlotCoin 真值。
 ///
 /// 加号分工（2026-10-25 主人拍板）：
 ///   金币/体力加号 = 每日补给位（前2次免费 → 第3次50钻 → 第4次100钻、每日4次封顶，逻辑在 ResourceAdRewards），
@@ -46,7 +49,8 @@ using UnityEngine.UI;
 /// </summary>
 public static class ResourceStrip
 {
-    public enum Mode { Main, GoldDiaTalent, GoldDia, DiamondStamina, GoldDiaStamina }
+    /// <summary>DiamondMileage（2026-12-10 主人拍板）= 格子地图专用：只有钻石 + 探索币两格。</summary>
+    public enum Mode { Main, GoldDiaTalent, GoldDia, DiamondStamina, GoldDiaStamina, Adventure, DiamondMileage }
 
     const string StripName = "ResourceStrip";
 
@@ -218,6 +222,14 @@ public static class ResourceStrip
                 Debug.LogError("[ResourceStrip] 天赋石Panel 里没有 PlusButton —— 历程商店入口接不上（不兜底）");
         }
 
+        // 【2026-12-10 主人拍板「抽奖币替换到天赋石那个位置」】抽奖币格运行时克隆金币列样式，
+        // 但槽位直接取天赋石的 prefab 原位（_talentHomePos / _talentBgOffsetX），天赋石在 Adventure 隐藏，
+        // 观感 = 天赋石那格换成了抽奖币。必须放在天赋石块之后：此刻 _talentHomePos 才被赋值。
+        SlotCoinStripColumn.Build(_root, _gold as RectTransform, _talentHomePos, _talentBgOffsetX);
+        // 【2026-12-10 主人拍板「探索地图上只有钻石和探索币两个资源条」】探索币格同口径运行时克隆；
+        // 与抽奖币格各建一份、互不干扰（Adventure 显抽奖币、DiamondMileage 显探索币，两者不同时出现）。
+        MileageStripColumn.Build(_root, _gold as RectTransform, _talentHomePos, _talentBgOffsetX, 0f);
+
         Home();
     }
 
@@ -328,9 +340,12 @@ public static class ResourceStrip
         // 钻石列：所有模式都显示（主界面/冒险页/酒馆/各类弹窗都看钻石）
         if (_dia != null) _dia.gameObject.SetActive(true);
         // 金币列：仅 DiamondStamina（冒险页只显钻石+体力）隐藏，其余模式显示
-        bool goldOn = mode != Mode.DiamondStamina;
+        // 格子地图（DiamondMileage）只留钻石+探索币，金币列也隐藏
+        bool goldOn = mode != Mode.DiamondStamina && mode != Mode.DiamondMileage;
         // 天赋石列：【2026-11-12 主人拍板「主界面把天赋石资源去掉 其他界面不变」】Main（主界面）也隐藏；GoldDia（两列弹窗/酒馆页）/ DiamondStamina（冒险页）隐藏；仅 GoldDiaTalent（角色页）显示
-        bool talentOn = mode != Mode.Main && mode != Mode.GoldDia && mode != Mode.DiamondStamina;
+        // 【2026-12-10 主人拍板「顶条不要天赋石，抽奖币占天赋石那个位置」】天赋石只在角色页 GoldDiaTalent 显示；
+        // Main / GoldDia / DiamondStamina / GoldDiaStamina / Adventure 一律隐藏，Adventure 的位置让给抽奖币格。
+        bool talentOn = mode == Mode.GoldDiaTalent;
         if (_gold != null) _gold.gameObject.SetActive(goldOn);
         if (_talent != null) _talent.gameObject.SetActive(talentOn);
 
@@ -338,9 +353,13 @@ public static class ResourceStrip
         // （显隐唯一调用点 = SetMode，2026-10-27 主人拍板）。
         // 【2026-12-03】GoldDiaStamina：体力列临时迁进条根 —— 格子地图是全屏不透明遮罩，
         // 体力列留在 TopBar 会被盖住；迁进来随条根世界对齐，观感与主界面顶条一致。
-        if (mode == Mode.GoldDiaStamina) MigrateStaminaIntoStrip();
+        if (mode == Mode.GoldDiaStamina || mode == Mode.Adventure) MigrateStaminaIntoStrip();
         else ReturnStaminaHome();
-        SetStaminaVisible(mode == Mode.Main || mode == Mode.DiamondStamina || mode == Mode.GoldDiaStamina);
+        SetStaminaVisible(mode == Mode.Main || mode == Mode.DiamondStamina || mode == Mode.GoldDiaStamina || mode == Mode.Adventure);
+        // 抽奖币格只给冒险页显示；格子地图有自己的抽奖币计数（GridMapHud），不双显。
+        SlotCoinStripColumn.SetVisible(mode == Mode.Adventure);
+        // 探索币格只给格子地图显示（2026-12-10 主人拍板）
+        MileageStripColumn.SetVisible(mode == Mode.DiamondMileage);
 
         // 金币加号（每日补给入口）：随金币列显隐（2026-10-25 主人拍板，弹窗内也可购买）
         var gp = _gold != null ? FindDeep(_gold, "PlusButton") : null;
@@ -412,6 +431,12 @@ public static class ResourceStrip
         if (_dia != null && _dia.gameObject.activeSelf) visible.Add((_dia, _diaHomePos, _diaBgOffsetX));
         if (_talent != null && _talent.gameObject.activeSelf) visible.Add((_talent, _talentHomePos, _talentBgOffsetX));
         if (_stamina != null && _stamina.gameObject.activeSelf) visible.Add((_stamina, _staminaHomePos, _staminaBgOffsetX));
+        var slotCoin = SlotCoinStripColumn.Column;
+        if (slotCoin != null && slotCoin.gameObject.activeSelf)
+            visible.Add((slotCoin, SlotCoinStripColumn.HomePos, SlotCoinStripColumn.BgOffsetX));
+        var mileage = MileageStripColumn.Column;
+        if (mileage != null && mileage.gameObject.activeSelf)
+            visible.Add((mileage, MileageStripColumn.HomePos, MileageStripColumn.BgOffsetX));
 
         for (int i = 0; i < visible.Count; i++)
         {

@@ -161,31 +161,28 @@ public partial class BattleUI : MonoBehaviour
     /// </summary>
     public void ApplyTopBarResourceVisibility()
     {
-        // 【2026-11-09 主人拍板「点亮原来隐藏的替换现在抽奖币的位置 累计」】金币本点亮金币条
-        //（GoldDisplay，图标本就是金币）显示本局逐怪累计金币（真源 RunEarnedGold，UpdateGold 驱动，
-        // 逐怪发放走 GrantRunGold 唯一出口）；其余模式维持 2026-10-26 的整条隐藏。
-        // 【2026-11-28】探测走 InstanceQuiet：本方法在 BattleUI.Awake 里就会调，早于 AutoGameInitializer
-        // 装配 BattleManager。拿不到 = 模式未知 → 先按「非金币本」落位，系统就绪后
-        // AutoGameInitializer 会再调一次 UpdateTopBarResources() 纠正。
-        var bmHud = BattleManager.InstanceQuiet;
-        if (bmHud != null && bmHud.IsGoldDungeon)
-            ShowTopBarEntryByLabel(goldText);
-        else
-            HideTopBarEntryByLabel(goldText);          // 金币条（GoldDisplay）
-        HideTopBarEntryByLabel(talentStoneText);   // 天赋石（新布局直绑的 TalentText 等）
-        HideTopBarEntryByLabel(enchantStoneText);  // 天赋石（旧布局第三资源位 EnchantText，新顶栏借它显示天赋石）
-        // 【2026-11-09 主人拍板「去掉抽奖币资源条」】资源副本（金币/徽记/卷轴/礼物）抽奖全免费、
-        // 局内抽奖币无消费出口 → DraftDisplay 整条隐藏；竞技场（「剩余N次」）/裂隙/正式关不受影响。
-        if (bmHud != null && (bmHud.IsResourceDungeon || bmHud.IsBondDungeon))
-            HideTopBarEntryByLabel(draftCoinText);
-        else
-            ShowTopBarEntryByLabel(draftCoinText);   // 【11-11】只藏不亮补齐：主线/裂隙/竞技场恢复（刚打过资源本后条不亮）
+        // 【2026-12-10 主人拍板「顶栏资源去掉 · 其他战斗里也不要这些东西了，统一处理」】
+        // 所有战斗模式一律隐藏：本局金币 / 天赋石 / 抽奖币 / 分解材料，金币本也不再例外。
+        // （原 11-09「金币本点亮金币条看逐怪累计」、11-11「主线/裂隙/竞技场恢复」两条口径
+        //   均被本条覆盖；累计金额仍在结算界面看。）
+        HideTopBarEntryByLabel(goldText);           // GoldDisplay   本局获得金币
+        HideTopBarEntryByLabel(talentStoneText);    // 天赋石（新布局直绑 TalentText）
+        HideTopBarEntryByLabel(enchantStoneText);   // 天赋石（旧布局 EnchantText）
+        // 【2026-12-10】抽奖币条（DraftDisplay）与分解材料条（DecomposeDisplay）同样一律隐藏。
+        // decomposeMatText 是按节点名全局深搜绑的，不一定挂在 TopBar 下 —— 传 requireTopBar:true，
+        // 只藏确实属于顶栏的那条，防止误藏背包里的同名资源条。
+        HideTopBarEntryByLabel(draftCoinText);
+        HideTopBarEntryByLabel(decomposeMatText, requireTopBar: true);
     }
 
     /// <summary>按资源数字文本隐藏其所在资源条（见 <see cref="ApplyTopBarResourceVisibility"/>）。</summary>
-    static void HideTopBarEntryByLabel(Text label)
+    static void HideTopBarEntryByLabel(Text label, bool requireTopBar = false)
     {
         if (label == null) return;
+        // 【2026-12-10】requireTopBar：只处理确实挂在 TopBar 子树里的资源条。
+        // 分解材料那条是按节点名全局深搜绑的（BattleUI.Binding: DecomposeText），
+        // 万一绑到背包里的同名文本，不加上溯校验就会把别的条藏掉。
+        if (requireTopBar && !IsUnderTopBar(label.transform)) return;
         Transform cur = label.transform.parent;
         Transform entry = null;
         for (int i = 0; i < 3 && cur != null; i++)
@@ -196,6 +193,14 @@ public partial class BattleUI : MonoBehaviour
         }
         if (entry != null && entry.gameObject.activeSelf)
             entry.gameObject.SetActive(false);
+    }
+
+    /// <summary>【2026-12-10】节点是否位于 TopBar 子树内（含自身）。</summary>
+    static bool IsUnderTopBar(Transform t)
+    {
+        for (Transform cur = t; cur != null; cur = cur.parent)
+            if (cur.name == "TopBar") return true;
+        return false;
     }
 
     /// <summary>

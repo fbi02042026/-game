@@ -5,9 +5,9 @@ using UnityEngine.UI;
 /// 挂机页按钮接线（2026-12-09 主人「又加了抽装备按钮和挂机宝箱按钮 接上」）。
 /// <para>单一职责：按名字在 BattleUI_New 下找「挂机宝箱」「BtnEquip」两个按钮节点，</para>
 /// <para>补 Button 组件（主人摆的只有 RectTransform），接点击逻辑。</para>
-/// <para>· 挂机宝箱 → 实例化 IdleChestButton 弹出宝箱界面（进度条 + 三段标志按钮）；</para>
+/// <para>· 挂机宝箱 → 实例化主人新摆的《挂机奖励Popup》弹窗（图标网格5个一行、自适应，收取走 Claim 弹获得 toast）；</para>
 /// <para>· BtnEquip → 调 RiftEquipGenerator 生成一件装备 + ItemGrantSystem 入仓库。</para>
-/// <para>· 屏幕中央「挂机中。。。」文字：挂机态显示，点开始战斗后隐藏，回挂机态再显示。</para>
+/// <para>· 【2026-12-10】prefab 美术节点「挂机中」「关卡」：前者逐字上浮动画，后者接真关号；挂机态显示，战斗态隐藏。</para>
 /// </summary>
 public class IdlePageButtonBinder : MonoBehaviour
 {
@@ -19,22 +19,24 @@ public class IdlePageButtonBinder : MonoBehaviour
     Button _chestBtn;
     Button _equipBtn;
     Button _drawBtn;
-    IdleChestButton _chestPopup;
-    Text _idleText;
-    Text _stageText;
+    Text _drawCostText;   // 「抽奖」节点下 BtnEquip/Cost：prefab 写死 10000，运行时刷 IdleDrawSystem.DrawCost 真值
+    IdleRewardPopup _chestPopup;
+    // 【2026-12-10】改绑 prefab 主人新摆的美术节点，不再代码 new 文字（避免两套并存）。
+    GameObject _idleBadge;      // 「挂机中」节点（4 字 + 3 点的逐字图）
+    IdleBobbingAnim _idleAnim;  // 挂机中逐字上浮 + 四边散开/聚合动画
+    GameObject _stageBadge;     // 「关卡」节点
+    Text _stageText;            // 「关卡」节点下的 Text (Legacy)
     AdventureBattleStateDriver _driver;
 
-    // 【2026-12-09 主人拍板】挂机中文字落在「开始战斗」按钮上方；关卡号在屏幕中偏上。
-    // BtnContinue 在根下 anchor(0.5,0.5) / y=-460 / 高145 → 顶边约 -387.5，文字底边留 ~20 缝取 -350。
-    const float IdleTextY = -350f;
-    // 关卡号：屏幕中偏上（逻辑高 1280，中线上方约 1/5 屏 → y=+250）。
-    const float StageTextY = 250f;
+    // 【2026-12-10】节点名来自 prefab（主人摆的位置即真值，代码不再改坐标）。
+    const string IdleBadgeNode = "挂机中";
+    const string StageBadgeNode = "关卡";
 
     void Start()
     {
         FindAndWire();
-        CreateIdleText();
-        CreateStageText();
+        BindIdleBadge();
+        BindStageBadge();
         HookStateDriver();
     }
 
@@ -70,6 +72,15 @@ public class IdlePageButtonBinder : MonoBehaviour
         {
             _drawBtn = drawTf.GetComponent<Button>() ?? drawTf.gameObject.AddComponent<Button>();
             _drawBtn.onClick.AddListener(OnDrawClicked);
+            // 【2026-12-10 主人「抽奖还是没接代码 还显示10000」】prefab 里「抽奖/BtnEquip/Cost」写死 10000，
+            // 点击其实已接 IdleDrawSystem.Draw()，但价格文字从没刷真值 → 看起来像没接代码。
+            // 这里绑该 Cost 文本（BtnEquip 下），刷成单抽真源 DrawCost（=40），不改 prefab/美术。
+            var drawEquipTf = FindDeep(drawTf, EquipNode);
+            _drawCostText = drawEquipTf != null ? FindDeep(drawEquipTf, "Cost")?.GetComponent<Text>() : null;
+            if (_drawCostText != null)
+                _drawCostText.text = IdleDrawSystem.DrawCost.ToString();
+            else
+                Debug.LogError("[IdlePageButtonBinder]「" + DrawNode + "/" + EquipNode + "/Cost」找不到——抽奖价格仍显示 prefab 写死的 10000（不兜底）");
         }
         else
         {
@@ -77,54 +88,49 @@ public class IdlePageButtonBinder : MonoBehaviour
         }
     }
 
-    /// <summary>「开始战斗」按钮上方的「挂机中。。。」文字（挂机态显示，战斗态隐藏）。</summary>
-    void CreateIdleText()
+    /// <summary>【2026-12-10】绑定 prefab 的「挂机中」逐字美术节点，挂逐字上浮动画（战斗态隐藏、挂机态显示）。</summary>
+    void BindIdleBadge()
     {
-        var go = new GameObject("IdleText", typeof(RectTransform), typeof(Text));
-        go.transform.SetParent(transform, false);
-        var rt = go.GetComponent<RectTransform>();
-        rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
-        rt.pivot = new Vector2(0.5f, 0.5f);
-        rt.anchoredPosition = new Vector2(0f, IdleTextY);
-        rt.sizeDelta = new Vector2(400f, 60f);
-
-        _idleText = go.GetComponent<Text>();
-        _idleText.font = GameFonts.GetChinese();
-        _idleText.fontSize = 28;
-        _idleText.fontStyle = FontStyle.Bold;
-        _idleText.color = new Color(1f, 0.92f, 0.6f, 0.85f);
-        _idleText.alignment = TextAnchor.MiddleCenter;
-        _idleText.raycastTarget = false;
-        _idleText.text = "挂机中。。。";
+        var badge = FindDeep(transform, IdleBadgeNode);
+        if (badge == null)
+        {
+            Debug.LogError("[IdlePageButtonBinder] 找不到「" + IdleBadgeNode + "」美术节点（不兜底）");
+            return;
+        }
+        _idleBadge = badge.gameObject;
+        _idleAnim = IdleBobbingAnim.EnsureOn(badge);
+        Debug.Log("[IdlePageButtonBinder] 挂机中节点已接动画，子图数=" + badge.childCount);
     }
 
-    /// <summary>屏幕中偏上的全局关卡号「第 N 关」（真源 ChapterManager.GetCurrentStageDisplayName，1~80）。</summary>
-    void CreateStageText()
+    /// <summary>【2026-12-10】绑定 prefab「关卡」节点下的美术字 Text，真源 ChapterManager.GetCurrentStageDisplayName（1~80）。</summary>
+    void BindStageBadge()
+    {
+        var badge = FindDeep(transform, StageBadgeNode);
+        if (badge == null)
+        {
+            Debug.LogError("[IdlePageButtonBinder] 找不到「" + StageBadgeNode + "」美术节点（不兜底）");
+            return;
+        }
+        _stageBadge = badge.gameObject;
+        _stageText = badge.GetComponentInChildren<Text>(true);
+        if (_stageText == null)
+        {
+            Debug.LogError("[IdlePageButtonBinder]「关卡」节点下没有 Text 组件（不兜底）");
+            return;
+        }
+        ApplyStageText();
+    }
+
+    /// <summary>把真关号写进美术字（prefab 原文「第1关」紧凑格式，无空格）。</summary>
+    void ApplyStageText()
     {
         var cm = ChapterManager.Instance;
         if (cm == null)
         {
-            Debug.LogError("[IdlePageButtonBinder] ChapterManager 未就绪，关卡号不显示");
+            Debug.LogError("[IdlePageButtonBinder] ChapterManager 未就绪，关卡号不刷新");
             return;
         }
-
-        var go = new GameObject("IdleStageText", typeof(RectTransform), typeof(Text));
-        go.transform.SetParent(transform, false);
-        var rt = go.GetComponent<RectTransform>();
-        rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
-        rt.pivot = new Vector2(0.5f, 0.5f);
-        rt.anchoredPosition = new Vector2(0f, StageTextY);
-        rt.sizeDelta = new Vector2(400f, 60f);
-
-        _stageText = go.GetComponent<Text>();
-        _stageText.font = GameFonts.GetChinese();
-        _stageText.fontSize = 40;
-        _stageText.fontStyle = FontStyle.Bold;
-        _stageText.color = new Color(1f, 0.95f, 0.75f, 0.95f);
-        _stageText.alignment = TextAnchor.MiddleCenter;
-        _stageText.raycastTarget = false;
-        // 关卡号会随主线进度推进，真源取唯一出口，不缓存；由下方的 Update 定时刷新。
-        _stageText.text = "第 " + cm.GetCurrentStageDisplayName() + " 关";
+        _stageText.text = "第" + cm.GetCurrentStageDisplayName() + "关";
     }
 
     /// <summary>订阅状态机：战斗开始隐藏文字，回挂机态再显示。</summary>
@@ -140,7 +146,7 @@ public class IdlePageButtonBinder : MonoBehaviour
         _driver.OnReturnedIdle += ShowIdleText;
     }
 
-    /// <summary>低频刷新全局关号（主线推进后「第 N 关」要跟着变），0.5s 一次足够。</summary>
+    /// <summary>低频刷新全局关号（主线推进后「第N关」要跟着变），0.5s 一次足够。</summary>
     void Update()
     {
         if (_stageText == null || !_stageText.gameObject.activeInHierarchy) return;
@@ -149,22 +155,26 @@ public class IdlePageButtonBinder : MonoBehaviour
         _refreshTimer = 0.5f;
         var cm = ChapterManager.InstanceQuiet;
         if (cm == null) return;
-        string s = "第 " + cm.GetCurrentStageDisplayName() + " 关";
+        string s = "第" + cm.GetCurrentStageDisplayName() + "关";
         if (_stageText.text != s) _stageText.text = s;
     }
     float _refreshTimer;
 
     void HideIdleText()
     {
-        if (_idleText != null) _idleText.gameObject.SetActive(false);
-        // 关卡号是挂机页展示，战斗态由战斗 HUD 显示关卡，这里一并收起避免两处并存。
-        if (_stageText != null) _stageText.gameObject.SetActive(false);
+        // 【2026-12-10】挂机中：逐字朝四边飞散消失（上部往上、下部往下），播完由动画自身隐藏。
+        if (_idleAnim != null) _idleAnim.PlayOut();
+        else if (_idleBadge != null) _idleBadge.SetActive(false);
+        // 关卡号是挂机页展示，战斗态由战斗 HUD 显示关卡，这里一并收起避免两处并存（单字直接隐藏）。
+        if (_stageBadge != null) _stageBadge.SetActive(false);
     }
 
     void ShowIdleText()
     {
-        if (_idleText != null) _idleText.gameObject.SetActive(true);
-        if (_stageText != null) _stageText.gameObject.SetActive(true);
+        // 【2026-12-10】挂机中：逐字从四边聚合回来，顺序与退场相反。
+        if (_idleAnim != null) _idleAnim.PlayIn();
+        else if (_idleBadge != null) _idleBadge.SetActive(true);
+        if (_stageBadge != null) _stageBadge.SetActive(true);
     }
 
     void OnDestroy()
@@ -176,19 +186,18 @@ public class IdlePageButtonBinder : MonoBehaviour
         }
     }
 
-    /// <summary>挂机宝箱 → 实例化 IdleChestButton 弹出（进度条 + 三段标志按钮）。</summary>
+    /// <summary>挂机宝箱 → 弹出主人新摆的《挂机奖励Popup》（图标网格5个一行、面板随内容自适应；再点一次=收起）。</summary>
     void OnChestClicked()
     {
-        if (_chestPopup != null)
+        if (_chestPopup != null && _chestPopup.gameObject.activeInHierarchy)
         {
             // 已弹出 → 收起
-            _chestPopup.gameObject.SetActive(false);
+            _chestPopup.Close();
             return;
         }
 
-        // 弹出宝箱界面
-        _chestPopup = IdleChestButton.Create(transform);
-        _chestPopup.name = "IdleChestPopup";
+        // 弹出挂机奖励弹窗
+        _chestPopup = IdleRewardPopup.Create(transform);
     }
 
     /// <summary>抽装备 → 生成一件装备 + 入仓库（走 ItemGrantSystem 唯一出口）。</summary>

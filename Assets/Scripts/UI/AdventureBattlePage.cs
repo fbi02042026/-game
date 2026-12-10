@@ -31,16 +31,17 @@ public class AdventureBattlePage : MonoBehaviour, ITownPage
         // 与老冒险页 ConfigureHostCanvasOnce 同一出口（TownPageCanvas.Configure 的 nested 分支真销毁画布）。
         // 根 RT 用项目统一的 Stretch 规范（prefab 里存的是 scale=0 归一态，运行时展开）。
         TownPageCanvas.Configure(gameObject, 5, stripCanvasWhenNested: true);
+        // 【2026-12-10 层级优化】根 Canvas 销毁后，内部 override 嵌套 Canvas 仍会压过大厅底栏；
+        // 统一压平为父 Canvas 普通层级，底栏靠 RaiseSharedChrome 的兄弟顺序自然在最上。
+        TownPageCanvasGuard.FlattenNestedCanvases(gameObject);
 
         var rt = transform as RectTransform;
         if (rt != null)
             UICanvasSetup.EnsureRootStretch(rt);
 
-        // 【2026-12-09 主人拍板「把 map 整个节点进行缩放，不要单独缩放背景；map 位置先不要调整，只改缩放」】
-        // Background 节点的 sprite guid 断链（运行时是空图），启用+envelope 也没内容可渲染，故撤销那套改动。
-        // 真正显示的是 map 节点（669×957，含 1/2/3/walk 关卡子节点）——整体等比放大铺满父容器，
-        // 只改 localScale；anchoredPosition / pivot 一律不动，Background 保持 prefab 原样（禁用）。
-        // 地图中心不在父容器正中（prefab y=170），纯放大要额外补这段纵向偏移才能盖住下边缘。
+        // 【2026-12-10 主人拍板(分辨率适配口径)】map 缩放随分辨率自适应：
+        // 720×1280 → 1；1224×2770 → 1.3；中间按屏宽取中间值（见 ScaleMapToFill）。
+        // 整个 battleNew 节点不缩放：根 RT 已铺满屏幕，与大厅顶栏/底栏是兄弟，节点缩放会双重缩放+错位。
         ScaleMapToFill();
 
         // 【2026-12-09 主人「顶部那个第一章 普通 去掉」】挂机态顶栏这两个标签是战斗 HUD 残留，
@@ -70,8 +71,12 @@ public class AdventureBattlePage : MonoBehaviour, ITownPage
     }
 
     /// <summary>
-    /// 整体缩放 map 节点铺满父容器（只改 localScale，位置/pivot/Background 一律不动）。
-    /// 地图中心带纵向偏移（prefab y=170），cover 时按「半高+偏移」算，保证上下都盖住。
+    /// map 缩放随分辨率自适应（2026-12-10 主人拍板口径，不再来回改）：
+    /// · 720×1280（设计分辨率）→ localScale = 1（自然尺寸）；
+    /// · 1224×2770 → localScale = 1.3（主人拍板的宽屏值）；
+    /// · 中间分辨率按屏宽在 1 ~ 1.3 之间线性取中间值；窄于设计宽封底 1，宽于 936 封顶 1.3。
+    /// 只写 localScale，幂等；位置/pivot/Background 一律不动。
+    /// 之前 cover 口径（恒 1.338）换分辨率不变、自然尺寸口径（恒 1）宽屏太小，都作废。
     /// </summary>
     void ScaleMapToFill()
     {
@@ -82,21 +87,11 @@ public class AdventureBattlePage : MonoBehaviour, ITownPage
             return;
         }
 
-        var parent = map.parent as RectTransform;
-        float pw = parent != null ? parent.rect.width : GameConfig.DESIGN_WIDTH;
-        float ph = parent != null ? parent.rect.height : GameConfig.DESIGN_HEIGHT;
-        if (pw < 1f) pw = GameConfig.DESIGN_WIDTH;
-        if (ph < 1f) ph = GameConfig.DESIGN_HEIGHT;
-
-        // map 自身 rect（不含 scale）= sizeDelta 669×957；子节点一起放大。
-        Vector2 mapSize = map.rect.size;
-        float mw = mapSize.x > 1f ? mapSize.x : 669f;
-        float mh = mapSize.y > 1f ? mapSize.y : 957f;
-        float offsetY = Mathf.Abs(map.anchoredPosition.y);
-
-        float scaleX = pw / mw;
-        float scaleY = (ph * 0.5f + offsetY) * 2f / mh;   // cover：把偏移算进覆盖高度
-        float scale = Mathf.Max(scaleX, scaleY);
+        // 主人两个锚点：720 宽 → 1；1224 宽 → 1.3。936 宽（=720×1.3）恰好取满 1.3。
+        const float MapScaleDesign = 1f;   // 720×1280 设计分辨率
+        const float MapScaleWide = 1.3f;   // 1224×2770 宽屏（主人拍板值）
+        float t = (Screen.width - GameConfig.DESIGN_WIDTH) / (GameConfig.DESIGN_WIDTH * (MapScaleWide / MapScaleDesign - 1f));
+        float scale = Mathf.Lerp(MapScaleDesign, MapScaleWide, Mathf.Clamp01(t));
         map.localScale = new Vector3(scale, scale, 1f);
     }
 
@@ -105,22 +100,34 @@ public class AdventureBattlePage : MonoBehaviour, ITownPage
         EnsurePreloaded();
         gameObject.SetActive(true);
         transform.SetAsLastSibling();
-        // 页面显形后再算一次 map 缩放：PreloadOnce 时父容器 rect 可能仍为 0（走兜底），
-        // 此时 rect 已稳定，瘦屏逻辑高才能算准；只写 localScale，幂等。
+        // 【2026-12-10 分辨率适配】开页重算 map 缩放：Screen.width 运行时才准，幂等。
         ScaleMapToFill();
-        // 【2026-12-09 修「顶部资源条呢」】与老 AdventureUI.ShowPage 完全同源：
-        // hall 取 GuildHallUI.Instance（大厅真源），不用 transform.parent（新页父链未必是大厅根）；
-        // 并把顶条列模式设成钻石+体力（老冒险页口径）。顶条/底栏提到最上层，不被新页盖住。
+        // hall 取 GuildHallUI.Instance（大厅真源），不用 transform.parent（新页父链未必是大厅根）。
         Transform hall = GuildHallUI.Instance != null
             ? GuildHallUI.Instance.transform
             : transform.parent;
         TownSharedChrome.RaiseSharedChrome(hall);
-        ResourceStrip.SetMode(ResourceStrip.Mode.DiamondStamina);
+        // 【2026-12-10 修「顶条没有资源条」】与 GridMapUI / CharacterUI.ResBar 同口径：
+        // 整屏页必须把资源条「迁」进来（Show = SetParent + SetAsLastSibling + 世界对齐），
+        // 只 SetMode 不迁 = 条留在大厅 TopBar，被整屏新页盖住（老冒险页不整屏盖顶条，故老页只 SetMode 就行）。
+        ResourceStrip.Show(transform, ResourceStrip.Mode.Adventure);
+        // 【2026-12-10 诊断】运行时时打印舞台显示窗口：分辨 RawImage 宽度是否恢复、纹理是否挂上。
+        var viewTf = transform.Find("IdleStageView");
+        var view = viewTf != null ? viewTf.GetComponent<RawImage>() : null;
+        if (view != null)
+        {
+            var vrt = view.rectTransform;
+            Debug.Log("[AdventureBattlePage] 运行时 IdleStageView rect=" + vrt.rect.ToString() +
+                " active=" + view.gameObject.activeInHierarchy +
+                " tex=" + (view.texture != null ? view.texture.width + "x" + view.texture.height : "null"));
+        }
     }
 
     public void HidePage()
     {
         if (!gameObject.activeSelf) return;
+        // 【2026-12-10】与 Show 成对：条归还大厅 TopBar（内部 Home() 会 SetMode(Main) 还原四格）。
+        ResourceStrip.Release();
         gameObject.SetActive(false);
     }
 

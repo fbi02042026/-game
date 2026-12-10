@@ -23,6 +23,15 @@ public static class IdleChestSystem
     /// <summary>宝箱累积的经验池（领取时按人头平分，12-09 口径）。</summary>
     public static int PendingExp { get; private set; }
 
+    // 【2026-12-10 主人口径】概率项（钻石/装备/徽记）按挂机时间累积进宝箱：
+    // 点开宝箱弹窗时已累积的都要出现，领取时一次性发放（不再领取时 roll）。
+    /// <summary>待领取钻石（按挂机时间概率累积）。</summary>
+    public static int PendingDiamond;
+    /// <summary>待领取装备实例（按挂机时间概率累积，JsonUtility 持久）。</summary>
+    public static System.Collections.Generic.List<EquipInstance> PendingEquips = new System.Collections.Generic.List<EquipInstance>();
+    /// <summary>待领取徽记（id=职业:/u6863/u4F4D → 数量，JsonUtility 持久）。</summary>
+    public static System.Collections.Generic.Dictionary<string, int> PendingBadges = new System.Collections.Generic.Dictionary<string, int>();
+
     /// <summary>是否可领取（进度满即可，不强制额外条件）。</summary>
     public static bool CanClaim => Progress >= IdleConfig.ChestProgressMax;
 
@@ -63,8 +72,8 @@ public static class IdleChestSystem
     }
 
     /// <summary>
-    /// 领取宝箱：发六类资源（金币/经验/钻石/装备/徽记/天赋石），清空进度与经验池。
-    /// 返回本次领取摘要（UI 展示用）；不可领取返回 null。
+    /// 【2026-12-10 主人口径】领取宝箱：发固定三件（金币/经验/天赋石）+已按挂机时间累积的概率项（钻石/装备/徽记），清空进度与全部待领。
+    /// 概率项不再在这里 roll——它们随挂机时间积累（AccumulateProbabilistic），点开宝箱弹窗时就已可见。
     /// </summary>
     public static ClaimResult Claim()
     {
@@ -75,27 +84,33 @@ public static class IdleChestSystem
 
         var result = new ClaimResult();
 
-        // 1) 金币
+        // 1) 金币（每次领取固定）
         result.gold = IdleConfig.ChestGold;
         ResourceWallet.Add(ResourceWallet.ResourceType.Gold, result.gold, save: true, notify: false);
 
         // 2) 经验：按「玩家 + 队列1在场佣兵」人头平分
         result.expEach = GrantExpSplit(PendingExp);
 
-        // 3) 钻石（概率掉落，最多几十）
-        if (UnityEngine.Random.value < IdleConfig.ChestDiamondChance)
-        {
-            result.diamond = UnityEngine.Random.Range(1, IdleConfig.ChestDiamondMax + 1);
+        // 3) 钻石（挂机时间累积的待领量）
+        result.diamond = PendingDiamond;
+        if (result.diamond > 0)
             ResourceWallet.Add(ResourceWallet.ResourceType.Diamond, result.diamond, save: true, notify: false);
+
+        // 4) 装备（待领实例逐个入随身仓库，走唯一发放口）
+        for (int i = 0; i < PendingEquips.Count; i++)
+        {
+            var inst = PendingEquips[i];
+            if (inst == null) continue;
+            if (ItemGrantSystem.GrantEquipInstance(inst))
+                result.equips.Add(!string.IsNullOrEmpty(inst.equipName) ? inst.equipName : inst.templateId);
         }
 
-        // 4) 装备（概率掉落，走唯一发放出口）
-        if (UnityEngine.Random.value < IdleConfig.ChestEquipChance)
-            result.equip = GrantOneEquip();
-
-        // 5) 徽记（概率掉落，6 职业等权 + 普通/稀有档）
-        if (UnityEngine.Random.value < IdleConfig.ChestBadgeChance)
-            result.badge = GrantOneBadge();
+        // 5) 徽记（待领逐个入养成库存）
+        foreach (var kv in PendingBadges)
+        {
+            MercGrowInventory.Add(kv.Key, kv.Value);
+            result.badges.Add(kv.Key + "×" + kv.Value);
+        }
 
         // 6) 天赋石（固定数量）
         result.talentStone = IdleConfig.ChestTalentStone;
@@ -104,11 +119,48 @@ public static class IdleChestSystem
         // 统一一条 Toast（各资源 notify:false 避免刷屏）
         UIManager.Instance?.ShowToast(BuildToast(result), true);
 
-        // 清空
+        // 清空进度与全部待领
         Progress = 0f;
         PendingExp = 0;
+        PendingDiamond = 0;
+        PendingEquips.Clear();
+        PendingBadges.Clear();
         LastTickUtc = System.DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        SavePending();
         return result;
+    }
+
+    /// <summary>
+    /// 【2026-12-10 主人口径】概率项按挂机时间累积进宝箱：
+    /// 每秒按「单次领取概率 ÷ 满箱秒数」捧点，期望口径 = 旧「领取时一次 roll」；
+    /// 由 IdleBattleSimulator 每秒调用（含离线补算逐秒循环）。
+    /// </summary>
+    public static void AccumulateProbabilistic()
+    {
+        float perSec = 1f / IdleConfig.ChestReadySeconds;
+
+        if (UnityEngine.Random.value < IdleConfig.ChestDiamondChance * perSec)
+            PendingDiamond += UnityEngine.Random.Range(1, IdleConfig.ChestDiamondMax + 1);
+
+        if (UnityEngine.Random.value < IdleConfig.ChestEquipChance * perSec)
+        {
+            var cfg = ConfigManager.Instance;
+            if (cfg != null)
+            {
+                var list = cfg.GetRandomEquipInstances(1, 1, 0, StageType.Normal, GameConfig.RIFT_DROP_ATTR_BONUS);
+                if (list != null && list.Count > 0)
+                    PendingEquips.Add(list[0]);
+            }
+        }
+
+        if (UnityEngine.Random.value < IdleConfig.ChestBadgeChance * perSec)
+        {
+            string jobKey = MercGrowInventory.BadgeJobKeys[UnityEngine.Random.Range(0, MercGrowInventory.BadgeJobKeys.Length)];
+            string tier = UnityEngine.Random.value < 0.9f ? "普通" : "稀有";
+            int n = tier == "稀有" ? UnityEngine.Random.Range(1, 3) : UnityEngine.Random.Range(1, 4);
+            string id = MercGrowInventory.BadgeId(jobKey, tier);
+            PendingBadges[id] = PendingBadges.TryGetValue(id, out int cur) ? cur + n : n;
+        }
     }
 
     /// <summary>
@@ -144,52 +196,71 @@ public static class IdleChestSystem
         return each;
     }
 
-    /// <summary>走现有掉落链生成一件装备并入随身仓库，返回装备名（空 = 失败）。</summary>
-    static string GrantOneEquip()
-    {
-        var cfg = ConfigManager.Instance;
-        if (cfg == null)
-        {
-            Debug.LogError("[IdleChest] 装备发放失败：ConfigManager 为空");
-            return "";
-        }
-        var list = cfg.GetRandomEquipInstances(1, 1, 0, StageType.Normal, GameConfig.RIFT_DROP_ATTR_BONUS);
-        if (list == null || list.Count == 0) return "";
-        var inst = list[0];
-        if (!ItemGrantSystem.GrantEquipInstance(inst)) return "";
-        return inst.templateId ?? "装备";
-    }
-
-    /// <summary>随机职业 + 普通/稀有档徽记，返回显示名（空 = 失败）。</summary>
-    static string GrantOneBadge()
-    {
-        string jobKey = MercGrowInventory.BadgeJobKeys[UnityEngine.Random.Range(0, MercGrowInventory.BadgeJobKeys.Length)];
-        string tier = UnityEngine.Random.value < 0.9f ? "普通" : "稀有";
-        int n = tier == "稀有" ? UnityEngine.Random.Range(1, 3) : UnityEngine.Random.Range(1, 4);
-        MercGrowInventory.Add(MercGrowInventory.BadgeId(jobKey, tier), n);
-        SaveSystem.Instance?.Save();
-        return jobKey + "徽记×" + n;
-    }
-
     static string BuildToast(ClaimResult r)
     {
         var parts = new System.Collections.Generic.List<string>();
         if (r.gold > 0) parts.Add("金币+" + r.gold);
         if (r.expEach > 0) parts.Add("经验+" + r.expEach + "/人");
         if (r.diamond > 0) parts.Add("钻石+" + r.diamond);
-        if (!string.IsNullOrEmpty(r.equip)) parts.Add("装备×1");
-        if (!string.IsNullOrEmpty(r.badge)) parts.Add(r.badge);
+        for (int i = 0; i < r.equips.Count; i++)
+            parts.Add("装备×" + r.equips[i]);
+        for (int i = 0; i < r.badges.Count; i++)
+        {
+            // id 形如 badge:/u5251/u76FE:/u666E/u901A/u00D72 → 「剑盾徽记×2」
+            string body = r.badges[i];
+            int n = 0;
+            int mul = body.LastIndexOf('×');
+            if (mul > 0)
+            {
+                n = System.Convert.ToInt32(body.Substring(mul + 1));
+                body = body.Substring(0, mul);
+            }
+            body = body.StartsWith(MercGrowInventory.BadgePrefix)
+                ? body.Substring(MercGrowInventory.BadgePrefix.Length) : body;
+            int colon = body.IndexOf(':');
+            string job = colon > 0 ? body.Substring(0, colon) : body;
+            parts.Add(job + "徽记×" + (n > 0 ? n.ToString() : "?"));
+        }
         if (r.talentStone > 0) parts.Add("天赋石+" + r.talentStone);
         return "宝箱：" + string.Join(" ", parts);
     }
 
+    /// <summary>待领概率项写回存档（领取清空后/挂机保存时调用）。</summary>
+    public static void SavePending()
+    {
+        var data = SaveSystem.Instance?.Data;
+        if (data == null) return;
+        data.idleChestPendingDiamond = PendingDiamond;
+        data.idleChestPendingEquips = PendingEquips;
+        var entries = new System.Collections.Generic.List<StringIntEntry>();
+        foreach (var kv in PendingBadges)
+            entries.Add(new StringIntEntry { id = kv.Key, value = kv.Value });
+        data.idleChestPendingBadges = entries;
+        SaveSystem.Instance.Save();
+    }
+
     /// <summary>存档读出。</summary>
-    public static void LoadFromSave(float savedProgress, int savedExp, long savedLastTick, int savedStage)
+    public static void LoadFromSave(float savedProgress, int savedExp, long savedLastTick, int savedStage,
+        int savedPendingDiamond, System.Collections.Generic.List<EquipInstance> savedPendingEquips,
+        System.Collections.Generic.List<StringIntEntry> savedPendingBadges)
     {
         Progress = savedProgress;
         PendingExp = savedExp;
         LastTickUtc = savedLastTick;
         CurrentStage = (ChestClaimStage)Mathf.Clamp(savedStage, 0, 2);
+
+        // 【2026-12-10】概率项待领恢复（null/旧档空列均当空集合处理）
+        PendingDiamond = savedPendingDiamond;
+        PendingEquips = savedPendingEquips ?? new System.Collections.Generic.List<EquipInstance>();
+        PendingBadges.Clear();
+        if (savedPendingBadges != null)
+        {
+            for (int i = 0; i < savedPendingBadges.Count; i++)
+            {
+                if (savedPendingBadges[i] == null || string.IsNullOrEmpty(savedPendingBadges[i].id)) continue;
+                PendingBadges[savedPendingBadges[i].id] = savedPendingBadges[i].value;
+            }
+        }
     }
 
     /// <summary>存档写入。</summary>
@@ -207,8 +278,8 @@ public static class IdleChestSystem
         public int gold;
         public int expEach;
         public int diamond;
-        public string equip;
-        public string badge;
+        public System.Collections.Generic.List<string> equips = new System.Collections.Generic.List<string>();
+        public System.Collections.Generic.List<string> badges = new System.Collections.Generic.List<string>();
         public int talentStone;
     }
 

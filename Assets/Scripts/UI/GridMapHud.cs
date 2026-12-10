@@ -121,6 +121,10 @@ public class GridMapHud : MonoBehaviour
         h._gambleCoinText = MakeText(gcGo.transform, "GambleCoinText", new Vector2(0f, 1f), new Vector2(0f, 1f),
             new Vector2(28f, 0f), new Vector2(90f, 28f), 16, new Color(1f, 0.85f, 0.4f));
         h._gambleCoinText.alignment = TextAnchor.MiddleLeft;
+        // 【2026-12-10 主人拍板「探索地图上只有钻石和探索币两个资源条」】
+        // 探索币已并入顶部资源条（ResourceStrip.Mode.DiamondMileage），这行独立计数不再显示，避免同一个数两处双显。
+        // 节点保留（不删美术/不改 prefab），只是藏起来；要恢复改回 true 即可。
+        gcGo.SetActive(false);
 
         // 【2026-12-06 主人拍板】屏幕中下常驻一行「当前地块 buff」：站营地显示营地效果，
         // 离开/其它格隐藏。文案口径主人示例「营地恢复血量每秒1%」；效果数值后续再定，先只显示。

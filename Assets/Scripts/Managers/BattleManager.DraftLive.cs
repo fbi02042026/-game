@@ -27,6 +27,9 @@ public partial class BattleManager
     public bool SpendBattleGold(int cost)
     {
         if (cost <= 0) return true;
+        // 【2026-12-10 主人拍板「局内金币去掉」】断流期间付费抽一律打不开：
+        // 币池恒 0，放行会走进下面 currentGold<cost 的 LogError 刷屏分支。免费额度照旧放行。
+        if (!SlotMachineDefs.RUN_COIN_ENABLED) return false;
         if (currentGold < cost)
         {
             Debug.LogError($"[BattleManager] 抽奖扣金币失败：需 {cost}，现有 {currentGold}（不应走到这里，前置 CanAffordDraw 漏拦）");
@@ -213,8 +216,14 @@ public partial class BattleManager
         // 从根上断掉实时抽入口；其余玩法一字不动走原 LiveMode。判据唯一出口 = IsGridEliteArena。
         if (IsGridEliteArena)
             BattleEntryDraftPanel.EnterFightOnly(OnLiveStartFight);
-        else
+        // 【2026-12-10 主人拍板「不叫老虎机 那是抽奖」+「抽奖只留挂机一个入口」】
+        // 正式关一律走「仅开战」：逻辑层不建抽奖按钮，从根上断掉局内抽奖入口。
+        // 引导局暂留 LiveStart —— 引导第二课现在教的就是三段抽奖（ShowMercHud 真源
+        // = SlotMachineSystem.TutorialMercDrawn），引导重做完再把这一支收回。
+        else if (IsTutorialRun)
             BattleEntryDraftPanel.EnterLiveStart(OnLiveStartFight);
+        else
+            BattleEntryDraftPanel.EnterFightOnly(OnLiveStartFight);
     }
 
     /// <summary>玩家点了「开始战斗」：竞技场先播「对战」开场动画，等动画播完并藏回后才开打。
@@ -266,6 +275,10 @@ public partial class BattleManager
     /// </param>
     public void AddRunGold(int n, bool countsAsEarned)
     {
+        // 【2026-12-10 主人拍板「局内金币去掉」】局内抽奖币池总闸门（真源 SlotMachineDefs.RUN_COIN_ENABLED）。
+        // 启动金 / 击杀币 / 通关补贴 / 抽中金币 / 弃装折币五个产币口全部收口在本函数，
+        // 所以只堵这一处就够 —— 别在各个调用方再写第二份判断。
+        if (!SlotMachineDefs.RUN_COIN_ENABLED) return;
         if (n <= 0) return;
         currentGold += n;
         if (!countsAsEarned) _goldAtRunStart += n;

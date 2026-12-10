@@ -26,9 +26,9 @@ public static class GridMapLuckyDrawUI
     public static void RefreshBody(long coins)
     {
         if (_bodyText == null) return;
-        _bodyText.text = "掷一次 " + GridMapLuckyDrawDefs.DrawCost + " 枚抽奖币，"
+        _bodyText.text = "掷一次 " + GridMapLuckyDrawDefs.DrawCost + " 枚探索币，"
             + "奖品：金币 / 区间体力 / 徽记 / 佣兵碎片 / 礼物 / 少量钻石 / 装备\n"
-            + "当前抽奖币：" + coins + "（只在格子地图获取与使用）";
+            + "当前探索币：" + coins + "（只在格子地图获取与使用）";
     }
 
     static GameObject BuildPanel(Action<bool> onDraw)

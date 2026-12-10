@@ -176,7 +176,8 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         // 【2026-12-04 修复】必须在 ApplyChapterBg 之后调：ChapterBg 铺满整屏，
         // 先调 Show 会被 ChapterBg 盖住（Show 里 SetAsLastSibling 虽在 ChapterBg 之后建，
         // 但 ApplyChapterBg 可能改 ChapterBg 属性覆盖条）。
-        bool stripOk = ResourceStrip.Show(ui.transform, ResourceStrip.Mode.GoldDiaStamina);
+        // 【2026-12-10 主人拍板「探索地图上只有钻石和探索币两个资源条」】
+        bool stripOk = ResourceStrip.Show(ui.transform, ResourceStrip.Mode.DiamondMileage);
         Debug.Log("[GridMapUI] ResourceStrip.Show=" + stripOk + " hud=" + (ui._hud != null));
         // 【2026-12-06 修复】ResourceStrip.Show 会把自身置顶，盖住 HUD 的右上角按钮（撤离/设置）。
         // 把 HUD 拉回最上层，确保按钮可点。
@@ -982,18 +983,23 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         ForwardBattle(ask);
     }
 
-    /// <summary>【2026-12-06】抽奖币计数（运行时内存，出图清零；持久化后续接 SaveData）。</summary>
-    static int _gambleCoins;
+    /// <summary>【2026-12-10 主人拍板】探索币 = ResourceType.Mileage（局外持久）。
+    /// 原运行时内存 _gambleCoins（出图清零、与探索捡到的抽奖币两套账）已废，统一读 ResourceWallet 唯一真源。</summary>
+    public static long GambleCoins
+    {
+        get
+        {
+            var data = SaveSystem.Instance?.Data;
+            return data == null ? 0 : ResourceWallet.Get(data, ResourceWallet.ResourceType.Mileage);
+        }
+    }
 
-    /// <summary>当前抽奖币余额。</summary>
-    public static int GambleCoins => _gambleCoins;
-
-    /// <summary>加抽奖币（战斗结算调用）。</summary>
+    /// <summary>加探索币（战斗结算调用）。</summary>
     public static void AddGambleCoins(int amount)
     {
         if (amount <= 0) return;
-        _gambleCoins += amount;
-        Debug.Log("[GridMapUI] 抽奖币 +" + amount + " → 余额 " + _gambleCoins);
+        ResourceWallet.Add(ResourceWallet.ResourceType.Mileage, amount, save: true, notify: false);
+        Debug.Log("[GridMapUI] 探索币 +" + amount + " → 余额 " + GambleCoins);
     }
 
     void OnGambleOffered(int cellIndex)
@@ -1001,12 +1007,12 @@ public partial class GridMapUI : MonoBehaviour, IBeginDragHandler, IDragHandler,
         GridMapGambleUI.Show(pool =>
         {
             // 扣币 + 随机抽 buff + 品质
-            if (_gambleCoins < GridMapGambleUI.DrawCost)
+            if (GambleCoins < GridMapGambleUI.DrawCost)
             {
-                UIManager.Instance?.ShowToast("抽奖币不足，去打几场赚回来");
+                UIManager.Instance?.ShowToast("探索币不足，去打几场赚回来");
                 return;
             }
-            _gambleCoins -= GridMapGambleUI.DrawCost;
+            ResourceWallet.TrySpend(ResourceWallet.ResourceType.Mileage, GridMapGambleUI.DrawCost);
 
             var poolDefs = GridMapGambleDefs.OfPool(pool);
             var rng = new System.Random(cellIndex * 733 ^ _run.Seed * 31 ^ _run.ChapterId * 104729);

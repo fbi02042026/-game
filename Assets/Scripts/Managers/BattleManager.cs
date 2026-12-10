@@ -173,8 +173,8 @@ public partial class BattleManager : Singleton<BattleManager>, ICombatBoundSingl
 
         HidePortal();
         EnsureRewardDirector();
-        StageClearRewardDirector.Instance?.CacheSceneRefs();
-        StageClearRewardDirector.Instance?.HideClearProps();
+        // 【2026-12-10 清理】去掉开局宝箱采样：非裂隙模式不走宝箱链（10-31 主人口径：只有无限裂隙开宝箱，其他战斗直接弹战果界面），
+        // 这里无条件采样会在就地战斗场景误报 box/shadow（Begin 内部自带 CacheSceneRefs，裂隙模式走到那里时重采）。
         EnsurePortalAnimatorReady(endPoint);
 
         if (hero == null)

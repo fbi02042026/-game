@@ -26,8 +26,12 @@ public static class IdleBattleSimulator
     {
         if (_initialized) return;
         _initialized = true;
+        var data = SaveSystem.Instance?.Data;
 
-        IdleChestSystem.LoadFromSave(savedChestProgress, savedPendingExp, savedLastTick, savedStage);
+        IdleChestSystem.LoadFromSave(savedChestProgress, savedPendingExp, savedLastTick, savedStage,
+            data != null ? data.idleChestPendingDiamond : 0,
+            data != null ? data.idleChestPendingEquips : null,
+            data != null ? data.idleChestPendingBadges : null);
         OnlineSeconds = savedOnlineTime;
         LastTickUtc = savedLastTick > 0 ? savedLastTick : System.DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         // 【2026-12-09 任务5】层数轴：从存档层数恢复击杀基数（层数 = 总击杀 / 每层击杀数）
@@ -52,24 +56,18 @@ public static class IdleBattleSimulator
         MainQuestSystem.NotifyKill(chapter);
 
         ResourceWallet.Add(ResourceWallet.ResourceType.Gold, goldPerSec, save: true, notify: false);
-        // 【2026-12-09 任务1】击杀发抽奖币：普通怪按 KillCoinChance，精英/Boss 固定发。
-        // 挂机没有真实精英/Boss 单位，按章内 10 关进度模拟：关 3/8=精英、关 5/10=Boss（关卡类型真源 ActProgressionDefs）。
-        LastKillCoinAmount = 0;
-        int stageIdx0 = (int)((TotalKills - 1) % GameConfig.STAGES_PER_CHAPTER);
-        StageType simulatedStage = ActProgressionDefs.TypeOfStage(stageIdx0);
-        int coinAmount = simulatedStage == StageType.Boss ? GameConfig.KillGoldBoss(chapter)
-                       : simulatedStage == StageType.Elite ? GameConfig.KillGoldElite(chapter)
-                       : Random.value < IdleConfig.KillCoinChance ? GameConfig.KillGoldNormal(chapter) : 0;
-        if (coinAmount > 0)
-        {
-            ResourceWallet.Add(ResourceWallet.ResourceType.SlotCoin, coinAmount, save: true, notify: false);
-            LastKillCoinAmount = coinAmount;
-        }
+        // 【2026-12-10 主人拍板「保留飘字，改成每次 1 币」】挂机不再复用战斗击杀币表（ch1 普通 10 / 精英 25 / Boss 50），
+        // 每次 tick 固定发 1 币，IdleFloatText 每次击杀照常弹「币图标 +1」。
+        // 退役说明：IdleConfig.KillCoinChance 与 GameConfig.KillGold* 仍在正式关战斗链使用，仅挂机链不再读取。
+        LastKillCoinAmount = 1;
+        ResourceWallet.Add(ResourceWallet.ResourceType.SlotCoin, 1, save: true, notify: false);
 
         // 宝箱进度 + 经验进池（不直接发给角色，12-09 口径领取时才平分）
         float chestPerSec = IdleConfig.ChestProgressMax / IdleConfig.ChestReadySeconds;
         int expPerSec = Mathf.Max(1, IdleConfig.ChestExp / (int)IdleConfig.ChestReadySeconds);
         IdleChestSystem.AddProgress(chestPerSec, expPerSec);
+        // 【2026-12-10 主人口径】概率项（钻石/装备/徽记）按挂机时间累积进宝箱，点开宝箱弹窗即可见
+        IdleChestSystem.AccumulateProbabilistic();
 
         LastTickUtc = System.DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         SyncLayerToSave();
@@ -87,7 +85,10 @@ public static class IdleBattleSimulator
         // 【2026-12-09 任务链】离线击杀/金币同样按当前章累计
         int chapter = MainQuestSystem.CurrentChapter();
         for (long s = 0; s < capped; s++)
+        {
             MainQuestSystem.NotifyKill(chapter);
+            IdleChestSystem.AccumulateProbabilistic();
+        }
 
         int offlineGold = IdleConfig.GoldPerMin * (int)(capped / 60);
         if (offlineGold > 0)

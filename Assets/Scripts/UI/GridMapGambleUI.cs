@@ -12,7 +12,7 @@ using UnityEngine.UI;
 public static class GridMapGambleUI
 {
     const string ArtDir = "UI/Art/格子地图/弹窗/";
-    public const int DrawCost = 10;   // 每次抽奖消耗抽奖币
+    public const int DrawCost = 10;   // 每次抽奖消耗探索币（ResourceType.Mileage，2026-12-10 与挂机抽奖币分开）
 
     static GameObject _active;
 
@@ -96,7 +96,7 @@ public static class GridMapGambleUI
         bodyRt.sizeDelta = new Vector2(480, 60);
         bodyRt.anchoredPosition = new Vector2(0, 40);
         var bodyText = bodyGo.GetComponent<Text>();
-        bodyText.text = "选一个池子，押 " + DrawCost + " 抽奖币抽 buff\n（品质随机：普通/稀有/史诗）";
+        bodyText.text = "选一个池子，押 " + DrawCost + " 探索币抽 buff\n（品质随机：普通/稀有/史诗）";
         bodyText.fontSize = 16; bodyText.alignment = TextAnchor.MiddleCenter;
         bodyText.color = new Color(0.9f, 0.9f, 0.95f, 1f);
 

@@ -897,7 +897,12 @@ public partial class BattleManager
                 // 而剧情播完这里原本没有任何还原 → 这一波从开打一路到结算都没有抽奖入口（1-7 实机反馈）。
                 // 还原出口 = EnterLiveStart(null)：onFight == null 表示已经开打，不会再挂一个点了没反应的
                 // 「开始战斗」（BeginLive 注释同口径）。本局本来就是 LiveMode 常显（intruderGate 限定正式主线）。
-                BattleEntryDraftPanel.EnterLiveStart(null);
+                // 【2026-12-10 主人拍板「抽奖只留挂机一个入口」】正式主线已改走「仅开战」，
+                // 这里必须按本局形态还原：仅开战局恢复成「无抽奖」的面板，绝不能把抽奖按钮还原回来。
+                if (BattleEntryDraftPanel.IsFightOnlyMode)
+                    BattleEntryDraftPanel.EnterFightOnly(null, hideFightButton: true);
+                else
+                    BattleEntryDraftPanel.EnterLiveStart(null);
             }
 
             yield return BattleWaveAnnounceUI.CoPlay(kind, announce);
