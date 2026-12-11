@@ -467,6 +467,9 @@ public class SaveData
     public int playerLevel = 1;
     /// <summary>当前级已攒经验（攒满升级后扣掉本级门槛、余量结转）</summary>
     public int playerExp = 0;
+    /// <summary>【2026-12-11 主人拍板「执照靠考，不靠等级」】冒险执照下标（0=F … 6=S）。
+    /// 唯一写入点 = LicenceSystem.Pass（考核通过）；与 playerLevel 彻底解耦，旧档缺字段自然回落 0=F。</summary>
+    public int playerLicence = 0;
 
     public int playerStrength = 0;     // 额外力量（天赋/遗产加成）
     public int playerIntelligence = 0; // 额外智力

@@ -38,6 +38,10 @@ public class IdleDriver : MonoBehaviour
             IdleBattleSimulator.Init(0, 0, 0f, 0, 0, 0);
         }
 
+        // 【2026-12-11 打一波抽一次】波时钟开局：清掉上一局残留波序，立刻开第一波。
+        IdleWaveClock.ResetAll();
+        IdleWaveClock.BeginWave();
+
         _floatText = gameObject.GetComponent<IdleFloatText>();
         if (_floatText == null) _floatText = gameObject.AddComponent<IdleFloatText>();
 
@@ -85,6 +89,15 @@ public class IdleDriver : MonoBehaviour
 
     void Update()
     {
+        // 【2026-12-11 打一波抽一次】波时钟是「发币 + 舞台表演」的唯一节拍源，必须先推它。
+        // 一波走完 → 结算一抽的币 → 立刻续下一波。
+        // 增量 2 会把这里换成「等玩家点出战后才 BeginWave」，当前先自动续波保证发币不断流。
+        if (IdleWaveClock.Advance(Time.deltaTime))
+        {
+            IdleBattleSimulator.OnWaveCleared();
+            IdleWaveClock.BeginWave();
+        }
+
         _tickAccum += Time.deltaTime;
         if (_tickAccum < IdleConfig.TickInterval) return;
         _tickAccum -= IdleConfig.TickInterval;

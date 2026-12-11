@@ -335,8 +335,9 @@ public class GuildHallUI : MonoBehaviour
     {
         if (playerNameText != null)
             playerNameText.text = StoryProgress.GetPlayerName();
+        // 【2026-12-11 主人改口径】数字等级改冒险执照短名（与格子地图名牌同源 LicenceSystem.Name）
         if (playerLevelText != null)
-            playerLevelText.text = Mathf.Max(1, LevelSystem.CurrentLevel).ToString();
+            playerLevelText.text = LicenceSystem.Name;
         // 【2026-11-03 主人拍板「换成头像1节点 + 重新绑下脚本」】绑定手摆 mask/icon/kuang 只设图，尺寸位置零操作（硬规矩：以主人预制体效果为准）
         // 图源 AvatarDefs = 1 玩家(player) / 2~25 佣兵 H001~H024；弹窗确认后走 RefreshAllHud 到这里换脸
         // 【2026-11-03 踩坑修】「头像1」根节点【没有 Image 组件】（纯布局节点，mask/icon/kuang 挂在它下面）——

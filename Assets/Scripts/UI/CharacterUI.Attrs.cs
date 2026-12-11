@@ -22,8 +22,9 @@ public partial class CharacterUI
             titleText.text = PlayerIdentity.DisplayName;
         // 【2026-10-27 主人拍板】名字下那行由称号「见习」改为玩家等级 = 主界面名牌 Level 同款：
         // 纯数字、同一出口 LevelSystem.CurrentLevel（存档永久账），与 GuildHallUI.RefreshNameplate 完全同值。
+        // 【2026-12-11 主人改口径】这处最宽，放执照全称「F 级冒险者」；名牌两处放短名保持一致
         if (titleSubText != null)
-            titleSubText.text = Mathf.Max(1, LevelSystem.CurrentLevel).ToString();
+            titleSubText.text = LicenceSystem.FullName;
 
         // 【2026-10-26 主人反馈「这个界面头像名称没有替换成主界面的」】头像与主界面名牌同源：
         // 【2026-11-03 主人拍板「整节点替换」】走 AvatarNodeUI（底框+头像），真源 AvatarDefs = 1 玩家 / 2~25 佣兵 H001~H024。

@@ -10,8 +10,13 @@ public static class IdleBattleSimulator
 {
     /// <summary>累计击杀数（展示用，独立字段，不再塞进 idleOnlineTime）。</summary>
     public static long TotalKills { get; private set; }
-    /// <summary>【2026-12-09 任务1】本次 tick 实际发放的抽奖币数（挂机飘字读它，0=本次未给币）。</summary>
+    /// <summary>【2026-12-11 改口径】最近一次「波结算」发放的抽奖币数（挂机飘字读它）。
+    /// 每秒 tick 不再发币，只有 OnWaveCleared() 写它 —— 抽奖币的结算单位从「秒」变成「波」。</summary>
     public static long LastKillCoinAmount { get; private set; }
+
+    /// <summary>【2026-12-11】波结算版本号：每走完一波 +1。挂机飘字靠它检测「该弹一次 +N」，
+    /// 不再靠 TotalKills 变化（击杀累计仍按秒推进，与发币节奏已经脱钩）。</summary>
+    public static int WaveSettledVersion { get; private set; }
 
     /// <summary>累计在线时长（秒，真实语义，写 idleOnlineTime）。</summary>
     public static long OnlineSeconds { get; private set; }
@@ -56,11 +61,10 @@ public static class IdleBattleSimulator
         MainQuestSystem.NotifyKill(chapter);
 
         ResourceWallet.Add(ResourceWallet.ResourceType.Gold, goldPerSec, save: true, notify: false);
-        // 【2026-12-10 主人拍板「保留飘字，改成每次 1 币」】挂机不再复用战斗击杀币表（ch1 普通 10 / 精英 25 / Boss 50），
-        // 每次 tick 固定发 1 币，IdleFloatText 每次击杀照常弹「币图标 +1」。
+        // 【2026-12-11 主人拍板「打一波抽一次」】抽奖币的结算单位从「秒」改为「波」：
+        // 本 tick 只推进金币 / 击杀累计 / 宝箱进度 / 经验，<b>不再发抽奖币</b>，发币统一走 OnWaveCleared()。
+        // 12-10 的「每次 tick 固定发 1 币」口径作废：每秒 1 币 = 一小时约 90 抽，玩家对自己的产出一无所感。
         // 退役说明：IdleConfig.KillCoinChance 与 GameConfig.KillGold* 仍在正式关战斗链使用，仅挂机链不再读取。
-        LastKillCoinAmount = 1;
-        ResourceWallet.Add(ResourceWallet.ResourceType.SlotCoin, 1, save: true, notify: false);
 
         // 宝箱进度 + 经验进池（不直接发给角色，12-09 口径领取时才平分）
         float chestPerSec = IdleConfig.ChestProgressMax / IdleConfig.ChestReadySeconds;
@@ -71,6 +75,19 @@ public static class IdleBattleSimulator
 
         LastTickUtc = System.DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         SyncLayerToSave();
+    }
+
+    /// <summary>
+    /// 【2026-12-11 主人拍板「打一波抽一次」】一波走完的结算口：发 IdleWaveDefs.CoinsPerWave 枚抽奖币（= 单抽价，一波正好一抽）。
+    /// 只由 IdleDriver 在 IdleWaveClock.Advance 返回 true 时调用，别处不要调。
+    /// 金币 / 宝箱进度 / 经验 / 击杀累计仍按每秒 Tick 走，不进这里 —— 本方法只改变抽奖币的结算节奏。
+    /// </summary>
+    public static void OnWaveCleared()
+    {
+        int coins = IdleWaveDefs.CoinsPerWave;
+        LastKillCoinAmount = coins;
+        WaveSettledVersion++;
+        ResourceWallet.Add(ResourceWallet.ResourceType.SlotCoin, coins, save: true, notify: false);
     }
 
     /// <summary>离线补算（封顶 8h）：金币按分钟、击杀按秒、进度与经验按 tick 同口径。</summary>

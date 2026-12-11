@@ -105,7 +105,8 @@ public class GridMapNameplate : MonoBehaviour
     void Refresh()
     {
         if (_name != null) _name.text = StoryProgress.GetPlayerName();
-        if (_level != null) _level.text = Mathf.Max(1, LevelSystem.CurrentLevel).ToString();
+        // 【2026-12-11 主人改口径】等级不再外显，改显冒险执照（F级/E级…）；执照靠考核，不随等级自动变
+        if (_level != null) _level.text = LicenceSystem.Name;
 
         if (_avatarRoot == null) return;
         string hireId = AvatarDefs.HireIdOf(AvatarDefs.CurrentSlot());

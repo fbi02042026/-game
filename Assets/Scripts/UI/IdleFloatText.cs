@@ -37,7 +37,7 @@ public class IdleFloatText : MonoBehaviour
     Canvas _canvas;
     RectTransform _canvasRect;
     RectTransform _stageRect;
-    long _lastKills = -1;
+    int _lastWaveVersion = -1;
     float _lastSpawn = -100f;
     Sprite _coinSprite;
     bool _spriteTried;
@@ -74,11 +74,13 @@ public class IdleFloatText : MonoBehaviour
 
     void Update()
     {
-        if (_lastKills < 0) _lastKills = IdleBattleSimulator.TotalKills;
-        long kills = IdleBattleSimulator.TotalKills;
-        if (kills != _lastKills)
+        // 【2026-12-11 打一波抽一次】飘字触发源从「击杀数变化」改成「波结算版本号」：
+        // 抽奖币不再每秒发，只在波末一次性发一抽的量，侦测节奏必须跟着改成按波。
+        if (_lastWaveVersion < 0) _lastWaveVersion = IdleBattleSimulator.WaveSettledVersion;
+        int ver = IdleBattleSimulator.WaveSettledVersion;
+        if (ver != _lastWaveVersion)
         {
-            _lastKills = kills;
+            _lastWaveVersion = ver;
             if (IdleBattleSimulator.LastKillCoinAmount > 0) Spawn(IdleBattleSimulator.LastKillCoinAmount);
         }
         Advance();
