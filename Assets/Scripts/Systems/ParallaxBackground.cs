@@ -77,6 +77,19 @@ public class ParallaxBackground : MonoBehaviour
     // ApplyVerticalCoverToBand 均改为 no-op），层根只保留击杀镜头的临时缩放。
     float _killCamZoomMul = 1f;
 
+    /// <summary>
+    /// 【2026-12-11 挂机舞台】外部推进量（世界单位）。挂机页没有 Hero.Instance，
+    /// 由舞台把「队伍累计推进距离」从这里喂进来，走的是同一条 MoveLayer 公式；
+    /// 战斗不设 provider，行为一字不变。
+    /// </summary>
+    [System.NonSerialized] System.Func<float> _deltaProvider;
+
+    /// <summary>设置外部推进量来源；传 null 恢复 Hero 驱动。</summary>
+    public void SetDeltaProvider(System.Func<float> provider)
+    {
+        _deltaProvider = provider;
+    }
+
     public void SetLayerRoot(Transform root)
     {
         if (root == null) return;
@@ -498,6 +511,17 @@ public class ParallaxBackground : MonoBehaviour
     void LateUpdate()
     {
         if (!_layersInited) EnsureLayers();
+
+        // 【2026-12-11 挂机舞台】无 Hero 的页面：推进量由舞台喂，波间也照推（不停不抖）。
+        if (_deltaProvider != null)
+        {
+            float adv = _deltaProvider();
+            MoveLayer(ref backLayer, adv);
+            MoveLayer(ref midLayer, adv);
+            MoveLayer(ref frontLayer, adv);
+            return;
+        }
+
         if (!_ready)
         {
             TryBindHeroOrigin();

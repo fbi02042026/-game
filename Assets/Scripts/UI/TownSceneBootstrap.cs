@@ -125,7 +125,7 @@ public class TownSceneBootstrap : MonoBehaviour
         _done = true;
         IsLoadComplete = true;
         Debug.Log("[TownBootstrap] Town 功能页预加载完成（切页应无 Instantiate 延迟）");
-        if (SceneLoadingCoordinator.IsActive)
+        if (SceneLoadingCoordinator.IsActive && !SceneLoadingCoordinator.TownWarmupPending)
             SceneLoadingCoordinator.Finish();
         yield return null;
         yield return null;

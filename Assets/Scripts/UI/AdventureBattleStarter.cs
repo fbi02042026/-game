@@ -53,6 +53,9 @@ public class AdventureBattleStarter : MonoBehaviour
         BindSceneRefs();
         EnsureHero();
         StartBattle();
+        // 【2026-12-11 配套】BattleUI.DelayedUpdateSlots 在开战前已因系统未装配提前退出，
+        // 这里补齐一次全量重绑（与 AutoGameInitializer.cs:200 同口径：Fill/点击/进度条/槽位）。
+        BattleUI.Instance?.RebindAfterSystemsReady();
     }
 
     /// <summary>实例化战斗世界 prefab（WorldRoot + Main Camera），只做一次。</summary>

@@ -18,6 +18,10 @@ public class IdleDriver : MonoBehaviour
     // 抽奖改由右下角「抽奖」按钮走 IdleDrawSystem.Draw()（见 IdlePageButtonBinder）。
     // 【2026-12-09 主人「挂机战斗要像真战斗」】真单位站桩舞台（离屏 RT，不碰战斗系统）
     IdleBattleStage _stage;
+    // 【2026-12-11】抽装备掉落演出载体（纯代码 Canvas，不落 prefab）；由抽装备成功分支调 IdleEquipDropShow.Play
+    IdleEquipDropShow _dropShow;
+    // 【2026-12-11】抽装备替换判定 + 对比弹窗排队载体（纯代码 Canvas，不落 prefab）
+    IdleEquipReplaceQueue _replaceQueue;
 
     void Awake()
     {
@@ -44,6 +48,12 @@ public class IdleDriver : MonoBehaviour
 
         _floatText = gameObject.GetComponent<IdleFloatText>();
         if (_floatText == null) _floatText = gameObject.AddComponent<IdleFloatText>();
+
+        // 【2026-12-11】掉落演出组件挂到挂机页根节点（Awake 建独立 Canvas，不落 prefab）
+        _dropShow = gameObject.GetComponent<IdleEquipDropShow>();
+        if (_dropShow == null) _dropShow = gameObject.AddComponent<IdleEquipDropShow>();
+        _replaceQueue = gameObject.GetComponent<IdleEquipReplaceQueue>();
+        if (_replaceQueue == null) _replaceQueue = gameObject.AddComponent<IdleEquipReplaceQueue>();
 
         SetupBattleStage();
     }

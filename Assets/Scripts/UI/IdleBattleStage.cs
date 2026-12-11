@@ -18,7 +18,7 @@ using UnityEngine.UI;
 ///
 /// 单一职责：只做挂机页的真单位视觉舞台；不碰战斗系统、不碰挂机数值。
 /// </summary>
-public class IdleBattleStage : MonoBehaviour
+public partial class IdleBattleStage : MonoBehaviour
 {
     // 【2026-12-10 按真战斗真源重写】相机 1:1 复刻：orthoSize=CAMERA_ORTHO_SIZE(5.4)、aspect=0.5625。
     const int RtW = 720;
@@ -38,28 +38,36 @@ public class IdleBattleStage : MonoBehaviour
     static readonly float[] MonsterLane = { -0.40f, 0.30f, -0.10f };
 
     const string HeroPrefab = "Units/wanjia";
-    const string MonsterPrefab = "Prefabs/Monster/Monster";
+    // 🔴 2026-12-11：怪必须用真战斗同款 Monstersmoban（自带 ani 下 idle/run/attack/dead 四个片段）。
+    // 旧值 Monster 是无 Animator 的单图 prefab → 死亡只能程序化倒地，跑动/攻击也都是假动作，
+    // 主人报「怪是突然出现的、死亡没有击退动画」的根因之一。
+    const string MonsterPrefab = "Prefabs/Monster/Monstersmoban";
+    const string MonsterFallbackPrefab = "Prefabs/Monster/Monster";   // 控制器不可用时的程序化兜底
     const float IsolateX = 4800f;
     const float IsolateY = 4800f;
 
     // ===== 演出节奏（2026-12-10 T2：全部集中于此，不散落魔数）=====
-    const float AllyAttackGap = 0.8f;          // 我方挥砍间隔（> UnitAnimation 内部攻击锁 ~0.5s）
-    const float MonsterAttackGap = 1.2f;       // 怪挥砍间隔（与我方交替）
-    const int HitsPerMonster = 4;              // 单只怪挨打次数（含最后一击致死）
-    const float MonsterApproachSeconds = 0.9f; // 怪从右侧走到我方耗时
+    const float AllyAttackGap = 0.8f;          // 【2026-12-11 v5 作废·无人读取】旧串行挥砍间隔（改并行后按人 role.interval）
+    const float MonsterAttackGap = 1.2f;       // 【2026-12-11 v5 作废·无人读取】旧怪挥砍间隔（改每只怪独立 CD）
+    // 【2026-12-11 v5】出手改成并行（四人各打各的）后，原 4 刀会被 0.7 秒内砍完 → 一波看不清。
+    // 提到 7 刀，一波≈4~5 秒，与旧串行节奏接近；纯演出常量，不碰任何数值真源。
+    const int HitsPerMonster = 7;              // 单只怪挨打次数（含最后一击致死）
+    const float MonsterApproachSeconds = 0.9f; // 【2026-12-11 v5 作废·无人读取】v4 固定 0.9 秒插值入场（现按 MonsterWalkSpeed 走）
     const float MonsterSpawnX = 4.4f;          // 怪生成 X：StageHalfW(3.04)+战斗进场边距1.35=右屏外，走进来
-    const float MonsterSpawnStep = 0.25f;      // 屏外横向间距
-    const float MonsterApproachX = 1.9f;       // 到位 X（屏内右侧，3 只都在半宽 3.04 内）
-    const float MonsterApproachStep = 0.5f;
-    const float SkirmishStep = 0.28f;          // 走位：每次攻防单位前后位移（战斗追击/后退观感）
-    const float SkirmishSeconds = 0.22f;       // 一段走位用时
-    const float DeathAnimSeconds = 0.8f;       // 死亡动画等待（对齐 UnitAnimation.procDeathDuration）
+    const float MonsterSpawnStep = 0.25f;      // 【作废·保留追溯】出生 rel 现按身宽计算，无人读取
+    const float MonsterEnterGap = 1.15f;       // 屏外排队间距（一只一个身位，防叠在一起）
+    const float MonsterQueueMinRel = 4.10f;    // 出生 rel 下限（右屏缘 3.04 + 半个身位）
+    const float MonsterApproachX = 1.9f;       // 【作废·保留追溯】v3 不设到位点，怪走到交战范围即打
+    const float MonsterApproachStep = 0.5f;    // 【作废·保留追溯】v3 交战判定不再按站位排，无人读取
+    const float SkirmishStep = 0.28f;          // 【2026-12-11 作废·保留追溯】原地跑改造后不再前压回位，无人读取
+    const float SkirmishSeconds = 0.22f;       // 【2026-12-11 作废·保留追溯】旧走位时长，v2 行军/交战不再读取
+    const float DeathAnimSeconds = 0.8f;       // 【2026-12-11 v5 作废·无人读取】改取 dead 片段真实时长（Fight.MonsterDeadClipSeconds）
     const float WaveGapSeconds = 1.5f;         // 全波死亡后到下一波的空档
 
     // ===== 2026-12-10 补强：我方前压 / 舞台内刀光 / 暴击表现（全部集中于此）=====
-    const float AllyApproachDelta = 0.4f;      // 我方前压距离（在起始 x 上 +0.4，到位即停；受击不后退）
-    const float AllyCritChance = 0.2f;         // 我方暴击演出概率（仅视觉，不读写数值真源）
-    const float CritSlashScaleMul = 1.3f;      // 暴击刀光额外放大
+    const float AllyApproachDelta = 0.4f;      // 【2026-12-11 作废·保留追溯】原地跑改造后我方不物理前压，无人读取
+    const float AllyCritChance = 0.2f;         // 【2026-12-11 v5 作废·无人读取】旧串行暴击演出概率
+    const float CritSlashScaleMul = 1.3f;      // 【2026-12-11 v5 作废·无人读取】旧串行暴击刀光放大
     const float AllySlashBaseMul = 1.3f;       // 对齐真战斗「Ally 刀光 +30%」(BattleVFXSystem.cs:209)
     const float SlashLifeSeconds = 0.5f;       // 刀光播完销毁，避免无限堆积
     const float SlashZ = -0.2f;                // 刀光本地 z（_stageRoot 下，略靠前盖住单位）
@@ -70,6 +78,9 @@ public class IdleBattleStage : MonoBehaviour
     readonly List<UnitAnimation> _allyAnims = new List<UnitAnimation>();
     readonly List<UnitAnimation> _monsterAnims = new List<UnitAnimation>();
     Coroutine _showCo;
+    // 【2026-12-11 战斗同款】地面用挂机页 map 自带的 1/2/3 视差层（ParallaxBackground），
+    // 由舞台推进量驱动；不再自造任何地面素材。
+    IdleStageScenery _scenery;
 
     Camera _cam;
     RenderTexture _rt;
@@ -124,10 +135,18 @@ public class IdleBattleStage : MonoBehaviour
         for (int i = 0; i < _spawned.Count; i++)
             if (_spawned[i] != null) Destroy(_spawned[i]);
         _spawned.Clear();
+        _scenery = null;   // 视差组件挂在 map 上，随页面销毁，不额外处理
         _allyAnims.Clear();
         _monsterAnims.Clear();
         if (_cam != null) Destroy(_cam.gameObject);
         if (_stageRoot != null) Destroy(_stageRoot.gameObject);
+    }
+
+    /// <summary>每帧推进：队伍前进 + 相机跟随 + 地面视差后退（波间不中断）。</summary>
+    void Update()
+    {
+        if (!isActiveAndEnabled) return;
+        TickAdvance(Time.deltaTime);
     }
 
     void BuildIfNeeded()
@@ -167,6 +186,10 @@ public class IdleBattleStage : MonoBehaviour
         rootGo.transform.position = new Vector3(IsolateX, IsolateY, 0f);
         _stageRoot = rootGo.transform;
 
+        // 【2026-12-11 战斗同款】地面 = 挂机页 map 下现成的 1/2/3 视差层，
+        // 与真战斗 AutoGameInitializer.EnsureParallaxOnMaproot 同一套组件与公式。
+        _scenery = new IdleStageScenery();
+        _scenery.Build(transform);
         SpawnPlayer();
         SpawnSquad();
         SpawnMonsters();
@@ -234,6 +257,7 @@ public class IdleBattleStage : MonoBehaviour
         DisableUnitLogic(go);
         _spawned.Add(go);
         CacheAnim(go, HeroPrefab, _allyAnims);
+        RegisterHeroRole();   // 近战贴身（与真战斗玩家普攻一致）
     }
 
     /// <summary>队列1（真源 SquadPresetSystem.QueueOf(data,0)）的佣兵，跟战斗同款 prefab，站玩家右侧。</summary>
@@ -279,6 +303,7 @@ public class IdleBattleStage : MonoBehaviour
             DisableUnitLogic(go);
             _spawned.Add(go);
             CacheAnim(go, "Units/" + prefabName, _allyAnims);
+            RegisterMercRole(assetId);   // 近战/弓/法按 MercRosterDefs.JobKindOf 唯一判档
             shown++;
         }
     }
@@ -287,9 +312,10 @@ public class IdleBattleStage : MonoBehaviour
     void SpawnMonsters()
     {
         var monsterPrefab = Resources.Load<GameObject>(MonsterPrefab);
+        if (monsterPrefab == null) monsterPrefab = Resources.Load<GameObject>(MonsterFallbackPrefab);
         if (monsterPrefab == null)
         {
-            Debug.LogError("[IdleBattleStage] 缺怪物 prefab: Resources/" + MonsterPrefab);
+            Debug.LogError("[IdleBattleStage] 缺怪物 prefab: Resources/" + MonsterPrefab + " / " + MonsterFallbackPrefab);
             return;
         }
 
@@ -298,7 +324,15 @@ public class IdleBattleStage : MonoBehaviour
         var cfg = ConfigManager.Instance;
         if (cfg == null) return;
         var pool = cfg.GetWaveMonsterPool(chapter, layer % GameConfig.STAGES_PER_CHAPTER); // 层数循环映射回章内关号 0..9，池子恒非空
-        if (pool == null) return;
+        if (pool == null || pool.Count == 0)
+        {
+            // 【2026-12-11 主人「要不看不到怪」】池子取不到时旧版直接 return = 一只怪都没有（=屏幕空），
+            // 改成报错可见 + 起一只纯展示怪（不碰数值真源），保证画面里一定有敌人。
+            Debug.LogError("[IdleBattleStage] 怪池为空 chapter=" + chapter + " layer=" + layer
+                + "（GetWaveMonsterPool 返回空，起展示怪兜底）");
+            SpawnFallbackMonster();
+            return;
+        }
 
         int shown = 0;
         for (int i = 0; i < pool.Count && shown < 3; i++)
@@ -307,47 +341,64 @@ public class IdleBattleStage : MonoBehaviour
             if (m == null || m.isBoss || m.spriteIndex >= GameConfig.BOSS_SPRITE_START) continue;
             var go = Instantiate(monsterPrefab, _stageRoot);
             go.name = "IdleStageMonster_" + m.id;
-            go.transform.localPosition = new Vector3(MonsterSpawnX + shown * MonsterSpawnStep,
-                GroundY + MonsterLane[Mathf.Min(shown, MonsterLane.Length - 1)], 0f);
             go.transform.localRotation = Quaternion.identity;
-            // 🔴 怪大小真源：真战斗用 GameConfig.GetUnitScale()≈3.15~3.78（RollMonsterRootScale 含×0.7，普通怪再×1.2）。
-            // 旧代码写死 Vector3.one=1 → 怪只有玩家 1/3 大 = 主人说「怪怎么小/比例不对」。
-            // spriteDefaultFacesRight=false → 朝左(dir=-1) 取 scale.x=+absX，朝我方。
+            // 🔴 怪大小真源：真战斗 Monster.Init 用 GameConfig.RollMonsterRootScale（普通怪含×1.2）。
             float monsterScale = GameConfig.GetUnitScale();
             go.transform.localScale = new Vector3(monsterScale, monsterScale, monsterScale);
             DisableUnitLogic(go);
+            // 【2026-12-11】Monstersmoban 不挂 UnitAnimation：必须补。它自带 Animator + "Monster" 控制器，
+            // UnitAnimation.Awake 会识别 → clip 模式（idle/run/attack/dead 四段真动画，死亡播主人自己做的倒地）。
+            EnsureStageAnim(go);
+            // 血条/火环/受击附肢在真战斗里由 Monster 脚本按需开关；舞台不挂 Monster → 自己关掉
+            PrepareMonsterVisual(go);
 
-            // 换图走唯一出口，缺图隐藏该单位（不兜底）。
-            var sp = AdventureUI.LoadMonsterSprite(m);
-            if (sp == null)
+            // 【2026-12-11 与真战斗同一换图链】Monster.Init.LoadSprite 的顺序：
+            // 有 spriteIndex 就按序号取，没有就同章随机；再退回舞台侧旧出口。
+            int monChapter = GameConfig.GetMonsterChapter(chapter);
+            Sprite sp = null;
+            var loader = MonsterSpriteLoader.Instance;
+            if (loader != null)
             {
-                Debug.LogError("[IdleBattleStage] 怪物图缺失：" + (m.id ?? "?") + "，隐藏该单位");
-                go.SetActive(false);
+                sp = m.spriteIndex > 0
+                    ? loader.LoadMonsterSprite(monChapter, m.spriteIndex - 1)
+                    : loader.GetRandomMonsterSprite(monChapter);
+            }
+            if (sp == null) sp = AdventureUI.LoadMonsterSprite(m);
+            var bodySr = FindMonsterBody(go);
+            if (sp == null)
+                Debug.LogError("[IdleBattleStage] 怪物图缺失：" + (m.id ?? "?") + " spriteIndex=" + m.spriteIndex
+                    + " chapter=" + monChapter + "（该只无图，检查 MonsterSpriteRegistry）");
+            else if (bodySr != null)
+            {
+                // 只认 "Monsters" 子节点（真战斗 Monster.Init.cs:698-702 同序），
+                // 不能 GetComponentsInChildren 全量替换，否则影子/特效子节点的图会被主体图覆盖。
+                bodySr.sprite = sp;
+                bodySr.enabled = true;
+                var c = bodySr.color;
+                c.a = 1f;
+                bodySr.color = c;
             }
             else
-            {
-                // 【2026-12-09 修】跟真战斗 Monster.Init.LoadSprite（Monster.Init.cs:698-702）同一顺序：
-                // 只认 "Monsters" 子节点的 SpriteRenderer，找不到才退到第一个子节点；
-                // 不能 GetComponentsInChildren 全量替换，否则影子/特效子节点的图会被怪物主体图覆盖。
-                var body = go.transform.Find("Monsters");
-                var sr = body != null ? body.GetComponent<SpriteRenderer>() : null;
-                if (sr == null) sr = go.GetComponentInChildren<SpriteRenderer>(true);
-                if (sr != null)
-                {
-                    sr.sprite = sp;
-                    sr.enabled = true;
-                    var c = sr.color;
-                    c.a = 1f;
-                    sr.color = c;
-                }
-                else
-                    Debug.LogError("[IdleBattleStage] 怪物 prefab 无主体 SpriteRenderer：" + (m.id ?? "?"));
-            }
-            // 🔴 必须重缓存：UnitAnimation proc 模式 Awake 时 baseScale 缓存为 1，不 recache 会每帧把放大后的 scale 改回 1。
+                Debug.LogError("[IdleBattleStage] 怪物 prefab 无主体 SpriteRenderer：" + (m.id ?? "?"));
+
+            // 🔴 clip/proc 两条链都要重采基准，否则会被每帧改回 1；朝向与真战斗 Init 一致（flipX=false）
             var monsterAnim = go.GetComponent<UnitAnimation>();
-            if (monsterAnim != null) monsterAnim.RecacheBaseScale();
+            if (monsterAnim != null)
+            {
+                monsterAnim.SetFlipXFacing(false);
+                monsterAnim.RecacheBaseScale();
+            }
+
+            // 🔴 出生点：按身体实际世界半宽算，保证整只都在右屏外。
+            // 旧值写死 rel=4.4：怪 scale≈3.2 时半个身子早就伸进屏幕（屏右缘 3.04）= 主人报「突然出现」。
+            float birthRel = Mathf.Max(MonsterQueueMinRel, StageHalfW + BodyHalfWidth(go) + 0.30f)
+                             + shown * MonsterEnterGap;
+            go.transform.localPosition = new Vector3(birthRel,
+                GroundY + MonsterLane[Mathf.Min(shown, MonsterLane.Length - 1)], 0f);
+
             _spawned.Add(go);
             CacheAnim(go, MonsterPrefab + "/" + (m.id ?? "?"), _monsterAnims);
+            SetMonsterEnterRel(monsterAnim, birthRel);   // 入场起点交给演出侧（Fight.cs 的 _monsterRel）
             shown++;
         }
     }
@@ -373,6 +424,10 @@ public class IdleBattleStage : MonoBehaviour
             Debug.LogError("[IdleBattleStage] prefab 缺 UnitAnimation：" + prefabLabel + "（该单位不参与演出动画，不兜底）");
             return;
         }
+        // 【2026-12-11 v2】回归真战斗同值（GameConfig.MOVE_ANIM_SPEED_SCALE），
+        // 不再人为改每人的播放速度 —— 速度不一致会让跑步帧乱跳，看着像「每个动作都播了一遍」。
+        // 错峰交给出手相位（AllyRole.phase）与攻击间隔。
+        anim.moveAnimSpeedScale = GameConfig.MOVE_ANIM_SPEED_SCALE;
         bucket.Add(anim);
     }
 
@@ -388,6 +443,54 @@ public class IdleBattleStage : MonoBehaviour
         // 故意不碰 UnitAnimation：SetMove/PlayAttack/PlayDamaged/PlayDeath 由下面的演出协程驱动。
     }
 
+    /// <summary>
+    /// 【2026-12-11】Monstersmoban 的附肢处理：血条 / 火环 / 受击特效 / 标记全部关掉，
+    /// 只留 "Monsters" 主体 + "shadow" 脚下阴影，视觉与旧单图怪一致。
+    /// 真战斗里这些节点由 Monster 脚本按需开关，舞台不挂 Monster，必须自己关（否则挂机页会飘一条空血条）。
+    /// 排序也对齐旧怪（Default 层 / 主体 order 5 / 阴影 4），避免换 prefab 后被背景挡住。
+    /// </summary>
+    static void PrepareMonsterVisual(GameObject go)
+    {
+        string[] hide = { "HPBar", "fire", "beattack", "JY" };
+        for (int i = 0; i < hide.Length; i++)
+        {
+            var t = go.transform.Find(hide[i]);
+            if (t != null) t.gameObject.SetActive(false);
+        }
+        // 影子：prefab 里 shadow 的 z=-16000，正交相机远裁 1000 → 永远不渲染（真战斗 Monster.Init 同样归零）。
+        // 只改深度，不动主人摆的 x / y / 缩放 / 贴图。
+        var shadow = go.transform.Find("shadow");
+        if (shadow != null)
+        {
+            var lp = shadow.localPosition;
+            if (Mathf.Abs(lp.z) > 0.0001f) shadow.localPosition = new Vector3(lp.x, lp.y, 0f);
+        }
+        var srs = go.GetComponentsInChildren<SpriteRenderer>(true);
+        for (int i = 0; i < srs.Length; i++)
+        {
+            var sr = srs[i];
+            if (sr == null || sr.transform == go.transform) continue;
+            sr.sortingOrder = sr.transform.name == "shadow" ? 4 : 5;
+        }
+    }
+
+    /// <summary>怪物主体 SpriteRenderer（只认 "Monsters" 子节点，与真战斗同一出口）。</summary>
+    static SpriteRenderer FindMonsterBody(GameObject go)
+    {
+        var body = go.transform.Find("Monsters");
+        var sr = body != null ? body.GetComponent<SpriteRenderer>() : null;
+        if (sr == null) sr = go.GetComponentInChildren<SpriteRenderer>(true);
+        return sr;
+    }
+
+    /// <summary>怪物主体世界半宽（含 root 缩放），用来把出生点推到右屏外。</summary>
+    static float BodyHalfWidth(GameObject go)
+    {
+        var sr = FindMonsterBody(go);
+        if (sr == null || sr.sprite == null) return 1.2f;
+        return Mathf.Abs(sr.bounds.size.x) * 0.5f;
+    }
+
     // ===== T2：演出状态机（纯视觉，不读写 IdleBattleSimulator 数值）=====
     void TryStartShow()
     {
@@ -400,228 +503,6 @@ public class IdleBattleStage : MonoBehaviour
         if (_showCo == null) return;
         StopCoroutine(_showCo);
         _showCo = null;
-    }
-
-    IEnumerator CoBattleShow()
-    {
-        yield return null;
-
-        // 【2026-12-10 修「诊断从没输出」】演出协程已被日志证明在跑，把 RT 像素诊断挂这里必执行；
-        // 旧版放 OnEnable 里，但首次 OnEnable 时 _built=false、之后页面不再切 active → 永远不启动。
-        if (!_diagStarted)
-        {
-            _diagStarted = true;
-            StartCoroutine(DiagnoseRtContent());
-        }
-
-        // OnDisable 可能打断死亡动画；重启时先清掉已判死的怪，避免残留占位。
-        for (int i = _monsterAnims.Count - 1; i >= 0; i--)
-            if (_monsterAnims[i] == null || _monsterAnims[i].IsDead) DestroyMonster(i);
-
-        while (true)
-        {
-            if (!isActiveAndEnabled) yield break;
-
-            // 空波：按当前章/层重建（T3，SpawnMonsters 内部重取池子）
-            if (_monsterAnims.Count == 0)
-            {
-                yield return new WaitForSeconds(WaveGapSeconds);
-                SpawnMonsters();
-                if (_monsterAnims.Count == 0) continue;
-            }
-
-            // 怪从右侧走到我方；我方同步小幅前压（物理位移 + 起跑动画，见 CoApproach）
-            yield return CoApproach();
-
-            int target = 0;
-            int hits = 0;
-            while (target < _monsterAnims.Count && isActiveAndEnabled)
-            {
-                // 【2026-12-10 对齐战斗「不能站着打」】出手间隙双方持续小幅进退 + 走路动画，
-                // 真战斗单位有追击/并道/后退 AI，旧版前压一次就站桩不动。这里纯视觉，不碰数值。
-                yield return CoSkirmish();
-
-                // 我方挥砍（偶尔暴击：仅演出放大 isCritAmp，不碰任何数值真源）
-                yield return new WaitForSeconds(AllyAttackGap);
-                bool isCrit = Random.value < AllyCritChance;
-                // 【2026-12-10 对齐战斗】战斗里各单位攻击节奏不同，旧版同一帧齐刷刷太假。
-                // 逐个错峰 AllyStagger 起手，暴击只给第一个（避免满屏暴击刀光）；总节奏仅多 ~0.36s。
-                for (int i = 0; i < _allyAnims.Count; i++)
-                {
-                    if (_allyAnims[i] != null)
-                        _allyAnims[i].PlayAttack(isCritAmp: isCrit && i == 0);
-                    if (i < _allyAnims.Count - 1) yield return new WaitForSeconds(AllyStagger);
-                }
-
-                var victim = target < _monsterAnims.Count ? _monsterAnims[target] : null;
-                if (victim == null)
-                {
-                    DestroyMonster(target);
-                    hits = 0;
-                    continue;
-                }
-                // 刀光落受击怪身前、朝右（我方攻击方向）；暴击额外放大
-                var allySlashPos = victim.transform.localPosition;
-                allySlashPos.x -= 0.3f;
-                allySlashPos.z = SlashZ;
-                SpawnStageSlash(true, allySlashPos, 1, isCrit ? CritSlashScaleMul : 1f);
-                victim.PlayDamaged();
-                hits++;
-
-                if (hits >= HitsPerMonster)
-                {
-                    victim.PlayDeath(-1, isCrit); // -1 朝我方倒；暴击击杀带更远滑行（T5）
-                    yield return new WaitForSeconds(DeathAnimSeconds);
-                    DestroyMonster(target);
-                    target = 0;
-                    hits = 0;
-                    continue;
-                }
-
-                // 怪挥砍（与我方交替）；我方只闪白，不加击退位移、永不 PlayDeath / 永不销毁
-                yield return new WaitForSeconds(MonsterAttackGap);
-                // 怪同样逐个错峰出手，我方受击闪白也随之错开，不再整排同步抽搐。
-                for (int i = 0; i < _monsterAnims.Count; i++)
-                {
-                    if (_monsterAnims[i] != null && !_monsterAnims[i].IsDead)
-                    {
-                        _monsterAnims[i].PlayAttack();
-                        if (_allyAnims.Count > 0)
-                        {
-                            int victimAlly = i % _allyAnims.Count;
-                            if (_allyAnims[victimAlly] != null) _allyAnims[victimAlly].PlayDamaged(); // 自带闪白，无物理后退
-                        }
-                    }
-                    if (i < _monsterAnims.Count - 1) yield return new WaitForSeconds(MonsterStagger);
-                }
-
-                // 敌方刀光落我方最前排（x 最大）位置、朝左(-1)
-                Vector3 enemySlashPos = new Vector3(AllyX[0], GroundY + AllyLane[0], SlashZ);
-                for (int i = 0; i < _allyAnims.Count; i++)
-                    if (_allyAnims[i] != null && _allyAnims[i].transform.localPosition.x > enemySlashPos.x)
-                        enemySlashPos = _allyAnims[i].transform.localPosition;
-                enemySlashPos.x -= 0.3f;
-                enemySlashPos.z = SlashZ;
-                SpawnStageSlash(false, enemySlashPos, -1);
-            }
-
-            // 一波打完：回到循环顶部，由空波分支等 WaveGapSeconds 后重建下一波（不重复等待）
-        }
-    }
-
-    /// <summary>
-    /// 对齐战斗走位观感：一轮攻防里双方各前压/回退一小步并播走路动画，避免整场站桩。
-    /// 纯视觉：只改 localPosition.x 与 SetMove，不读写任何数值真源；位移量小且回落，不累积漂移。
-    /// </summary>
-    IEnumerator CoSkirmish()
-    {
-        // 我方前压、怪小幅迎击（量级 0.28，远小于到位间距，不会穿模）
-        int a = _allyAnims.Count, n = _monsterAnims.Count;
-        var allyX0 = new float[a];
-        for (int i = 0; i < a; i++)
-        {
-            var u = _allyAnims[i];
-            allyX0[i] = u != null ? u.transform.localPosition.x : 0f;
-            if (u != null) u.SetMove(true, 1);
-        }
-        var monX0 = new float[n];
-        for (int i = 0; i < n; i++)
-        {
-            var m = _monsterAnims[i];
-            monX0[i] = m != null ? m.transform.localPosition.x : 0f;
-            if (m != null) m.SetMove(true, -1);
-        }
-        float t = 0f;
-        while (t < SkirmishSeconds)
-        {
-            t += Time.deltaTime;
-            float k = Mathf.Clamp01(t / SkirmishSeconds);
-            // 前压到半程再回落：sin 半波，起止都在 0，位移不累积
-            float push = Mathf.Sin(k * Mathf.PI) * SkirmishStep;
-            for (int i = 0; i < a; i++)
-            {
-                var u = _allyAnims[i];
-                if (u == null) continue;
-                var pos = u.transform.localPosition;
-                pos.x = allyX0[i] + push;
-                u.transform.localPosition = pos;
-            }
-            for (int i = 0; i < n; i++)
-            {
-                var m = _monsterAnims[i];
-                if (m == null) continue;
-                var pos = m.transform.localPosition;
-                pos.x = monX0[i] - push;
-                m.transform.localPosition = pos;
-            }
-            yield return null;
-        }
-        // 精确回位，杜绝浮点漂移；切回站立动画
-        for (int i = 0; i < a; i++)
-        {
-            var u = _allyAnims[i];
-            if (u == null) continue;
-            var pos = u.transform.localPosition; pos.x = allyX0[i]; u.transform.localPosition = pos;
-            u.SetMove(false, 1);
-        }
-        for (int i = 0; i < n; i++)
-        {
-            var m = _monsterAnims[i];
-            if (m == null) continue;
-            var pos = m.transform.localPosition; pos.x = monX0[i]; m.transform.localPosition = pos;
-            m.SetMove(false, -1);
-        }
-    }
-
-    IEnumerator CoApproach()
-    {
-        int n = _monsterAnims.Count;
-        var fromX = new float[n];
-        for (int i = 0; i < n; i++)
-        {
-            var m = _monsterAnims[i];
-            fromX[i] = m != null ? m.transform.localPosition.x : 0f;
-            if (m != null) m.SetMove(true, -1);
-        }
-        // T1：我方除起跑动画外，也记录起始 x 做一小段物理前压（到位后停）
-        int a = _allyAnims.Count;
-        var allyFromX = new float[a];
-        for (int i = 0; i < a; i++)
-        {
-            var ally = _allyAnims[i];
-            allyFromX[i] = ally != null ? ally.transform.localPosition.x : 0f;
-            if (ally != null) ally.SetMove(true, 1);
-        }
-
-        float t = 0f;
-        while (t < MonsterApproachSeconds)
-        {
-            t += Time.deltaTime;
-            float k = Mathf.Clamp01(t / MonsterApproachSeconds);
-            for (int i = 0; i < n; i++)
-            {
-                var m = _monsterAnims[i];
-                if (m == null) continue;
-                var p = m.transform.localPosition;
-                p.x = Mathf.Lerp(fromX[i], MonsterApproachX + i * MonsterApproachStep, k);
-                m.transform.localPosition = p;
-            }
-            // 我方前压：所有单位同帧推进；不死亡、不销毁、无血条飘字，受击也不会后退
-            for (int i = 0; i < a; i++)
-            {
-                var ally = _allyAnims[i];
-                if (ally == null) continue;
-                var p = ally.transform.localPosition;
-                p.x = Mathf.Lerp(allyFromX[i], allyFromX[i] + AllyApproachDelta, k);
-                ally.transform.localPosition = p;
-            }
-            yield return null;
-        }
-
-        for (int i = 0; i < _monsterAnims.Count; i++)
-            if (_monsterAnims[i] != null) _monsterAnims[i].SetMove(false, -1);
-        for (int i = 0; i < _allyAnims.Count; i++)
-            if (_allyAnims[i] != null) _allyAnims[i].SetMove(false, 1);
     }
 
     /// <summary>

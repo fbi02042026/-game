@@ -34,6 +34,8 @@ public static class SceneLoadingCoordinator
 
     public static bool IsActive => _active;
     public static float Progress => _displayProgress;
+    /// <summary>进镇预热未结束前按住收尾，和场景切换共用同一个 LoadingUI，不再另建预热实例。</summary>
+    public static bool TownWarmupPending { get; set; }
 
     public static void Begin(string tip, LoadTarget target)
     {
@@ -51,6 +53,7 @@ public static class SceneLoadingCoordinator
         _displayProgress = 0f;
         _active = true;
         _finishRequested = false;
+        TownWarmupPending = false;
         string storyTip = string.IsNullOrEmpty(tip) ? LoadingTips.Pick(target) : tip;
         // Loading 期间关掉 BGM / 音效，切换完成后再淡入 BGM、恢复音效
         GameBgm.MuteForLoading();
@@ -100,7 +103,7 @@ public static class SceneLoadingCoordinator
 
     public static void Finish()
     {
-        if (!_active || _finishRequested) return;
+        if (!_active || _finishRequested || TownWarmupPending) return;
         _finishRequested = true;
         _realProgress = 1f;
         // 【2026-10-06 主人拍板】诊断用：进度封顶时刻。这条之后还要 hold 0.4s + 走到 100% 才会放行 BGM。

@@ -956,6 +956,12 @@ public class SaveData
     /// <summary>每日任务奖励：5 天赋石。</summary>
     public const int DAILY_CLEAR_TASK_EXP = 70;  // 2026-11-25 主人拍板「经验整体降一档」：120→70（档位 190→120、120→70、70→50、50→30；2026-11-05 曾按 6:2:2 预算从 50 抬到 120）
 
+    // === 装备洗练（2026-12-11）===
+    /// <summary>当日已洗练次数（跨天由 EquipReforgeSystem 按 reforgeDayKey 清零；上限 EquipReforgeDefs.DAILY_LIMIT）。</summary>
+    public int reforgeUsedToday = 0;
+    /// <summary>洗练次数日键 yyyyMMdd（DayKeyUtil.TodayKey 口径）；老档缺字段默认空 → 首次读取即跨天重置。</summary>
+    public string reforgeDayKey = "";
+
     // === 每日/周常任务计数（2026-10-29 扩编，主人拍板：金币/击杀/Boss/佣兵/升星）===
     public string dailyTaskDayKey = "";      // 日计数日期键（yyyyMMdd）
     public int dailyGoldGained = 0;          // 今日获取金币（ResourceWallet 金币收入，实到账）
@@ -3153,6 +3159,8 @@ public class AttrBonusData
     public AttrType attrType;
     public float value;
     public bool isPercent;
+    /// <summary>核心词条打标（2026-12-11 洗练）：UI 据此上橙金★色 + 呼吸放大。JsonUtility 老档缺字段默认 false。</summary>
+    public bool isCore;
 }
 
 [Serializable]

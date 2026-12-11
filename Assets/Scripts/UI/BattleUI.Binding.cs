@@ -473,6 +473,13 @@ public partial class BattleUI : MonoBehaviour
         }
         // 系统一就绪立刻校正摇杆/遮罩开关状态（bm 此时已装配，能正确打开摇杆，避免进战斗无摇杆）
         RefreshLootModeChrome();
+
+        // 【2026-12-11 配套】DelayedUpdateSlots 的闸门（BattleManager 未装配即 return）会连带跳过
+        // 本方法之后的两件附属初始化，就地开战路径必须在这里补（两者都幂等）：
+        // ① BuffHudUI.Ensure —— 不补则 buff 条永远不建，Tick 空转、玩家看不到任何 buff；
+        // ② ClampCharacterBarInsideParent —— 不补则宽/窄屏下角色栏可能越出父级。
+        BuffHudUI.Ensure(playerSlot);
+        ClampCharacterBarInsideParent();
     }
 
     void BindProgressBar()

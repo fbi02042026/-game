@@ -102,6 +102,9 @@ public class AdventureBattlePage : MonoBehaviour, ITownPage
         transform.SetAsLastSibling();
         // 【2026-12-10 分辨率适配】开页重算 map 缩放：Screen.width 运行时才准，幂等。
         ScaleMapToFill();
+        // 【2026-12-11 主人手摆 changzhuzhuangbei 常驻装备栏】开页绑定 + 按当前职业刷装备
+        //（局外真源 legacyEquipPool 带出件，回退职业起步套；幂等，缺节点只报一次错）。
+        AdventureEquipBar.EnsureInPage(transform);
         // hall 取 GuildHallUI.Instance（大厅真源），不用 transform.parent（新页父链未必是大厅根）。
         Transform hall = GuildHallUI.Instance != null
             ? GuildHallUI.Instance.transform

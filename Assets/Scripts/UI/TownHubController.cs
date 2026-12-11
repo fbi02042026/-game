@@ -63,6 +63,10 @@ public class TownHubController : MonoBehaviour
             return;
         }
         Instance = this;
+        // 与切场景 Loading 共用同一个实例：Town 场景 Awake 就占住收尾闸门，
+        // 防止 TownSceneBootstrap 先 Finish 把 Loading 收掉，预热再另建一个。
+        if (SceneLoadingCoordinator.IsActive)
+            SceneLoadingCoordinator.TownWarmupPending = true;
     }
 
     // 禁入状态存在 PlayerPrefs 里，倒计时只精确到秒，不必每帧去读
@@ -168,6 +172,7 @@ public class TownHubController : MonoBehaviour
             var mb0 = PageOf(tab) as MonoBehaviour;
             if (mb0 != null && mb0.gameObject.activeSelf)
             {
+                ReleaseTownWarmupHold();
                 _warmupDone = true;   // 玩家已在用某页：本就不遮 Loading，主界面直接可见
                 yield break;
             }
@@ -180,6 +185,7 @@ public class TownHubController : MonoBehaviour
         if (GridMapBattleSession.IsReturningToTown)
         {
             Debug.Log("[GridMapDiag] CoWarmupPages: guard IsReturningToTown");
+            ReleaseTownWarmupHold();
             _warmupDone = true;
             yield break;
         }
@@ -189,6 +195,7 @@ public class TownHubController : MonoBehaviour
         if (GridMapUI.Instance != null && GridMapUI.Instance.gameObject.activeSelf)
         {
             Debug.Log("[GridMapDiag] CoWarmupPages: guard GridMapUI active");
+            ReleaseTownWarmupHold();
             _warmupDone = true;
             yield break;
         }
@@ -197,30 +204,34 @@ public class TownHubController : MonoBehaviour
         if (GridMapEntryLoading.IsActive)
         {
             Debug.Log("[GridMapDiag] CoWarmupPages: guard GridMapEntryLoading active");
+            ReleaseTownWarmupHold();
             _warmupDone = true;
             yield break;
         }
         Debug.Log("[GridMapDiag] CoWarmupPages: NO GUARD HIT — proceeding to warmup!");
 
-        var loading = EnsureWarmupLoading();
+        // 与切场景 Loading 共用同一个实例；只有不在场景 Loading 流程里（如编辑器直开 Town）才另建兜底实例。
+        bool reuseSceneLoading = SceneLoadingCoordinator.IsActive && BattleLoadingOverlay.IsShowing;
+        LoadingUI loading = reuseSceneLoading ? null : EnsureWarmupLoading();
+
+        void SetWarmupTip(string tip)
+        {
+            if (reuseSceneLoading) BattleLoadingOverlay.SetTip(tip);
+            else if (loading != null) loading.SetTip(tip);
+        }
+        void SetWarmupProgress(float progress01)
+        {
+            // 共用场景 Loading 时进度已推到尾段，不再回退到预热区间。
+            if (!reuseSceneLoading && loading != null) loading.SetProgress(progress01);
+        }
+        if (reuseSceneLoading) SetWarmupTip(LoadingFlavorText.Next());
 
         // ① 常用资源预加载（字体 / 底图 / 插图 / 图标 / 城镇页 prefab）
-        if (loading != null)
+        yield return StartCoroutine(StartupPreloader.Run((v, tip) =>
         {
-            var lv = loading;
-            yield return StartCoroutine(StartupPreloader.Run((v, tip) =>
-            {
-                if (lv != null)
-                {
-                    lv.SetProgress(0.05f + v * 0.35f);
-                    if (!string.IsNullOrEmpty(tip)) lv.SetTip(tip);
-                }
-            }));
-        }
-        else
-        {
-            yield return StartCoroutine(StartupPreloader.Run(null));
-        }
+            SetWarmupProgress(0.05f + v * 0.35f);
+            if (!string.IsNullOrEmpty(tip)) SetWarmupTip(tip);
+        }));
 
         // ② 常点页面逐帧构建一次（首建成本提前摊掉）
         for (int i = 0; i < warmTabs.Length; i++)
@@ -239,29 +250,35 @@ public class TownHubController : MonoBehaviour
             // 预热不是玩家进冒险页 → 这一趟跳过玩家可见弹窗（不写已播标记、不清中断快照，
             // 玩家真进冒险页时照常弹）。先例 = 酒馆 TavernUI.SuppressEggOnce。
             if (page is AdventureUI warmAdventure) warmAdventure.SuppressGuideOnce = true;
-            if (loading != null)
-            {
-                loading.SetTip(LoadingFlavorText.Next());
-                loading.SetProgress(0.4f + 0.55f * ((i + 1) / (float)warmTabs.Length));
-            }
+            SetWarmupTip(LoadingFlavorText.Next());
+            SetWarmupProgress(0.4f + 0.55f * ((i + 1) / (float)warmTabs.Length));
             page.ShowPage();
             _shownOnce.Add(tab);
             yield return null;
             page.HidePage();
         }
 
-        if (loading != null)
-        {
-            loading.SetTip(LoadingFlavorText.Next());
-            loading.SetProgress(1f);
-            yield return null;
-            Destroy(loading.gameObject);
-        }
+        SetWarmupTip(LoadingFlavorText.Next());
+        SetWarmupProgress(1f);
+        yield return null;
+        if (loading != null) Destroy(loading.gameObject);
+        ReleaseTownWarmupHold();
         ShowGuildOnly(); // 恢复大厅底图状态（清掉预热期间页面设置的 overlay 模式）
         _warmupDone = true;   // Loading 已收起，此后才允许弹玩家可见提示
     }
 
-    /// <summary>预热用的 Loading 实例（自己持有，不抢 BattleLoadingOverlay 的单例，避免被场景流程提前 Hide）。</summary>
+    /// <summary>释放进镇预热对场景 Loading 收尾的占住；没有占住时 no-op。</summary>
+    static void ReleaseTownWarmupHold()
+    {
+        if (!SceneLoadingCoordinator.TownWarmupPending) return;
+        SceneLoadingCoordinator.TownWarmupPending = false;
+        if (SceneLoadingCoordinator.IsActive)
+            SceneLoadingCoordinator.Finish();
+        else
+            BattleLoadingOverlay.Hide();
+    }
+
+    /// <summary>预热兜底实例：仅在没有场景 Loading 流程（如编辑器直开 Town）时自建；正常登录复用同一个 LoadingUI。</summary>
     LoadingUI EnsureWarmupLoading()
     {
         var prefab = Resources.Load<GameObject>(LoadingUI.ResourcePath);

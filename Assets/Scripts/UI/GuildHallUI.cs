@@ -143,6 +143,8 @@ public class GuildHallUI : MonoBehaviour
         BindRedDots();
         RedDot.RefreshCommon();
         RefreshAllHud();
+        // 2026-12-11 主人需求：执照升档瞬间主界面徽章即时换图（升级特效由 LicencePromotionUI 自己播）
+        LicenceSystem.Passed += OnLicencePassed;
         EnsureIntroCover();
         if (ShouldHideTownForIntro)
         {
@@ -198,6 +200,7 @@ public class GuildHallUI : MonoBehaviour
     {
         if (Instance == this) Instance = null;
         if (_blinkCo != null) StopCoroutine(_blinkCo);
+        LicenceSystem.Passed -= OnLicencePassed;   // 2026-12-11：执照徽章即时换图订阅反订阅
     }
 
     IEnumerator StaminaHudLoop()
@@ -349,7 +352,43 @@ public class GuildHallUI : MonoBehaviour
             playerAvatarIcon.sprite = AvatarDefs.LoadSprite(AvatarDefs.CurrentSlot());   // 旧叶子 Icon 口径
         else
             Debug.LogError("[GuildHall] 名牌头像节点取不到（玩家名牌下无 头像1/Icon），头像刷新不了（不兜底）");
+        RefreshLicenceBadge();   // 2026-12-11 主人加的「执照」徽章：按当前档换图，没有就不显示
     }
+
+    /// <summary>
+    /// 2026-12-11 主人需求：主界面玩家名牌头像下挂「执照」徽章图（玩家名牌/执照 节点，预制体手摆），
+    /// 玩家当前是哪个档就换哪张图（普通F~普通S，图源 Resources/UI/执照/，与 LicenceUI 共用 SpriteOf 唯一出口）；
+    /// 图取不到就隐藏节点（「没有就不显示」，不兜底、不复制资源）。尺寸/位置全在预制体，代码只换 Sprite。
+    /// </summary>
+    void RefreshLicenceBadge()
+    {
+        Transform plate = FindDeepChild(transform, "玩家名牌");
+        if (plate == null) return;
+        var badge = plate.Find("执照");
+        if (badge == null)
+        {
+            Debug.LogError("[GuildHall] 玩家名牌下缺「执照」节点，执照徽章不显示（不兜底）");
+            return;
+        }
+        var img = badge.GetComponent<Image>();
+        if (img == null)
+        {
+            Debug.LogError("[GuildHall] 「执照」节点缺 Image 组件，执照徽章不显示（不兜底）");
+            return;
+        }
+        Sprite sp = LicenceUI.SpriteOf("普通" + LicenceDefs.Of(LicenceSystem.Current).Id);
+        if (sp == null)
+        {
+            badge.gameObject.SetActive(false);   // 没有就不显示
+            return;
+        }
+        badge.gameObject.SetActive(true);
+        img.sprite = sp;
+        img.color = Color.white;
+    }
+
+    /// <summary>执照升档回调：主界面徽章即时换图（战力等其余 HUD 一并刷新）。</summary>
+    void OnLicencePassed(int oldIdx, int newIdx) => RefreshAllHudStatic();
 
     /// <summary>
     /// 【2026-12-09 主人需求】战斗力节点刷新：取城镇口径战力（PowerCalc.TownPlayerPower），

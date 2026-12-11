@@ -123,7 +123,9 @@ public class GameSceneManager : Singleton<GameSceneManager>
                     yield return null;
                 }
                 BattleLoadingOverlay.KeepVisible = false;
-                BattleLoadingOverlay.Hide();
+                // 进镇预热还在复用这个实例时不能收，等 TownHubController 放行后由 Coordinator 统一收。
+                if (!SceneLoadingCoordinator.TownWarmupPending)
+                    BattleLoadingOverlay.Hide();
             }
         }
 

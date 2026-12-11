@@ -79,10 +79,19 @@ public static class MileageShopEntryUI
             return;
         }
 
+        // 【2026-12-11 主人拍板】任务栏改成一行后左列入口整体上移：商店竖条顶部对齐右列首按钮（广告佣兵）顶部。
+        // 基准用世界坐标实测，自动吃掉左右栏 pivot/锚点、刘海下移、画布缩放差异；右列首按钮隐藏/首帧未布局时
+        // 返回 NaN，退回原来的「任务栏底边」基准，绝不硬摆一个可能压住任务栏的数。
+        float alignedY = EntryYAlignedToRightBar(dailyLoginButton, leftBar as RectTransform);
+
         var exist = leftBar.Find(NodeName);
         if (exist != null)
         {
             exist.gameObject.SetActive(true);
+            // 老节点可能停在旧基准（任务栏底下方），每次 Ensure 都重新对齐（幂等）
+            var ert = exist as RectTransform;
+            if (ert != null && !float.IsNaN(alignedY))
+                ert.anchoredPosition = new Vector2(ert.anchoredPosition.x, alignedY);
             EnsureBackplate(exist);   // 老节点可能是上一版几何（底板 = 图标大小），这里重算纠正
             Wire(exist.GetComponent<Button>());
             return;
@@ -110,13 +119,48 @@ public static class MileageShopEntryUI
             rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
             rt.pivot = new Vector2(0.5f, 0.5f);
             rt.sizeDelta = new Vector2(100f, 60f);
-            rt.anchoredPosition = new Vector2(EntryX, EntryYBelowQuestBar(leftBar));
+            rt.anchoredPosition = new Vector2(EntryX,
+                float.IsNaN(alignedY) ? EntryYBelowQuestBar(leftBar) : alignedY);
         }
 
         EnsureBackplate(go.transform);
         ApplyIcon(go.transform);
         ApplyLabel(go.transform);
         Wire(go.GetComponent<Button>());
+    }
+
+    /// <summary>
+    /// 【2026-12-11 主人拍板】左列入口顶部对齐右列活动栏第一颗按钮（广告佣兵）顶部：
+    /// 世界坐标实测其顶边 → 换算到 LeftBar 局部 → 扣掉入口竖条顶到根中心的 EntryTopExtent，
+    /// 得到入口根该用的 anchoredPosition.y。自动吃掉左右栏 pivot/锚点不同、刘海下移、画布缩放差异。
+    /// 首帧未布局 / 右列找不到按钮 / 数值离谱 → 返回 NaN，让调用方退回「任务栏底边」旧基准，不硬摆。
+    /// 右列首按钮折叠隐藏时取第一颗可见按钮，绝不拿隐藏节点当基准。
+    /// </summary>
+    static float EntryYAlignedToRightBar(Button dailyLoginButton, RectTransform leftBar)
+    {
+        if (dailyLoginButton == null || leftBar == null) return float.NaN;
+        var rightBar = dailyLoginButton.transform.parent;
+        if (rightBar == null) return float.NaN;
+
+        RectTransform first = null;
+        for (int i = 0; i < rightBar.childCount; i++)
+        {
+            var ch = rightBar.GetChild(i) as RectTransform;
+            if (ch == null || !ch.gameObject.activeInHierarchy) continue;
+            if (ch.GetComponent<Button>() == null) continue;   // bg / 装饰跳过
+            first = ch;
+            break;   // 层级首颗 = 主人手摆的「广告佣兵」
+        }
+        if (first == null) return float.NaN;
+
+        var corners = new Vector3[4];
+        first.GetWorldCorners(corners);   // 0=左下 1=左上 2=右上 3=右下
+        float topWorld = Mathf.Max(corners[1].y, corners[2].y);
+        float midX = (corners[0].x + corners[2].x) * 0.5f;
+        float localTop = leftBar.InverseTransformPoint(new Vector3(midX, topWorld, corners[0].z)).y;
+        if (float.IsNaN(localTop) || localTop < -2000f || localTop > 2000f) return float.NaN;
+
+        return localTop - EntryTopExtent;
     }
 
     /// <summary>

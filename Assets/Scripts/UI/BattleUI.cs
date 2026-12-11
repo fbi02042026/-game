@@ -276,6 +276,15 @@ public partial class BattleUI : MonoBehaviour
             BattleBagSystem.Instance.OnBackpackChanged -= UpdateBackpackGrid;
             BattleBagSystem.Instance.OnBackpackChanged += UpdateBackpackGrid;
         }
+
+        // 【2026-12-11 修「Singleton 战斗必需系统未挂载」刷屏】城镇冒险页（BattleUI_New）显示后
+        // Start 注册的 0.1s Invoke 会触发本刷新，但 Town 场景没有 AutoGameInitializer.Awake ——
+        // BattleManager / HeroThunderUltimate 要等玩家点「开战」才由 AdventureBattleStarter 装配。
+        // 未装配就往下刷会用 Instance getter 访问 ICombatBoundSingleton（拒绝 new 并打 Error）。
+        // 闸门用静默出口 InstanceQuiet（不报错、不建物）：系统没上班就一直不刷；
+        // 真战斗由 AutoGameInitializer / AdventureBattleStarter 装配后主动 Rebind 补刷。
+        if (BattleManager.InstanceQuiet == null) return;
+
         RebindAfterSystemsReady();
         RefreshBattleHud();
         // 「击败」计数开场同步：断点续战恢复的累计击杀数直接亮出来

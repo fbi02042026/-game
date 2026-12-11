@@ -225,6 +225,10 @@ public class IdlePageButtonBinder : MonoBehaviour
         }
 
         GlobalToastUI.Show("获得【" + (equip.equipName ?? "装备") + "】！", true);
+        // 【2026-12-11】抽装备掉落演出（图标掉到地图弹一下 + 品质光；白/绿不加光）
+        IdleEquipDropShow.Play(equip);
+        // 【2026-12-11】替换判定：装备已入池=穿上，同槽有旧件则排队弹对比窗
+        IdleEquipReplaceQueue.Enqueue(equip);
         Debug.Log("[IdlePageButtonBinder] 抽装备成功：" + equip.equipName);
     }
 
@@ -233,6 +237,12 @@ public class IdlePageButtonBinder : MonoBehaviour
     {
         var result = IdleDrawSystem.Draw();
         GlobalToastUI.Show(result.message, true);
+        // 【2026-12-11】挂机抽奖掉落演出 + 替换判定（成功出装才播；白/绿不加光）
+        if (result.success)
+        {
+            IdleEquipDropShow.Play(result.equip);
+            IdleEquipReplaceQueue.Enqueue(result.equip);
+        }
     }
 
     static Transform FindDeep(Transform root, string name)
