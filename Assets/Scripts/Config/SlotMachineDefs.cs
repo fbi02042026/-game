@@ -688,12 +688,15 @@ public static class SlotMachineDefs
     public const Rarity IDLE_DRAW_MAX_RARITY_LATER = Rarity.Legendary;
     /// <summary>概率公示模板（合规硬要求：数字全部来自上方常量，不另写死；{4}/{5} = 星图判定阈值，{6}~{8} = 星图封顶）。</summary>
     public const string IDLE_DRAW_ODDS_TEMPLATE =
-        "概率公示：挂机抽奖每抽 {0:P0} 出「好」（第一章稀有及以上，第二章起 {4} 星及以上即蓝档），其中 {1:P0} 出「更好」（第一章稀有封顶，第二章起 {5} 星即橙档）；连续 {2} 抽必出「好」、{3} 抽必出「更好」。星图：白/绿 {6} 星，蓝档 {7}~{8} 星随机（好情况 {8} 星），橙档封顶 {9} 星。";
+        "概率公示：挂机抽奖每抽 {0:P0} 出「好」（第一章蓝 {7} 星及以上，第二章起 {4} 星及以上即蓝档）；其中第一章约 {10:P1} 出「更好」（蓝 {8} 星），第二章起 {1:P0} 出「更好」（{5} 星即橙档）；连续 {2} 抽必出「好」、{3} 抽必出「更好」。星图：白/绿 {6} 星，蓝档 {7}~{8} 星随机（好情况 {8} 星，概率 {11:P0}），橙档封顶 {9} 星。";
 
+    // 第一章「更好」率 = 基础更好 + (好−更好)×蓝2星掷点率，公示与判定同源；第二章「更好」率仍为基础值。
     /// <summary>概率公示正文：与实际掷点同源（2026-12-09 任务4）。</summary>
     public static string IdleDrawOddsText => string.Format(
         IDLE_DRAW_ODDS_TEMPLATE, IDLE_DRAW_GOOD_CHANCE, IDLE_DRAW_BETTER_CHANCE,
         IDLE_DRAW_GOOD_PITY_MAX, IDLE_DRAW_BETTER_PITY_MAX,
         IDLE_DRAW_GOOD_STAR_LATER, IDLE_DRAW_BETTER_STAR_LATER,
-        IDLE_STAR_CAP_WHITE_GREEN, IDLE_BLUE_STAR_MIN, IDLE_STAR_CAP_BLUE, IDLE_STAR_CAP_ORANGE);
+        IDLE_STAR_CAP_WHITE_GREEN, IDLE_BLUE_STAR_MIN, IDLE_STAR_CAP_BLUE, IDLE_STAR_CAP_ORANGE,
+        IDLE_DRAW_BETTER_CHANCE + (IDLE_DRAW_GOOD_CHANCE - IDLE_DRAW_BETTER_CHANCE) * IDLE_DRAW_BLUE_STAR_TWO_CHANCE,
+        IDLE_DRAW_BLUE_STAR_TWO_CHANCE);
 }

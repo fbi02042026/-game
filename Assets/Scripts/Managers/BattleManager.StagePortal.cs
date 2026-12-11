@@ -273,6 +273,12 @@ public partial class BattleManager
             ArenaBattleSkip.Restore();   // 跳过加速跑到结算即恢复（timeScale=1，防带进结果演出/回城）
             BattleResultScreen.Show(true, RunStats, () => Mode.SettleStageClear(this), true, SettleArenaVictoryCells());
         }
+        else if (Mode.Id == BattleModeId.LicenceExam)
+        {
+            // 执照考核（2026-12-11）：胜利面板展示定稿表奖励格（钻/金币/卷），点确定走 SettleLicenceExam
+            //（升档 + 发实物 + 回城）。考核 OffersRevive 默认跟随 UsesBattleResultScreen=true，死亡走常规死亡链。
+            BattleResultScreen.Show(true, RunStats, () => Mode.SettleStageClear(this), true, SettleLicenceExamCells());
+        }
         else if (Mode.UsesBattleResultScreen)
         {
             // 【2026-11-12 主人拍板「战斗结果界面加下一关」】主线 Normal 同章有下一关 → 并排【下一关】钮：

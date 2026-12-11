@@ -433,9 +433,16 @@ public static partial class GameConfig
     /// 曾设为 0.6（减 40%），导致图鉴写「生命 78」而实战只有 46（当时图鉴没跟着乘，现已乘回）。
     /// 【2026-10-22 主人拍板「把敌人血量也砍50%」】1.0 × 0.5 = 0.5：主线全体敌人
     /// （普通/精英/Boss/引导）血量整体砍半；冒险图鉴血量预览走同一常量，显示与实战一致。
-    /// 要整体调难/调易只改这里即可。
+    /// 【2026-12-11 关卡难度+30%】0.5 × 1.3 = 0.65：相对原砍半口径整体上调 30%，
+    /// 与全局攻击倍率同源成对使用。要整体调难/调易只改这里即可。
     /// </summary>
-    public const float MONSTER_HP_GLOBAL_MUL = 0.5f;
+    public const float MONSTER_HP_GLOBAL_MUL = 0.65f;
+    /// <summary>
+    /// 【2026-12-11 关卡难度+30%】全局怪物攻击倍率，与 <see cref="MONSTER_HP_GLOBAL_MUL"/> 同源：
+    /// 主线/正式关（普通/精英/Boss）攻击统一 ×1.05；无尽裂隙与引导局在 Monster.Init 走同一记门禁恒 ×1，
+    /// 竞技场不走该生成链，均零影响。冒险图鉴攻击列也乘本常量，显示与实战一致。
+    /// </summary>
+    public const float MONSTER_ATK_GLOBAL_MUL = 1.05f;
 
     /// <summary>
     /// 怪物重叠时头顶是否显示 ×N 角标。

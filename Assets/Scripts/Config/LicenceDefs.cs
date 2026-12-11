@@ -14,7 +14,13 @@ public static class LicenceDefs
     public const int KindMerc = 0;   // 人形考官：复用佣兵立绘与招式
     public const int KindBoss = 1;   // 怪物考官：复用章节 Boss 单位与技能
 
-    /// <summary>一档执照 + 它的考官。</summary>
+    /// <summary>进度消耗条件种类（2026-12-11 主人「根据玩家进度消耗的条件」）。</summary>
+    public const int CostNone = 0;          // 无条件
+    public const int CostDiamondSpent = 1;  // 累计消耗钻石 ≥ CostAmount
+    public const int CostAdsWatched = 2;    // 累计观看广告 ≥ CostAmount
+    public const int CostMercOwned = 3;     // 累计获得佣兵 ≥ CostAmount
+
+    /// <summary>一档执照 + 它的考官 + 该档通过奖励（2026-12-11 定稿表，一次性首通）。</summary>
     public struct Exam
     {
         public string Id;             // 执照代号 "F".."S"（存档只存下标，此字段仅供日志/图鉴）
@@ -26,6 +32,17 @@ public static class LicenceDefs
         public string AvatarHireId;   // 人形考官复用哪套佣兵立绘（H001~H024）；Boss 留空
         public int Chapter;           // 难度锚：以第几章的怪/Boss 强度为准（战斗层读它取数值）
         public string Point;          // 考点，给玩家一个「该练什么」的心理提示
+        // ── 通过奖励（定稿表；旧口径 ExtraWavesPerPass/BonusCoinsPerPass 已作废）──
+        public int Diamond;           // 钻石
+        public int Gold;             // 金币（0 = 无）
+        public int ScrollCommon;      // 普通招募卷
+        public int ScrollLegendary;  // 高级招募卷
+        public int RewardKind;       // 附加：0 无 / 1 里程武器（按职业发死）/ 2 传奇佣兵入队
+        // ── 报名条件（2026-12-11 主人「战力达到多少 / 通关了哪关 / 进度消耗条件 / 获得佣兵」；0 = 不限）──
+        public int PowerRequired;     // 战力门槛（城镇口径 PowerCalc.TownPlayerPower）
+        public int ChapterRequired;   // 需真通关的章节（SaveData.HasTrulyClearedChapter）
+        public int CostKind;          // CostNone / CostDiamondSpent / CostAdsWatched / CostMercOwned
+        public int CostAmount;        // 门槛量（CostKind=0 时忽略）
     }
 
     /// <summary>
@@ -33,23 +50,38 @@ public static class LicenceDefs
     /// 人形 / 怪物交替出现：F 佣兵 → E 佣兵 → D Boss → C 佣兵 → B Boss → A 佣兵 → S Boss。
     /// 名字已避开现有 24 名佣兵（艾琳＝H019、凯恩近塞恩、莉娜近琳，均已改名），
     /// 也避开现有怪名（裂谷守卫 → 裂谷领主，与「洞穴守卫」区分）。
+    /// 通过奖励 = 2026-12-11 定稿表（钻石合计 1650；一次性首通，打不过免费重打不掉资源）。
     /// </summary>
     static readonly Exam[] Table =
     {
         new Exam { Id="F", Name="F级", Full="F 级冒险者", Desc="刚在公会登记，只能接别人不要的委托",
-                   Examiner="见习考官 · 霍克", Kind=KindMerc, AvatarHireId="H018", Chapter=1, Point="基础剑术，教学局" },
+                   Examiner="见习考官 · 霍克", Kind=KindMerc, AvatarHireId="H018", Chapter=1, Point="基础剑术，教学局",
+                   Diamond=50, Gold=2000, ScrollCommon=0, ScrollLegendary=0, RewardKind=0,
+                   PowerRequired=0, ChapterRequired=0, CostKind=CostNone, CostAmount=0 },
         new Exam { Id="E", Name="E级", Full="E 级冒险者", Desc="能独立接活，公会开始记得你的名字",
-                   Examiner="老兵 · 格罗姆", Kind=KindMerc, AvatarHireId="H002", Chapter=2, Point="会格挡，考别硬顶" },
+                   Examiner="老兵 · 格罗姆", Kind=KindMerc, AvatarHireId="H002", Chapter=2, Point="会格挡，考别硬顶",
+                   Diamond=100, Gold=0, ScrollCommon=3, ScrollLegendary=0, RewardKind=0,
+                   PowerRequired=400, ChapterRequired=1, CostKind=CostNone, CostAmount=0 },
         new Exam { Id="D", Name="D级", Full="D 级冒险者", Desc="有队伍愿意跟你走",
-                   Examiner="荒原巨兽", Kind=KindBoss, AvatarHireId="", Chapter=3, Point="血厚，考输出够不够" },
+                   Examiner="荒原巨兽", Kind=KindBoss, AvatarHireId="", Chapter=3, Point="血厚，考输出够不够",
+                   Diamond=250, Gold=0, ScrollCommon=0, ScrollLegendary=0, RewardKind=0,
+                   PowerRequired=800, ChapterRequired=2, CostKind=CostDiamondSpent, CostAmount=100 },
         new Exam { Id="C", Name="C级", Full="C 级冒险者", Desc="现在是委托挑你，不是你挑委托",
-                   Examiner="双刀 · 薇拉", Kind=KindMerc, AvatarHireId="H015", Chapter=4, Point="攻速高，考能不能站住" },
+                   Examiner="双刀 · 薇拉", Kind=KindMerc, AvatarHireId="H015", Chapter=4, Point="攻速高，考能不能站住",
+                   Diamond=200, Gold=0, ScrollCommon=0, ScrollLegendary=2, RewardKind=0,
+                   PowerRequired=1300, ChapterRequired=3, CostKind=CostMercOwned, CostAmount=3 },
         new Exam { Id="B", Name="B级", Full="B 级冒险者", Desc="周边村子出事，第一个想到的是你",
-                   Examiner="裂谷领主", Kind=KindBoss, AvatarHireId="", Chapter=5, Point="范围技，考减伤与站位" },
+                   Examiner="裂谷领主", Kind=KindBoss, AvatarHireId="", Chapter=5, Point="范围技，考减伤与站位",
+                   Diamond=250, Gold=0, ScrollCommon=0, ScrollLegendary=0, RewardKind=1,
+                   PowerRequired=2000, ChapterRequired=4, CostKind=CostAdsWatched, CostAmount=3 },
         new Exam { Id="A", Name="A级", Full="A 级冒险者", Desc="王城发来的委托，指名要你",
-                   Examiner="公会首席 · 奥兰", Kind=KindMerc, AvatarHireId="H010", Chapter=7, Point="高闪避＋反击，考配装" },
+                   Examiner="公会首席 · 奥兰", Kind=KindMerc, AvatarHireId="H010", Chapter=7, Point="高闪避＋反击，考配装",
+                   Diamond=300, Gold=0, ScrollCommon=0, ScrollLegendary=0, RewardKind=2,
+                   PowerRequired=2800, ChapterRequired=5, CostKind=CostMercOwned, CostAmount=8 },
         new Exam { Id="S", Name="S级", Full="S 级冒险者", Desc="公会评级上限，全大陆不超过十人",
-                   Examiner="裂隙之刃 · 无面", Kind=KindBoss, AvatarHireId="", Chapter=8, Point="终局考核，多阶段" },
+                   Examiner="裂隙之刃 · 无面", Kind=KindBoss, AvatarHireId="", Chapter=8, Point="终局考核，多阶段",
+                   Diamond=500, Gold=20000, ScrollCommon=0, ScrollLegendary=0, RewardKind=0,
+                   PowerRequired=3800, ChapterRequired=6, CostKind=CostAdsWatched, CostAmount=8 },
     };
 
     /// <summary>档位数（= 考核场数）。改 Table 行数即自动生效。</summary>
@@ -74,8 +106,20 @@ public static class LicenceDefs
         return $"{e.Name}考核 · {e.Examiner}";
     }
 
-    /// <summary>每档通过奖励（纯成就口径，2026-12-11 主人拍板）：额外波次 + 抽奖币。</summary>
-    public const int ExtraWavesPerPass = 2;
-    /// <summary>每档通过给 1 抽的币（= 单抽价）。</summary>
-    public static int BonusCoinsPerPass => SlotMachineDefs.BASE_PRICE;
+    /// <summary>该档通过奖励的钻石数（定稿表唯一出口；UI「考核奖励」数量与结算发放都读这里）。</summary>
+    public static int RewardDiamondOf(int idx) => Of(idx).Diamond;
+
+    /// <summary>该档通过奖励的附加物说明（UI 一行文案；结算按 RewardKind 发实物）。</summary>
+    public static string RewardExtraOf(int idx)
+    {
+        var e = Of(idx);
+        switch (e.RewardKind)
+        {
+            case 1: return "里程武器 ×1（按职业发放）";
+            case 2: return "传奇佣兵「奥蕾莉亚」入队";
+            default: return e.Gold > 0 ? "金币 ×" + e.Gold
+                    : e.ScrollCommon > 0 ? "普通招募卷 ×" + e.ScrollCommon
+                    : e.ScrollLegendary > 0 ? "高级招募卷 ×" + e.ScrollLegendary : "—";
+        }
+    }
 }

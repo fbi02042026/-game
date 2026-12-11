@@ -471,6 +471,13 @@ public class SaveData
     /// 唯一写入点 = LicenceSystem.Pass（考核通过）；与 playerLevel 彻底解耦，旧档缺字段自然回落 0=F。</summary>
     public int playerLicence = 0;
 
+    /// <summary>【2026-12-11】累计消耗钻石（执照考核进度条件统计真源；唯一累加点 = ResourceWallet.TrySpendDiamond）。</summary>
+    public int licenceDiamondSpent = 0;
+    /// <summary>【2026-12-11】累计观看激励视频成功条数（执照考核进度条件统计真源；唯一累加点 = AdGateway.TryWatch 成功回调）。</summary>
+    public int licenceAdsWatched = 0;
+    /// <summary>【2026-12-11】累计获得佣兵数（执照考核进度条件统计真源；唯一累加点 = UnlockMerc 新解锁时）。</summary>
+    public int licenceMercsOwned = 0;
+
     public int playerStrength = 0;     // 额外力量（天赋/遗产加成）
     public int playerIntelligence = 0; // 额外智力
     public int playerAgility = 0;      // 额外敏捷
@@ -2014,6 +2021,8 @@ public class SaveData
         RecordMercUnlockOrder(hireId);
         // 【2026-10-29】每日任务「招贤纳士」计数：任何来源的新解锁都算（酒馆/抽卡/登录/邮件）
         CountRecruit();
+        // 【2026-12-11】执照考核进度条件统计：全项目唯一获得口，新解锁即累计（获得佣兵条件读它）。
+        licenceMercsOwned++;
         return true;
     }
 

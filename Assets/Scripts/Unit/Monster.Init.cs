@@ -313,6 +313,8 @@ public partial class Monster
         // 引导局恒 1、竞技场不走本生成链，均零影响。
         float adaptiveScale = AdaptiveDifficulty.GetScale();
         float hpGlobalMul = endlessRift || isTutorialRun ? 1f : GameConfig.MONSTER_HP_GLOBAL_MUL;
+        // 【2026-12-11 关卡难度+30%】全局攻击倍率与 HP 同源同门禁：裂隙/引导恒 1，正式关 ×1.05。
+        float atkGlobalMul = endlessRift || isTutorialRun ? 1f : GameConfig.MONSTER_ATK_GLOBAL_MUL;
         // 【2026-11-25 主人拍板】普通小怪按章血量补偿（第1~8章 4.0/3.0/3.2/2.0/1.5/1.2/1.1/1.0）：
         // 只乘普通怪 —— 精英/Boss 血量另走 chapterFirstHpRule + 专属系数，不在这里叠加（注释与代码对齐）。
         // 引导 / 裂隙 / 副本 / 支线岛全部 ×1，零影响。
@@ -487,12 +489,12 @@ public partial class Monster
             float baseMagDef = (template != null && template.baseMagicDefense > 0f)
                 ? template.baseMagicDefense
                 : baseDef * GameConfig.MONSTER_MAGIC_DEF_RATIO;
-            attr.SetAttr(AttrType.MagicAttack, baseMagAtk * atkScale * waveMul * GameConfig.MONSTER_DAMAGE_MULTIPLIER * atkTtkMul * earlyAtkMul * bossAtkMul * devAtk * lateAtkMul * adaptiveScale * affixEliteBossAtkMul);
+            attr.SetAttr(AttrType.MagicAttack, baseMagAtk * atkScale * waveMul * GameConfig.MONSTER_DAMAGE_MULTIPLIER * atkTtkMul * earlyAtkMul * bossAtkMul * devAtk * lateAtkMul * adaptiveScale * affixEliteBossAtkMul * atkGlobalMul);
             attr.SetAttr(AttrType.MagicDefense, baseMagDef * mobScale * devDef);
         }
         else
         {
-            attr.SetAttr(AttrType.Attack, baseAtk * atkScale * waveMul * GameConfig.MONSTER_DAMAGE_MULTIPLIER * atkTtkMul * earlyAtkMul * bossAtkMul * devAtk * lateAtkMul * adaptiveScale * affixEliteBossAtkMul);
+            attr.SetAttr(AttrType.Attack, baseAtk * atkScale * waveMul * GameConfig.MONSTER_DAMAGE_MULTIPLIER * atkTtkMul * earlyAtkMul * bossAtkMul * devAtk * lateAtkMul * adaptiveScale * affixEliteBossAtkMul * atkGlobalMul);
             attr.SetAttr(AttrType.Defense, baseDef * mobScale * devDef);
             attr.SetAttr(AttrType.MagicAttack, 0f);
             attr.SetAttr(AttrType.MagicDefense, 0f);

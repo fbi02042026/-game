@@ -46,6 +46,7 @@ public static class NewGameReset
         // 2026-11-12 升级弹窗队列是进程级 static，清档必须清
         LevelUpPopup.ResetForNewGame();
         LicenceSystem.ResetForNewGame();  // 【2026-12-11 冒险执照】执照读存档，清档即回落 F 级
+        LicencePromotionUI.ResetForNewGame();  // 执照提升特效是进程级 static 宿主，清档要收窗
         // 2026-11-22 城镇入口大地图是 DDOL 静态 Canvas，清档必须一起销毁重建
         SlgMapUI.ResetForNewGame();
         SlgKingdomUI.ResetForNewGame();   // 天空王国城堡地图界面同款 DDOL Canvas

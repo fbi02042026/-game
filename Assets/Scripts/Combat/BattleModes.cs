@@ -1222,6 +1222,7 @@ public static class BattleModes
     public static readonly BondDungeonBattleMode BondDungeon = new BondDungeonBattleMode();       // 2026-10-27 羁绊副本（好感满佣兵专属，不占 SlotTable 位）
     public static readonly ArenaBattleMode Arena = new ArenaBattleMode();                           // 2026-10-30 竞技场挑战（真战斗，不占 SlotTable 位）
     public static readonly GridEliteArenaBattleMode GridEliteArena = new GridEliteArenaBattleMode(); // 2026-12-03 格子地图精英格俯视竞技场
+    public static readonly LicenceExamBattleMode LicenceExam = new LicenceExamBattleMode();       // 2026-12-11 执照考核（角色页入口，单场考官战）
     public static readonly SideIslandBattleMode SideIsland = new SideIslandBattleMode();         // 2026-10-23 支线岛（不占 SlotTable 位）
     public static readonly FinaleBattleMode Finale = new FinaleBattleMode();                     // 2026-10-23 终章追查关（不占 SlotTable 位）
     public static readonly TutorialBattleMode Tutorial = new TutorialBattleMode();
@@ -1256,6 +1257,7 @@ public static class BattleModes
             case BattleModeId.BadgeDungeon: return BadgeDungeon;   // 2026-10-23 徽记副本
             case BattleModeId.Arena: return Arena;                 // 2026-10-30 竞技场挑战
             case BattleModeId.GridEliteArena: return GridEliteArena; // 2026-12-03 格子地图精英格                 // 2026-10-30 竞技场挑战
+            case BattleModeId.LicenceExam: return LicenceExam;     // 2026-12-11 执照考核
             case BattleModeId.SideIsland: return SideIsland;       // 2026-10-23 支线岛
             case BattleModeId.Finale: return Finale;               // 2026-10-23 终章追查关
             case BattleModeId.Tutorial: return Tutorial;

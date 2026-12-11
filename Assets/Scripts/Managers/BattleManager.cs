@@ -70,6 +70,9 @@ public partial class BattleManager : Singleton<BattleManager>, ICombatBoundSingl
         // 【2026-12-03】格子地图精英格俯视竞技场：意图最明确，判在竞技场之前。
         if (AdventureUI.PendingGridEliteArena) return BattleModes.GridEliteArena;
 
+        // 执照考核（2026-12-11 主人拍板「执照改为挑战考官考出来」）：角色页「考核」进本，意图最明确，判在最前。
+        if (AdventureUI.PendingLicenceExam >= 0) return BattleModes.LicenceExam;
+
         // 竞技场挑战（2026-10-30 主人拍板「竞技场真战斗」）：竞技场弹窗「对战」进本，判在最前（意图最明确）。
         if (AdventureUI.PendingArenaRowIdx >= 0) return BattleModes.Arena;
 
@@ -338,6 +341,9 @@ public partial class BattleManager : Singleton<BattleManager>, ICombatBoundSingl
         // 竞技场挑战（2026-10-30）：捕获榜单行号供胜负结算读（ArenaChallengeRowIdx），Pending 读后即清（照支线岛口径）
         ArenaChallengeRowIdx = AdventureUI.PendingArenaRowIdx;
         AdventureUI.PendingArenaRowIdx = -1;
+        // 执照考核（2026-12-11）：捕获考核档下标供结算读（LicenceExamIdx），Pending 读后即清（照竞技场口径）
+        LicenceExamIdx = Mathf.Clamp(AdventureUI.PendingLicenceExam, -1, LicenceDefs.Count - 1);
+        AdventureUI.PendingLicenceExam = -1;
 
         // 无限裂隙：起始层 = 保存点 + 1（普通章号参数对它无意义）
         if (AdventureUI.PendingEndlessRift)

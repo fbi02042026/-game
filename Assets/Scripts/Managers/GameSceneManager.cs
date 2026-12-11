@@ -188,6 +188,9 @@ public class GameSceneManager : Singleton<GameSceneManager>
         // 实时读 currentChapter 拿到的是上一局残留章号 → 会演「第 N 章」主线章节卡 + 加载不存在的 beijing0N。
         // 与 endlessRun 同口径在切场景前快照（PendingFinaleStage 会被 StartNewRunInternal 读后即清）。
         bool finaleRun = AdventureUI.PendingFinaleStage > 0;
+        // 执照考核（2026-12-11）：没有「进本前的真实章节」——场景章 = 该档难度锚章，只是复用怪池/背景资产，
+        // 跟玩家推到第几章无关（同竞技场/支线岛口径，判「演不演章节卡」统一走 mainlineRun）。
+        bool licenceExamRun = AdventureUI.PendingLicenceExam >= 0;
         // 【2026-11-08 玩法隔离】主线/非主线的唯一判据，切场景前快照。
         // 必须快照：下方章节卡判定在 WaitForBattleInitComplete 之后，那时 Pending 已被 StartNewRunInternal 读后即清
         //（19:23 裂隙同类坑）。5 个玩法快照仍只用于 Loading 图，不再各自判「演不演章节卡」。
@@ -199,7 +202,7 @@ public class GameSceneManager : Singleton<GameSceneManager>
                         || AdventureUI.PendingScrollDungeon || AdventureUI.PendingGiftDungeon
                         || AdventureUI.PendingBondDungeon;
         int battleChapter = (arenaChallenge || sideIslandRun) ? 0
-            : (activityRun || finaleRun || endlessRun) ? LoadingUI.FallbackChapter
+            : (activityRun || finaleRun || endlessRun || licenceExamRun) ? LoadingUI.FallbackChapter
             : ChapterManager.Instance != null ? ChapterManager.Instance.currentChapter : 1;
         SceneLoadingCoordinator.Begin(SceneLoadingCoordinator.LoadTarget.Battle);
         // 2026-10-11 主人拍板：loading 背景图按章取（Resources/UI/loading/beijing0N）。

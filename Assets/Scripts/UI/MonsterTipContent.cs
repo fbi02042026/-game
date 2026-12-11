@@ -58,14 +58,16 @@ public static class MonsterTipContent
         // 与攻击方式放一起会超过正文净宽 382px。
         // 【2026-11-22 主人拍板「图鉴尽量对齐」】补上动态难度的静态基准（+10%），
         // 只吃 GetPreviewScale（不含按局的失败放水/橡皮筋/送暖——图鉴在城镇看，没有「当前哪一关」上下文）。
-        // 注意本行仍是示意值：不含波次/偏差层/后期加强/词缀，攻击列也仍取原始表值，不改既有结构。
+        // 注意本行仍是示意值：不含波次/偏差层/后期加强/词缀，不改既有结构。
+        // 【2026-12-11】攻击列同吃全局攻击倍率；图鉴无裂隙/引导上下文，按正式关口径乘，与实战一致。
         float hpScale = GameConfig.GetStatScale(gameChapter, 0) * GameConfig.MONSTER_HP_GLOBAL_MUL
             * AdaptiveDifficulty.GetPreviewScale();
+        float atkScale = GameConfig.MONSTER_ATK_GLOBAL_MUL;
         float shownHp = cfg.baseHp * hpScale;
         string styleName = StyleName(MonsterAttackStyleTable.Get(monsterChapter, cfg.spriteIndex));
         var sb = new StringBuilder();
         if (cfg.isBoss) sb.Append("BOSS · ");
-        sb.Append("攻击 ").Append(cfg.baseAttack.ToString("0"));
+        sb.Append("攻击 ").Append((cfg.baseAttack * atkScale).ToString("0"));
         sb.Append(" · 生命 ").Append(shownHp.ToString("0"));
         // BOSS 的物理/法术类型每场重掷（命中法系会强制改法球弹道），表里的 style 不作数 →
         // 普通怪才写攻击方式，BOSS 的「随机」统一放在弱点段说一次，避免两段互相打脸。

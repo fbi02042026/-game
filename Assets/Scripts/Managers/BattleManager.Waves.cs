@@ -239,6 +239,15 @@ public partial class BattleManager
             ArenaEnemySpawner.ResetForStage();
             Debug.Log($"[BattleManager] 竞技场建关：第{CurrentChapter}章地图（无常规怪波，敌=佣兵镜像小队）");
         }
+        else if (Mode != null && Mode.Id == BattleModeId.LicenceExam)
+        {
+            // 执照考核（2026-12-11）：波表照常规划（1 波考官，怪物考官走 arena_elite_boss 模板）；
+            // 人形考官的开场复位挂这里——首波口 TrySpawnFirstWaveOnce 起「首领来袭」播报协程，
+            // 播完再生成（LicenceExamSpawner，见 CoLicenceExamBossAnnounceThenSpawn）。
+            LicenceExamSpawner.ResetForStage();
+            _licenceExamAnnounced = false;   // 复位播报标记，防上一局残留
+            Debug.Log($"[BattleManager] 执照考核建关：第{CurrentChapter}章地图（1 波考官，{LicenceDefs.ExamTitleOf(LicenceExamIdx)}）");
+        }
         else switch (stage.type)
         {
             case StageType.Normal:

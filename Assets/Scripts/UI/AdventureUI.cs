@@ -137,6 +137,13 @@ public partial class AdventureUI : MonoBehaviour, ITownPage, IBeginDragHandler, 
     public static int PendingGridWeather = -1;
 
     /// <summary>
+    /// 执照考核进本标记（2026-12-11 主人拍板「执照改为挑战考官考出来」）：值 = 考核档下标（0..6，-1=非考核局）。
+    /// 由 LicenceUI.OnExam「考核」点击置值（先 ResetPendingFlags 全清再立，照竞技场口径）；
+    /// BattleManager.StartNewRunInternal 捕获进 LicenceExamIdx 后清回 -1。
+    /// </summary>
+    public static int PendingLicenceExam = -1;
+
+    /// <summary>
     /// 进本标记统一重设（2026-10-28）：所有「进本路径」在设置自己的标记前先调本方法全清，
     /// 避免漏清导致旧标记污染下一局（如礼物本不打清 → 好感页点羁绊本被误判为礼物本）。
     /// 新增副本类型时，只需在对应路径里设自己的标记，不必再记着补清 N 处。
@@ -159,6 +166,7 @@ public partial class AdventureUI : MonoBehaviour, ITownPage, IBeginDragHandler, 
         PendingGridMapBattle = false;
         PendingGridEliteArenaMonsterId = null;
         PendingGridWeather = -1;
+        PendingLicenceExam = -1;
         PendingEndlessRift = false;
     }
 
@@ -173,7 +181,7 @@ public partial class AdventureUI : MonoBehaviour, ITownPage, IBeginDragHandler, 
         PendingEndlessRift || PendingArenaRowIdx >= 0 || PendingSideIsland > 0
         || PendingFinaleStage > 0 || PendingGoldDungeon || PendingBadgeDungeon
         || PendingScrollDungeon || PendingGiftDungeon || PendingBondDungeon
-        || PendingGridEliteArena || PendingGridMapBattle;
+        || PendingGridEliteArena || PendingGridMapBattle || PendingLicenceExam >= 0;
 
     [Header("可替换资源")]
     public Sprite mapBackgroundSprite;

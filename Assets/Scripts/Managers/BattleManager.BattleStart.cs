@@ -6,6 +6,9 @@ using UnityEngine;
 
 public partial class BattleManager
 {
+    /// <summary>执照考核「首领来袭」播报是否已起（防 TrySpawnFirstWaveOnce 反复调用重起协程；LoadStage 复位）。</summary>
+    bool _licenceExamAnnounced;
+
     /// <summary>首波刷怪（含兜底）；成功才标记 _firstWaveSpawned</summary>
     void TrySpawnFirstWaveOnce()
     {
@@ -24,6 +27,19 @@ public partial class BattleManager
             return;
         }
 
+        // 执照考核（2026-12-11「执照改为挑战考官考出来」）：进考核先弹「首领来袭」播报，
+        // 播完才出考官（人形走首波口生成佣兵实体 / 怪物走波表 arenaBossTemplate 常规出怪）。
+        // 播报只起一次（_licenceExamAnnounced），播报期间本口反复被调用只让路不重复起。
+        if (Mode != null && Mode.Id == BattleModeId.LicenceExam)
+        {
+            if (!_licenceExamAnnounced)
+            {
+                _licenceExamAnnounced = true;
+                StartCoroutine(CoLicenceExamBossAnnounceThenSpawn());
+            }
+            return;
+        }
+
         if (CountAliveMonsters() > 0)
         {
             _firstWaveSpawned = true;
@@ -37,6 +53,37 @@ public partial class BattleManager
         {
             // 常规全失败 → 紧急造怪，保证玩家一定能看到怪
             Debug.LogError("[BattleManager] 首波常规刷怪失败 → EmergencySpawnVisibleMonsters");
+            EmergencySpawnVisibleMonsters(Mathf.Min(3, GameConfig.WAVE_MONSTER_MAX));
+            if (CountAliveMonsters() > 0)
+                _firstWaveSpawned = true;
+        }
+    }
+
+    /// <summary>
+    /// 执照考核开场（2026-12-11 主人「每次进这个考核直接弹首领来袭然后开始战斗」）：
+    /// 先播「首领来袭」大图（副标题=考核标题，如「E级考核 · 老兵 · 格罗姆」），播完再出考官。
+    /// 人形考官走 LicenceExamSpawner.TrySpawnHumanExaminer（一次性幂等）；
+    /// 怪物考官（KindBoss）返回 false → 落回常规出怪（波表 arenaBossTemplate 出考官）。
+    /// </summary>
+    IEnumerator CoLicenceExamBossAnnounceThenSpawn()
+    {
+        yield return BattleWaveAnnounceUI.CoPlay(BattleWaveAnnounceUI.Kind.Boss, LicenceDefs.ExamTitleOf(LicenceExamIdx));
+
+        if (!isInBattle || _stageCleared) yield break;
+
+        if (LicenceExamSpawner.TrySpawnHumanExaminer(this))
+        {
+            _firstWaveSpawned = true;
+            yield break;
+        }
+
+        // 怪物考官：落回常规出怪路径（波表模板出考官）
+        ForceSpawnFirstWaveNow();
+        if (CountAliveMonsters() > 0)
+            _firstWaveSpawned = true;
+        else
+        {
+            Debug.LogError("[BattleManager] 执照考核首波常规刷怪失败 → EmergencySpawnVisibleMonsters");
             EmergencySpawnVisibleMonsters(Mathf.Min(3, GameConfig.WAVE_MONSTER_MAX));
             if (CountAliveMonsters() > 0)
                 _firstWaveSpawned = true;

@@ -94,5 +94,13 @@ public enum BattleModeId
     /// 格子地图精英格专用（2026-12-03）：俯视斜角竞技场 Boss 战，战斗规则与主线完全一致，
     /// 只把世界前进方向投影成屏幕向上。入口 = GridMapBattleSession 按 BattleAsk.elite 立标记。
     /// </summary>
-    GridEliteArena
+    GridEliteArena,
+
+    /// <summary>
+    /// 冒险执照考核（2026-12-11 主人拍板「执照不再由等级自动给，改为挑战考官考出来」）：
+    /// 单场考核战，考官 = 该档指定佣兵镜像（人形 KindMerc）或该章 Boss（怪物 KindBoss），
+    /// 难度锚 = 该档 Chapter（LicenceDefs 表）。通关 = 执照升档 + 一次性首通奖励（F~S 定稿表）。
+    /// 入口 = 角色页「执照」→ LicenceUI「考核」（置 PendingLicenceExam）。
+    /// </summary>
+    LicenceExam
 }

@@ -136,6 +136,14 @@ public partial class WavePlanner
             BuildGridEliteArenaWaves();
             return;
         }
+        // 【2026-12-11 主人拍板「执照改为挑战考官考出来」】执照考核：1 波 = 考官本体。
+        // 判据用 IsLicenceExam；怪物考官模板走 arena_elite_boss 表（按该档难度锚章取），
+        // 人形考官模板留空、由首波口 LicenceExamSpawner 生成佣兵实体（照竞技场敌方小队口径）。
+        if (bm != null && bm.IsLicenceExam)
+        {
+            BuildLicenceExamWaves();
+            return;
+        }
 
         StageType spawnType = elite ? StageType.Elite : StageType.Normal;
 
@@ -651,6 +659,65 @@ public partial class WavePlanner
                 + (isCaster ? " 施法型" : " 冲锋型"));
         else
             Debug.LogError("[WavePlanner] 精英竞技场 Boss 模板取不到（arena_elite_boss 表与章 Boss 段均空），本场不出 Boss");
+    }
+
+    /// <summary>
+    /// 【2026-12-11 主人拍板「执照改为挑战考官考出来」】执照考核波次骨架：1 波 = 考官本体（单挑）。
+    /// · 怪物考官（KindBoss）：模板走 arena_elite_boss 表（按该档难度锚章取，与精英竞技场同表），
+    ///   写进 wave.arenaBossTemplate 由 CoSpawnWaveMonsters 直接当模板（绕开常规池 Boss 过滤，同精英竞技场口径）；
+    /// · 人形考官（KindMerc）：模板留空 —— 由首波口 LicenceExamSpawner.TrySpawnHumanExaminer 生成佣兵实体。
+    /// 缺表 / id 查不到 → 回落该章 Boss 段随机（TryPickWaveMonster wantBoss 同款路径）；
+    /// 再取不到 LogError，不静默吞场。判据 IsLicenceExam，别的模式一行不碰。
+    /// </summary>
+    void BuildLicenceExamWaves()
+    {
+        MonsterConfig template = null;
+        string source = "表 arena_elite_boss";
+        var exam = LicenceDefs.Of(bm != null ? bm.LicenceExamIdx : -1);
+        if (exam.Kind == LicenceDefs.KindBoss)
+        {
+            string id = ArenaEliteBossTable.GetMonsterId(exam.Chapter);
+            if (!string.IsNullOrEmpty(id) && ConfigManager.Instance != null)
+                template = ConfigManager.Instance.GetMonster(id);
+            if (template == null)
+            {
+                // 缺表 / id 查不到：回落该章 Boss 段随机（Boss 波取池按本关末节，isBoss 行必入池）
+                if (TryPickWaveMonster(0, 0, true, new System.Collections.Generic.HashSet<int>(),
+                        out template, out int spriteIndexOverride))
+                    source = "该章 Boss 段随机";
+            }
+        }
+
+        // 俯视竞技场前进轴=世界 Y：交战点取 endPoint 略下方（横版回落 triggerX 无效 → SpawnWave 走英雄前方 engage 距离）
+        float triggerX = -999f;
+        if (bm != null && bm.endPoint != null)
+            triggerX = GridArena.Active ? bm.endPoint.position.y - 3f : bm.endPoint.position.x - 3f;
+
+        var wave = new WaveData
+        {
+            triggerX = triggerX,
+            spawnAnchor = null,
+            monsterCount = 1,
+            isBossWave = true,
+            isRoundEnd = false,
+            spawned = false,
+            aliveCount = 0,
+            arenaBossTemplate = template,
+            arenaFormIsCaster = template != null
+                ? ArenaEliteBossTable.GetFormById(template.id)
+                : ArenaEliteBossTable.GetForm(exam.Chapter)
+        };
+        _waves.Add(wave);
+        PlanStageEvents();
+        _totalWaves = _waves.Count;
+        if (template != null)
+            GamePerf.Log("[BattleManager] 执照考核定死波次：1 波考官（" + source
+                + "）id=" + template.id + " sprite=" + template.spriteIndex
+                + (wave.arenaFormIsCaster ? " 施法型" : " 冲锋型"));
+        else if (exam.Kind == LicenceDefs.KindBoss)
+            Debug.LogError("[WavePlanner] 执照考核 Boss 考官模板取不到（arena_elite_boss 表与章 Boss 段均空），本场不出考官");
+        else
+            GamePerf.Log("[BattleManager] 执照考核定死波次：1 波人形考官（首波口生成）· " + exam.Examiner);
     }
 
     void BuildActivityDungeonWaves(float startX, List<Transform> usable)

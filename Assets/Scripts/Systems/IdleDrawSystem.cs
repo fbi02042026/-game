@@ -51,12 +51,13 @@ public static class IdleDrawSystem
             : SlotMachineDefs.IdleDrawStarOf(inst.rarity) >= SlotMachineDefs.IDLE_DRAW_GOOD_STAR_LATER;
     }
 
-    /// <summary>「更好」判定：第一章本章封顶稀有、第二章起星图展示星 >= 3（橙档，主人 12-09 星图口径）。</summary>
+    /// <summary>「更好」判定：第一章稀有且星级 >= 蓝档封顶；第二章起星图展示星 >= 3（橙档，主人 12-09 星图口径）。</summary>
     public static bool IsBetter(EquipInstance inst, int chapter)
     {
         if (inst == null) return false;
         return chapter <= 1
-            ? inst.rarity >= SlotMachineDefs.IDLE_DRAW_BETTER_RARITY_FIRST_CHAPTER
+            ? (inst.rarity >= SlotMachineDefs.IDLE_DRAW_GOOD_RARITY_FIRST_CHAPTER
+               && inst.star >= SlotMachineDefs.IDLE_STAR_CAP_BLUE)
             : SlotMachineDefs.IdleDrawStarOf(inst.rarity) >= SlotMachineDefs.IDLE_DRAW_BETTER_STAR_LATER;
     }
 
@@ -85,7 +86,7 @@ public static class IdleDrawSystem
         bool good = forcedGood || better || (!forcedBetter && roll < SlotMachineDefs.IDLE_DRAW_GOOD_CHANCE);
 
         Rarity target = TargetRarity(chapter, good, better);
-        EquipInstance inst = GenerateAtRarity(chapter, target);
+        EquipInstance inst = GenerateAtRarity(chapter, target, better);
         if (inst == null)
         {
             result.message = "装备生成失败，本次未扣费";
@@ -137,7 +138,7 @@ public static class IdleDrawSystem
     }
 
     /// <summary>按目标品质生成装备：走现有掉落链；表没滚到目标档时用同模板重掷（词条重随、EquipRollCeiling 钳）。</summary>
-    static EquipInstance GenerateAtRarity(int chapter, Rarity target)
+    static EquipInstance GenerateAtRarity(int chapter, Rarity target, bool forceBetterStar = false)
     {
         var cfg = ConfigManager.Instance;
         if (cfg == null)
@@ -193,11 +194,14 @@ public static class IdleDrawSystem
         // D 本身即展示星；生成器内部 star = Random(0, min(3, 品质)) + bonusStar 后 clamp 到 [0, 品质]
         // （品质=3），实际 star ∈ {1,2,3}，可能滚出 3 星超出展示。
         // 橙档：bonusStar = IDLE_STAR_CAP_ORANGE = 3 → star ∈ {3,4,5}，展示固定 3。
-        int bonusStar = target == Rarity.Rare
-            ? (Random.value < SlotMachineDefs.IDLE_DRAW_BLUE_STAR_TWO_CHANCE
-                ? SlotMachineDefs.IDLE_STAR_CAP_BLUE
-                : SlotMachineDefs.IDLE_BLUE_STAR_MIN)
-            : SlotMachineDefs.IDLE_STAR_CAP_ORANGE;
+        // 保底强制「更好」时蓝档直接取蓝封顶，跳过掷点；否则 100 抽保底会 70% 掷出 1 星而失真。
+        int bonusStar = forceBetterStar && target == Rarity.Rare
+            ? SlotMachineDefs.IDLE_STAR_CAP_BLUE
+            : target == Rarity.Rare
+                ? (Random.value < SlotMachineDefs.IDLE_DRAW_BLUE_STAR_TWO_CHANCE
+                    ? SlotMachineDefs.IDLE_STAR_CAP_BLUE
+                    : SlotMachineDefs.IDLE_BLUE_STAR_MIN)
+                : SlotMachineDefs.IDLE_STAR_CAP_ORANGE;
         inst = EquipInstance.GenerateFromTemplate(inst.template, bonusStar, inst.requireLevel, true, target);
         if (inst == null)
         {
