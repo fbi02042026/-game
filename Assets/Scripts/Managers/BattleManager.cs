@@ -178,6 +178,11 @@ public partial class BattleManager : Singleton<BattleManager>, ICombatBoundSingl
         EnsureRewardDirector();
         // 【2026-12-10 清理】去掉开局宝箱采样：非裂隙模式不走宝箱链（10-31 主人口径：只有无限裂隙开宝箱，其他战斗直接弹战果界面），
         // 这里无条件采样会在就地战斗场景误报 box/shadow（Begin 内部自带 CacheSceneRefs，裂隙模式走到那里时重采）。
+        // 【2026-12-12】开新局 / 换关：上一局还在演的装备掉落物统一清掉，别带进新关。
+        EquipGroundDropFx.CleanupAll();
+        // 【2026-12-12】顺手预热对象池：掉落演出的节点（40+ 个）在这里一次建好，
+        // 抽中装备那一帧就只剩「改 sprite / 颜色 / 文本」，不会在玩家盯着看的时候卡一下。
+        EquipGroundDropFx.Prewarm();
         EnsurePortalAnimatorReady(endPoint);
 
         if (hero == null)
