@@ -100,9 +100,8 @@ public static class DailyLoginDefs
     static Reward Res(string name, ResourceWallet.ResourceType type, int amount) =>
         new Reward { name = name, grant = Grant.Resource, type = type, amount = amount };
 
-    /// <summary>登录发装备（D8）：hireId 承载 login_equip.csv 的配置 id（造实例时按 id 查表）。</summary>
-    static Reward EquipGrant(string name, string configId) =>
-        new Reward { name = name, grant = Grant.Equip, hireId = configId };
+    // 【2026-12-12 主人拍板】EquipGrant 构造器已删：D2/D4/D6 三件「远征」装备全换抽奖币后无调用点（死代码）。
+    //   equip grant 机制本身保留：daily_login.csv / daily_login_special.csv 表驱动 grant=equip 仍走 Translate() 分支。
 
     /// <summary>把两份奖励合成一格（峰值日专用）。【2026-12-04 起全表不再使用，保留便于回退】</summary>
     static Reward Pack(Reward a, Reward b) => new Reward
@@ -116,26 +115,22 @@ public static class DailyLoginDefs
 
     /// <summary>
     /// 新手 8 日【硬编码兜底】：表 daily_login.csv（starter 段）有数据时被整段覆盖。
-    /// 【2026-10-22 主人拍板】碎片只放在第 2/4/6/8 天（1星×10 / 2星×20 / 3星×20+20，合计正好70、零溢出），
-    /// 【2026-10-23 主人拍板】D1=塔克本体、D3=中级徽记×30（升2星10+升3星20 全包；双倍日已取消）、D5=金币、D7=钻石×200；登录奖励不再发体力。
-    /// 塔克（H003）已移出默认解锁名单（SaveData.DefaultUnlockedMercIds，2026-10-20 二次拍板），
-    /// D1 真发佣兵本体+报喜；碎片按 10/20/20/20 放第 2/4/6/8 天（对齐升星消耗 10/20/40：
-    /// D2 后可升1星、D4 后升2星、D6+D8 后升3星——2026-10-23 主人重申口径）。
+    /// 【2026-12-12 主人拍板·现行】D1=塔克本体 / D2=抽奖币200 / D3=钻石200 / D4=抽奖币300 / D5=金币1000 /
+    ///   D6=抽奖币400 / D7=天赋石50 / D8=莫娜；三件「远征」装备全换抽奖币（次日回归闭环），远征套装退役。
+    ///   （10-22/10-23 旧口径：碎片 10/20/20/20、徽记×30 等已被 12-04/12-12 拍板覆盖，历史见 git。）
     /// —— 表优先、缺表 / 空表 / 该行缺失回退本数组（"缺表回退，不让登录奖励开不起来"）。
-    /// 节奏目标：塔克（稀有）满星要 **70 本命碎片**，D2/D4 发 10/20（1星/2星），D6/D8 各发 20 凑齐 3星40，合计正好 70、零溢出。
-    /// 体力给上限一半（50）；强化石已停用。
     /// 老存档已领标记按天记，兼容。注意：本数组是兜底，运行时真正生效看表（见 EnsureTableApplied）。
     /// </summary>
     public static Reward[] Starter = new Reward[]
     {
         MercGrant("塔克·重盾",   STARTER_MERC_ID),                                // D1 稀有佣兵本体（塔克移出默认名单，真发本体+报喜）
-        // 【2026-12-04 最新口径】装备与金币/钻石交替给；「远征」只 3 件防具，2件/3件两档生存加成，不送剑。
-        // 硬编码兜底与 daily_login.csv 保持同一套；穿齐效果见 EquipSetBonus.cs。
-        EquipGrant("远征·守夜战盔", "set_helm"),   // D2 头
+        // 【2026-12-12 主人拍板】D2/D4/D6 三件「远征」装备全换抽奖币（递增 200/300/400，「多给点，要让玩家有抽到好装备那种惊喜感」）：
+        //   「次日回归闭环」——玩家每天来领登录奖励都拿到抽奖币 → 抽装备 → 继续推关；远征套装（2件+生命120/3件+防6减伤4%）整条退役。
+        Res("抽奖币200",        ResourceWallet.ResourceType.SlotCoin, 200),   // D2（原远征·守夜战盔）
         Res("钻石200",         ResourceWallet.ResourceType.Diamond, 200), // D3 货币日
-        EquipGrant("远征·鳞甲战衣", "set_chest"),  // D4 胸
+        Res("抽奖币300",        ResourceWallet.ResourceType.SlotCoin, 300),   // D4（原远征·鳞甲战衣）
         Res("金币1000",        ResourceWallet.ResourceType.Gold,   1000), // D5 货币日
-        EquipGrant("远征·霜羽披风", "set_cape"),   // D6 披风（集齐3件触发套装）
+        Res("抽奖币400",        ResourceWallet.ResourceType.SlotCoin, 400),   // D6（原远征·霜羽披风；10抽正好触发保底「好」）
         Res("天赋石50",        ResourceWallet.ResourceType.TalentPoint, 50), // D7 货币日
         MercGrant("莫娜", "H013"),                 // D8 传奇·雷系法师（SK022 等离子爆发群攻），补法系输出缺口
     };
@@ -370,6 +365,8 @@ public static class DailyLoginDefs
             case "decompose": return ResourceWallet.ResourceType.DecomposeMat;
             case "scrollcommon": return ResourceWallet.ResourceType.ScrollCommon;
             case "scrolllegendary": return ResourceWallet.ResourceType.ScrollLegendary;
+            // 【2026-12-12 主人拍板】登录奖励发抽奖币（R2b slotcoin 映射）：D2/D4/D6 三件「远征」装备全换抽奖币
+            case "slotcoin": return ResourceWallet.ResourceType.SlotCoin;
             default:
                 Debug.LogWarning("[DailyLoginDefs] 未知资源类型：" + s + "，按 Gold 处理");
                 return ResourceWallet.ResourceType.Gold;

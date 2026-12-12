@@ -16,9 +16,11 @@
 #   全部生存向，用于过渡前 4 章。原 6 件套的行注释休眠保留，便于回退。
 id,day,templateId,rarity,slot,displayName,mainAttr,mainValue,sub1,sub2,sub3,sub4
 # d8_legend_sword,8,equip_sword_3,Legendary,MainHand,传奇·骑士长剑,Attack,253,CritRate:0.12:1,AttackSpeed:0.10:1,LifeSteal:0.08:1,PhyPower:0.15:0
-set_helm,2,equip_helmet_5,Rare,Head,远征·守夜战盔,Defense,24,DamageReduce:0.05:1,MaxHp:80:0,,
-set_chest,4,equip_armor_4,Rare,Chest,远征·鳞甲战衣,Defense,26,DamageReduce:0.06:1,MaxHp:90:0,,
-set_cape,6,equip_cloth_10,Rare,Cape,远征·霜羽披风,MaxHp,180,DamageReduce:0.04:1,,
+# 【2026-12-12 主人拍板】D2/D4/D6 三件「远征」装备全换抽奖币（daily_login.csv starter_2/4/6 已改 resource/slotcoin），
+#   以下三行配置随套装退役休眠（注释保留便于回退，与 set_hands/set_feet/set_sword 同款处理）。
+# set_helm,2,equip_helmet_5,Rare,Head,远征·守夜战盔,Defense,24,DamageReduce:0.05:1,MaxHp:80:0,,
+# set_chest,4,equip_armor_4,Rare,Chest,远征·鳞甲战衣,Defense,26,DamageReduce:0.06:1,MaxHp:90:0,,
+# set_cape,6,equip_cloth_10,Rare,Cape,远征·霜羽披风,MaxHp,180,DamageReduce:0.04:1,,
 # set_hands,4,equip_new_cloth_04,Rare,Hands,远征·符文手套,Attack,8,CritRate:0.04:1,AttackSpeed:0.03:1,,
 # set_feet,5,equip_foot_4,Rare,Feet,远征·旅人长靴,Defense,8,MaxHp:60:0,Dodge:0.03:1,,
 # set_sword,7,equip_sword_4,Rare,MainHand,远征·守夜钢剑,Attack,70,CritRate:0.05:1,PhyPower:0.08:0,,
