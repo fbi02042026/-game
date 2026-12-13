@@ -23,6 +23,8 @@ public class IdleRewardPopup : MonoBehaviour
     const string IconExp = "UI/Art/Icons/Common/exp";
     const string IconStone = "UI/Icons/Common/icon_talent_stone";
     const string IconDiamond = "UI/Icons/Common/icon_diamond_blue";
+    // 【2026-12-13 主人拍板】宝箱装备位改发抽奖币，弹窗要显示币（与顶栏/抽奖面板同图）
+    const string IconSlotCoin = "UI/Icons/Common/icon_draft_coin";
 
     const int Cols = 5;                 // 每行 5 个（主人 12-10 口径）
     const float CellW = 109f;           // CellTemplate 宽（prefab 真值）
@@ -127,7 +129,16 @@ public class IdleRewardPopup : MonoBehaviour
                 items.Add(new RewardItem(diaIcon, "钻石 ×" + IdleChestSystem.PendingDiamond));
         }
 
+        // 抽奖币（2026-12-13 起：宝箱装备位改发币，弹窗先展示币）
+        if (IdleChestSystem.PendingCoins > 0)
+        {
+            var coinIcon = LoadIcon(IconSlotCoin);
+            if (coinIcon != null)
+                items.Add(new RewardItem(coinIcon, "抽奖币 ×" + IdleChestSystem.PendingCoins));
+        }
+
         // 装备（待领实例，图标走模板/唯一口径）
+        // 2026-12-13：宝箱不再新增装备，循环保留仅为旧档残留能正常展示发放。
         var cfg = ConfigManager.Instance;
         for (int i = 0; i < IdleChestSystem.PendingEquips.Count; i++)
         {

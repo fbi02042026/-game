@@ -1044,6 +1044,8 @@ public class SaveData
     public int idleChestPendingDiamond = 0;
     /// <summary>挂机宝箱待领取装备（EquipmentData 持久记录，领取时 FromPersistent 还原入仓）。</summary>
     public List<EquipInstance> idleChestPendingEquips = new List<EquipInstance>();
+    /// <summary>挂机宝箱待领取抽奖币（2026-12-13 主人拍板：宝箱装备位改发币，命中一次 +80）。</summary>
+    public int idleChestPendingCoins = 0;
     /// <summary>挂机宝箱待领取徽记（id=badge:/u804C/u4E1A:/u6863/u4F4D/uFF0C/u9886/u53D6/u65F6/u5165/u517B/u6210/u5E93/u5B58/uFF09/u3002</summary>
     public List<StringIntEntry> idleChestPendingBadges = new List<StringIntEntry>();
 
@@ -1865,7 +1867,9 @@ public class SaveData
         }
     }
 
-    /// <summary>新档/空集合兜底：默认解锁基础佣兵，保证第一局就有佣兵卡可抽。</summary>
+    /// <summary>新档播种：把 <see cref="DefaultUnlockedMercIds"/> 逐个解锁。
+    /// 【2026-12-13 主人拍板「默认佣兵都去掉」】名单已清空 → 本方法对新档空转，
+    /// 新档不再预解锁任何佣兵（第一个佣兵来自 D1 登录的塔克）。流程保留，回退填名单即恢复。</summary>
     void SeedDefaultUnlockedMercs()
     {
         unlockedMercIds ??= new HashSet<string>();
@@ -1972,12 +1976,15 @@ public class SaveData
     }
 
     /// <summary>
-    /// 默认解锁（2026-10-13 主人拍板「初期三个白色佣兵：一个牧师一个剑盾一个游侠」）：
-    /// H011 路加（牧师）· H001 马库斯（剑盾）· H005 米娅（游侠）。
-    /// 【2026-10-20 二次拍板】塔克（H003）移出默认名单——改由每日登录 D1 真发佣兵本体，
-    /// 领取时报喜「恭喜获得稀有佣兵·塔克，实力大增！」（与三选一抽中报喜统一）。
+    /// 默认解锁名单。
+    /// <para>【2026-10-13 主人拍板「初期三个白色佣兵：一个牧师一个剑盾一个游侠」】H011 路加（牧师）· H001 马库斯（剑盾）· H005 米娅（游侠）。</para>
+    /// <para>【2026-10-20 二次拍板】塔克（H003）移出默认名单——改由每日登录 D1 真发佣兵本体。</para>
+    /// <para>🔴【2026-12-13 主人拍板「默认佣兵都去掉」】**名单清空，新档一个佣兵都不预解锁**：
+    /// D1 登录送塔克（H003）是第一个，之后逐个获得（登录/章节/招募）。
+    /// 旧档已解锁的佣兵不回收（本名单只在 <see cref="SeedDefaultUnlockedMercs"/> 播种新档时读）。
+    /// 回退：把三个 id 填回数组即可，播种流程未动。</para>
     /// </summary>
-    public static readonly string[] DefaultUnlockedMercIds = { "H011", "H001", "H005" };
+    public static readonly string[] DefaultUnlockedMercIds = { };
 
     // === 佣兵招募次数（2026-10-31 主人拍板「同样的佣兵每次抽加500」）===
 

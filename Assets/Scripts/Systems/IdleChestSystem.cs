@@ -28,7 +28,10 @@ public static class IdleChestSystem
     /// <summary>待领取钻石（按挂机时间概率累积）。</summary>
     public static int PendingDiamond;
     /// <summary>待领取装备实例（按挂机时间概率累积，JsonUtility 持久）。</summary>
+    /// <remarks>2026-12-13 主人拍板：宝箱装备位改发抽奖币，本列表休眠不再新增，字段保留供旧档读取。</remarks>
     public static System.Collections.Generic.List<EquipInstance> PendingEquips = new System.Collections.Generic.List<EquipInstance>();
+    /// <summary>待领取抽奖币（2026-12-13 主人拍板：装备位改发币，命中一次 +ChestCoinOnHit）。</summary>
+    public static int PendingCoins;
     /// <summary>待领取徽记（id=职业:/u6863/u4F4D → 数量，JsonUtility 持久）。</summary>
     public static System.Collections.Generic.Dictionary<string, int> PendingBadges = new System.Collections.Generic.Dictionary<string, int>();
 
@@ -97,6 +100,8 @@ public static class IdleChestSystem
             ResourceWallet.Add(ResourceWallet.ResourceType.Diamond, result.diamond, save: true, notify: false);
 
         // 4) 装备（待领实例逐个入随身仓库，走唯一发放口）
+        //    【2026-12-13 主人拍板】宝箱不再发装备，装备位改发抽奖币。
+        //    旧档残留的 PendingEquips 仍按原逻辑发出（不清掉会卡在存档里永不结算）。
         for (int i = 0; i < PendingEquips.Count; i++)
         {
             var inst = PendingEquips[i];
@@ -104,6 +109,11 @@ public static class IdleChestSystem
             if (ItemGrantSystem.GrantEquipInstance(inst))
                 result.equips.Add(!string.IsNullOrEmpty(inst.equipName) ? inst.equipName : inst.templateId);
         }
+
+        // 4b) 抽奖币（2026-12-13 起：宝箱装备位改发币）
+        result.coins = PendingCoins;
+        if (result.coins > 0)
+            ResourceWallet.Add(ResourceWallet.ResourceType.SlotCoin, result.coins, save: true, notify: false);
 
         // 5) 徽记（待领逐个入养成库存）
         foreach (var kv in PendingBadges)
@@ -124,6 +134,7 @@ public static class IdleChestSystem
         PendingExp = 0;
         PendingDiamond = 0;
         PendingEquips.Clear();
+        PendingCoins = 0;
         PendingBadges.Clear();
         LastTickUtc = System.DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         SavePending();
@@ -142,16 +153,10 @@ public static class IdleChestSystem
         if (UnityEngine.Random.value < IdleConfig.ChestDiamondChance * perSec)
             PendingDiamond += UnityEngine.Random.Range(1, IdleConfig.ChestDiamondMax + 1);
 
+        // 【2026-12-13 主人拍板】原装备位改为抽奖币：掷点概率不变（ChestEquipChance），
+        // 命中一次加 ChestCoinOnHit 币 → 一箱期望 0.5 × 80 = 40 币 ≈ 1 抽（日补定位）。
         if (UnityEngine.Random.value < IdleConfig.ChestEquipChance * perSec)
-        {
-            var cfg = ConfigManager.Instance;
-            if (cfg != null)
-            {
-                var list = cfg.GetRandomEquipInstances(1, 1, 0, StageType.Normal, GameConfig.RIFT_DROP_ATTR_BONUS);
-                if (list != null && list.Count > 0)
-                    PendingEquips.Add(list[0]);
-            }
-        }
+            PendingCoins += IdleConfig.ChestCoinOnHit;
 
         if (UnityEngine.Random.value < IdleConfig.ChestBadgeChance * perSec)
         {
@@ -202,6 +207,7 @@ public static class IdleChestSystem
         if (r.gold > 0) parts.Add("金币+" + r.gold);
         if (r.expEach > 0) parts.Add("经验+" + r.expEach + "/人");
         if (r.diamond > 0) parts.Add("钻石+" + r.diamond);
+        if (r.coins > 0) parts.Add("抽奖币+" + r.coins);
         for (int i = 0; i < r.equips.Count; i++)
             parts.Add("装备×" + r.equips[i]);
         for (int i = 0; i < r.badges.Count; i++)
@@ -232,6 +238,7 @@ public static class IdleChestSystem
         if (data == null) return;
         data.idleChestPendingDiamond = PendingDiamond;
         data.idleChestPendingEquips = PendingEquips;
+        data.idleChestPendingCoins = PendingCoins;
         var entries = new System.Collections.Generic.List<StringIntEntry>();
         foreach (var kv in PendingBadges)
             entries.Add(new StringIntEntry { id = kv.Key, value = kv.Value });
@@ -242,7 +249,7 @@ public static class IdleChestSystem
     /// <summary>存档读出。</summary>
     public static void LoadFromSave(float savedProgress, int savedExp, long savedLastTick, int savedStage,
         int savedPendingDiamond, System.Collections.Generic.List<EquipInstance> savedPendingEquips,
-        System.Collections.Generic.List<StringIntEntry> savedPendingBadges)
+        System.Collections.Generic.List<StringIntEntry> savedPendingBadges, int savedPendingCoins)
     {
         Progress = savedProgress;
         PendingExp = savedExp;
@@ -252,6 +259,7 @@ public static class IdleChestSystem
         // 【2026-12-10】概率项待领恢复（null/旧档空列均当空集合处理）
         PendingDiamond = savedPendingDiamond;
         PendingEquips = savedPendingEquips ?? new System.Collections.Generic.List<EquipInstance>();
+        PendingCoins = savedPendingCoins;   // 【2026-12-13】宝箱装备位改发抽奖币，旧档缺字段默认 0
         PendingBadges.Clear();
         if (savedPendingBadges != null)
         {
@@ -278,6 +286,8 @@ public static class IdleChestSystem
         public int gold;
         public int expEach;
         public int diamond;
+        /// <summary>抽奖币（2026-12-13 起：宝箱装备位改发币）。</summary>
+        public int coins;
         public System.Collections.Generic.List<string> equips = new System.Collections.Generic.List<string>();
         public System.Collections.Generic.List<string> badges = new System.Collections.Generic.List<string>();
         public int talentStone;

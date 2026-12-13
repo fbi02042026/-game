@@ -31,6 +31,11 @@ public static class IdleConfig
     // ── 宝箱掉落：装备 / 徽记 / 天赋石 ──
     /// <summary>装备掉落概率</summary>
     public const float ChestEquipChance = 0.5f;
+    /// <summary>
+    /// 【2026-12-13 主人拍板】装备位改为发抽奖币：命中一次发多少币（一箱期望 40 币 ≈ 1 抽，日补定位）。
+    /// 掷点仍沿用 <see cref="ChestEquipChance"/>（0.5），只是产物从装备换成币。
+    /// </summary>
+    public const int ChestCoinOnHit = 80;
     /// <summary>徽记掉落概率</summary>
     public const float ChestBadgeChance = 0.5f;
     /// <summary>天赋石掉落数量（每次固定）</summary>

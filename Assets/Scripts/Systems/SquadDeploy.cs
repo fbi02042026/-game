@@ -15,6 +15,20 @@ public static class SquadDeploy
     public const bool Enabled = true;
 
     /// <summary>
+    /// 【2026-12-13 主人拍板】每日上阵人数上限：D1 只上 1 个 → D2 上 2 个 → D3 起 3 个。
+    /// <para>主人原话「d1 可以先上 1 个 然后慢慢获得 3 个后」——队列照旧排 3 人，
+    /// 但进本按登录天数只取队列前 N 个。</para>
+    /// <para>物理上限仍是 <see cref="RunLoadout.MaxRunMercs"/>（战斗 UI 只有 3 张佣兵卡）。</para>
+    /// </summary>
+    static int MaxDeployMercsToday()
+    {
+        int days = DailyLoginSystem.LoginDays;
+        if (days <= 1) return 1;
+        if (days == 2) return 2;
+        return RunLoadout.MaxRunMercs;
+    }
+
+    /// <summary>
     /// 把队列里的佣兵按队列顺序写成本局上阵名单（上限 <see cref="RunLoadout.MaxRunMercs"/>）。
     /// 返回本次真正写进账本的人数。
     /// </summary>
@@ -34,11 +48,12 @@ public static class SquadDeploy
         var data = SaveSystem.Instance?.Data;
         if (data?.mercDrawPool == null || data.mercDrawPool.Count == 0) return 0;
 
+        int deployLimit = MaxDeployMercsToday();
         int before = RunLoadout.Mercs().Count;
         int added = 0;
         for (int i = 0; i < data.mercDrawPool.Count; i++)
         {
-            if (RunLoadout.Mercs().Count >= RunLoadout.MaxRunMercs) break;
+            if (RunLoadout.Mercs().Count >= deployLimit) break;
             string hireId = data.mercDrawPool[i];
             if (string.IsNullOrEmpty(hireId)) continue;
             if (RunLoadout.HasMerc(hireId)) continue;
@@ -60,7 +75,7 @@ public static class SquadDeploy
             AdventureLogAchievements.OnMercBattled(entry.hireId);
         }
 
-        Debug.Log($"[SquadDeploy] 队列上阵：{before} → {RunLoadout.Mercs().Count}/{RunLoadout.MaxRunMercs}，本次写入 {added} 人");
+        Debug.Log($"[SquadDeploy] 队列上阵：{before} → {RunLoadout.Mercs().Count}/{deployLimit}（今日上限，物理上限 {RunLoadout.MaxRunMercs}），本次写入 {added} 人");
         return added;
     }
 

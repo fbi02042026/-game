@@ -36,7 +36,8 @@ public static class IdleBattleSimulator
         IdleChestSystem.LoadFromSave(savedChestProgress, savedPendingExp, savedLastTick, savedStage,
             data != null ? data.idleChestPendingDiamond : 0,
             data != null ? data.idleChestPendingEquips : null,
-            data != null ? data.idleChestPendingBadges : null);
+            data != null ? data.idleChestPendingBadges : null,
+            data != null ? data.idleChestPendingCoins : 0);
         OnlineSeconds = savedOnlineTime;
         LastTickUtc = savedLastTick > 0 ? savedLastTick : System.DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         // 【2026-12-09 任务5】层数轴：从存档层数恢复击杀基数（层数 = 总击杀 / 每层击杀数）
