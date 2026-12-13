@@ -586,6 +586,8 @@ public class AutoGameInitializer : MonoBehaviour
         for (int i = 0; i < srs.Length; i++)
         {
             srs[i].enabled = true;
+            // 2026-12-13 修复：脚下阴影保留预制体半透 alpha，不能被归一化到 1（否则纯黑不透明）。
+            if (UnitShadowAlpha.IsShadowNode(srs[i].transform)) continue;
             Color c = srs[i].color;
             c.a = 1f;
             srs[i].color = c;
@@ -905,18 +907,6 @@ public class AutoGameInitializer : MonoBehaviour
     // ===== GameRoot 和系统组件 =====
 
     /// <summary>
-    /// 【2026-12-09 就地起局】在 Town 场景就地开战时，确保战斗系统已装配。
-    /// 与 Initialize() 不同：不受 GameSceneGate.IsBattle 门禁限制（这里本来就在 Town），
-    /// 只幂等补齐 GameRoot + 全套战斗单例（PoolManager/BattleManager/ChapterManager 等），
-    /// 不刷场景对象、不绑引用、不 StartNewRun——那些由 AdventureBattleStarter 负责。
-    /// 冷启动直接进冒险页也能拿到 BattleManager.Instance（ICombatBoundSingleton 拒绝 getter 自动 new）。
-    /// </summary>
-    public static void EnsureBattleSystemsForInPlace()
-    {
-        EnsureGameRoot();
-    }
-
-    /// <summary>
     /// GameRoot：所有常驻系统的宿主。战斗必需单例由这里 AddIfMissing，禁止 Singleton getter 抢先 new。
     /// </summary>
     static GameObject EnsureGameRoot()
@@ -1060,6 +1050,9 @@ public class AutoGameInitializer : MonoBehaviour
                 heroSr = allSrs[0];
             foreach (var sr in allSrs)
             {
+                // 2026-12-13 修复：脚下阴影不能被归一化到 alpha=1（否则纯黑不透明，比佣兵/怪物黑一大截）。
+                // 复用 UnitShadowAlpha 的判定口径（父链带 shadow 即算影），只跳过它的 alpha，其余身体部件照旧 =1。
+                if (UnitShadowAlpha.IsShadowNode(sr.transform)) continue;
                 Color c = sr.color;
                 c.a = 1f;
                 sr.color = c;

@@ -25,7 +25,7 @@ using UnityEngine;
 ///   主人原话「**战斗内的都是局内的，每局携带的也都是局内的，
 ///             只有最后结算界面按通过的关卡数量给局外金币**」。
 ///
-///   ① **局内 · 战斗钱包 currentGold**（局内抽奖花 currentGold；SlotCoin 已退场局内抽奖，复用为局外挂机币 = 存档 slotCoins：IdleDrawSystem 扣 / IdleBattleSimulator 发，局外 Gold 见②）
+///   ① **局内 · 战斗钱包 currentGold**（【2026-10-10 主人拍板】抽奖币 SlotCoin 已退场）
 ///      —— 抽奖花的就是它（一抽 40 起【2026-10-23 拍板】，**每抽一次下一抽 +10**）。
 ///      载体 = `BattleManager.currentGold`；**进战斗时不带城镇老本**，只带本局启动金。
 ///      来源（**就这三条，别处不再有第二个给币口径**，全部走 `BattleManager.AddRunGold`）：
@@ -48,19 +48,6 @@ using UnityEngine;
 /// </summary>
 public static class SlotMachineDefs
 {
-    // ============================================================
-    // 【2026-12-10 主人拍板「局内金币去掉 / 启动金去掉 / 击杀不给币 /
-    //   其他战斗里也不要这些东西了，统一处理」】局内抽奖币池总闸门。
-    //
-    // false = 断流：五个产币口（启动金 / 击杀币 / 通关补贴 / 抽中金币 / 弃装折币）全部失效，
-    //               三个消费口（进关抽奖 / 本场事件 / 局内商店）全部打不开，currentGold 恒 0，
-    //               顶栏资源条整块隐藏（BattleUI.ApplyTopBarResourceVisibility）。
-    // ⚠ 只切入口、不删逻辑：改回 true 即完整恢复抽奖经济，代码一行都不用回滚。
-    // ⚠ 断流期间弃装折币与抽中的金币卡改发「城镇金币」（WeaponLoadoutRules / RunDraftDirector），
-    //   不出现「提示拿到币、实际进不了账」的假收益。
-    // ============================================================
-    public const bool RUN_COIN_ENABLED = false;
-
     // ============================================================
     // 一、价格（花多少）
     //
@@ -292,17 +279,17 @@ public static class SlotMachineDefs
     // 为什么佣兵不再垫底：本局**最多只能带 MaxRunMercs 位佣兵**（2026-11-30 起 3 位，`RunLoadout.MaxRunMercs`），
     //   位子会满，满之后整类只剩「升级 / 换人」两类卡 —— 但主人仍要求拉到 20%，以此为准。
     //
-    // 【2026-11-26 主人拍板】装备最多、技能与佣兵差不多 → 装备 45 / 技能 25 / 佣兵 25（金币 5 不变，合计 100）。
+    // 【2026-12-12 主人拍板】装备概率要最大、佣兵降下来 → 装备 55 / 技能 25 / 佣兵 15（金币 5 不变，合计 100）。
     // ⚠ 真源只有这三个常量 + <c>CategoryWeight()</c>，别在别处再写一份概率。
     // ⚠ 概率公示（`DraftPool.BuildOddsRows`）用**同一套权重**现算 → 弹窗数字永远等于实际。
     // ============================================================
 
-    /// <summary>「装备」类被抽中的权重（<b>2026-11-24 主人拍板：45，给佣兵让路</b>；10-20 那版是 55）。</summary>
-    public const int CATEGORY_WEIGHT_EQUIP = 45;
-    /// <summary>「技能」类被抽中的权重（<b>2026-11-26 主人拍板：25，与佣兵拉平</b>；此前 20）。</summary>
+    /// <summary>「装备」类被抽中的权重（<b>2026-12-12 主人拍板：55，装备概率要最大</b>；11-24 那版 45 作废）。</summary>
+    public const int CATEGORY_WEIGHT_EQUIP = 55;
+    /// <summary>「技能」类被抽中的权重（<b>2026-12-12 主人拍板：25 不变</b>）。</summary>
     public const int CATEGORY_WEIGHT_SKILL = 25;
-    /// <summary>「佣兵」类被抽中的权重（<b>2026-11-26 主人拍板：25，与技能拉平</b>；11-24 那版 30 作废）。</summary>
-    public const int CATEGORY_WEIGHT_MERC = 25;
+    /// <summary>「佣兵」类被抽中的权重（<b>2026-12-12 主人拍板：15，从 25 降下来</b>；11-26 那版 25 作废）。</summary>
+    public const int CATEGORY_WEIGHT_MERC = 15;
 
     /// <summary>
     /// 【2026-10-24 主人拍板】不保底传奇、保底稀有：每 N 次装备方向抽奖保底 1 次稀有+
@@ -356,13 +343,11 @@ public static class SlotMachineDefs
     // 2026-10-05 主人问「开局建议抽几次 / 一章能抽几次才爽」，答「先按你的来一版」→ **开局 240**。
     // 【2026-10-10 主人拍板】启动金改为 **200**（主人原话「启动金改成200」）。
     //
-    // ✅ **引导三拍的钱够不够（2026-10-14 最终口径）**：
-    //   引导三拍（装备 → 佣兵 → 技能，TutorialDirector 调 CoMidBattleDraft 正好三次）抽价
-    //   每拍 ×1.1：80 + 88 + 97 = **265**。
-    //   【2026-10-14 主人拍板】引导三拍照常**扣钱**（跟正常关同一套扣费），启动金当时**引导局 270**、
-    //   正式关 200 —— 270 ≥ 265，三拍走得完。10-13 那版「引导三拍免费抽」已删（不留开关）。
-    //   【2026-10-23 主人拍板】抽价改 40 起、每抽 +10 后三拍总价 = 40+50+60 = **150**；
-    //   引导启动金同日归 200（见 TUTORIAL_STARTER_COINS 注释），200 ≥ 150 仍走得完。
+    // ✅ **引导四拍的钱够不够（2026-12-12 口径）**：
+    //   引导四拍（装备 → 装备 → 技能 → 装备，TutorialDirector 调 CoMidBattleDraft 四次）抽价
+    //   40 起、每抽 +10：40+50+60+70 = **220**。
+    //   引导拍照常**扣钱**（跟正常关同一套扣费），启动金 220 ≥ 220 正好走得完。
+    //   历史：原三拍（装备→佣兵→技能）总价 150、启动金 200；10-13 那版「引导免费抽」已删（不留开关）。
     //
     // ⚠ 启动金只保证「币够抽几次」，**不保证抽到什么**：正式关从第 1 抽起就是随机（见三·补），
     //   类型按权重 装备 55% / 技能 20% / 佣兵 20%（见二·补③，2026-10-20 主人拍板），不是等权、也不按顺序给。
@@ -373,18 +358,20 @@ public static class SlotMachineDefs
     /// <b>正式关口径</b>：2026-10-13 主人拍板 270 → 200 —— 主人原话「正式关的金币改成200」「现在抽的太容易了」。
     /// <para>【2026-10-29 主人拍板】200 → <b>100</b> —— 主人原话「正式关卡每关给100抽奖币」。
     /// 2026-10-24「只要打完就清」后正式关每关 = 独立一局，本值即**每关进场的启动抽奖币**。</para>
-    /// <para>【2026-10-14 主人拍板】<b>引导局不走这个值，用 <see cref="TUTORIAL_STARTER_COINS"/>（当时 270）</b>：
-    /// 引导三拍照常扣钱（旧价 80+88+97=265）。【2026-10-23 主人拍板】引导金也归 200，两档同值。</para>
+    /// <para>引导局不走这个值，用 <see cref="TUTORIAL_STARTER_COINS"/>：
+    /// 引导三拍照常扣钱（40+50+60=150），启动金 200 覆盖后剩 50 留本局钱包。</para>
     /// ⚠ 正式关开局 40 起、每抽 +10（40 → 50 → 60 …），启动金只负责「开局紧一点」，
     ///   后面靠击杀产币 / 每关产出放宽（见 <see cref="COIN_GROWTH_PER_STAGE"/>）。
     /// </summary>
     public const int STARTER_COINS = 100;
 
     /// <summary>
-    /// 引导局开局启动金。【2026-10-14 主人拍板】引导启动金 270（当时正式关 200），
-    /// 引导三拍**照常扣钱**、不送免费抽 —— 270 ≥ 三拍总价 265（旧价），不会「金币不足」卡死引导。
-    /// 【2026-10-23 主人拍板】抽价改 40 起、每抽 +10 后三拍总价 = 40+50+60 = 150；
-    /// 引导启动金也归 **200**（与正式关同值，覆盖 10-14 的 270 拍板），200 ≥ 150 仍兜得住。
+    /// 引导局开局启动金。【2026-12-12 主人拍板】装备加抽到三次、佣兵抽取消（塔克剧情直接上阵），
+    /// 【2026-12-13 主人拍板】抽奖**只出装备**（技能默认出战自带加血，不再走抽奖），
+    /// 引导共三拍：装备→装备→装备，抽价 40+50+60 = **150**；
+    /// 2026-12-13 凑整：启动金 150 → **200**（原 150 是按三拍总价「正好花完」卡的数）：
+    /// 三拍照常扣钱、不送免费抽，抽完剩 50 留在局内钱包（不跨局）。
+    /// 历史：四拍总价 220、启动金 220；三拍总价 150、启动金 150；更早三拍旧价 265、启动金 270。
     /// </summary>
     public const int TUTORIAL_STARTER_COINS = 200;
 
@@ -420,13 +407,14 @@ public static class SlotMachineDefs
     /// 正式关不看它（见 <see cref="SlotMachineSystem.ResolveCategory"/>）。
     /// 【2026-10-11 主人拍板】技能类不再有内容保底：原来「本局第一次拿到技能必给该职业初始技能」
     /// 那条（原 SlotMachineSystem.BuildGuaranteedSkillCard）已整条删除，技能一律走随机池。
-    /// 本数组只管**引导局前三次抽的「类型」**（装备→佣兵→技能），不指定具体给哪一张。
+    /// 【2026-12-12 主人拍板】佣兵不再抽：塔克在救场剧情后由 RunDraftDirector.EnlistTutorialMerc 直接上阵。
+    /// 本数组只管**引导局四拍的「类型」**（装备→装备→技能→装备），不指定具体给哪一张。
     /// </summary>
     public static readonly DraftCategory[] TutorialDrawOrder =
     {
         DraftCategory.Equip,
-        DraftCategory.Merc,
-        DraftCategory.Skill
+        DraftCategory.Equip,
+        DraftCategory.Equip
     };
 
     /// <summary>
@@ -625,78 +613,4 @@ public static class SlotMachineDefs
     public const float ROLL_TICK_END = 0.40f;
     public const int ROLL_MIN_TICKS = 12;
     public const int ROLL_MAX_TICKS = 26;
-
-    // ============================================================
-    // 六、挂机抽奖（局外）概率与保底 —— 2026-12-09 任务4，与局内三套保底完全隔离。
-    // 公示文案由 IdleDrawOddsText 用下面这些常量现拼，改数值 = 改公示，不另写死一句话。
-    // ============================================================
-    /// <summary>挂机抽奖出「好」的基础概率（含其中的「更好」）。</summary>
-    public const float IDLE_DRAW_GOOD_CHANCE = 0.10f;
-    /// <summary>挂机抽奖出「更好」的基础概率。</summary>
-    public const float IDLE_DRAW_BETTER_CHANCE = 0.01f;
-    /// <summary>「好」保底抽数：连续 N 抽必出（主人 12-09 拍板 10）。</summary>
-    public const int IDLE_DRAW_GOOD_PITY_MAX = 10;
-    /// <summary>「更好」保底抽数：连续 N 抽必出（主人 12-09 拍板 100）。</summary>
-    public const int IDLE_DRAW_BETTER_PITY_MAX = 100;
-    /// <summary>「好」判定（第一章）：稀有及以上。</summary>
-    public const Rarity IDLE_DRAW_GOOD_RARITY_FIRST_CHAPTER = Rarity.Rare;
-    /// <summary>
-    /// 「好」判定（第二章起）：星图展示星数 >= 1（主人 12-09 星图口径：白/绿 0 星，蓝档及以上即「好」）。
-    /// 挂机装备生成公式 star = 品质 -1（RiftEquipGenerator:290，不改），挂机池只产白/蓝/紫/橙四档，
-    /// 故展示星 >= 1 实际等价于「蓝档及以上」。
-    /// </summary>
-    public const int IDLE_DRAW_GOOD_STAR_LATER = 1;
-    /// <summary>「更好」判定（第一章）：本章封顶品质 = 稀有（第一章不出紫/橙）。</summary>
-    public const Rarity IDLE_DRAW_BETTER_RARITY_FIRST_CHAPTER = Rarity.Rare;
-    /// <summary>
-    /// 「更好」判定（第二章起）：星图展示星数 >= 3（主人 12-09 星图口径：橙档 = 3 星封顶）。
-    /// 展示星按 <see cref="IdleDrawStarOf"/> 封顶后比较：紫封顶 2 星不进「更好」，橙 3 星才进。
-    /// </summary>
-    public const int IDLE_DRAW_BETTER_STAR_LATER = 3;
-
-    // ── 星图封顶常量（2026-12-09 主人拍板：展示与判定同源；主人补充：项目当前无紫装）──
-    // 主人星图口径：白/绿 = 0 星，蓝 = 1~2 星随机（平时 1 星、好情况 2 星），橙 = 3 星封顶。
-    // 装备生成公式 star = rarity -1（Common 0 / Uncommon 1 / Rare 2 / Epic 3 / Legendary 4），
-    // 展示时按下面各档封顶钳制；紫档（Epic）项目当前无紫装掉落，封顶值仅为防御性钳制。
-    /// <summary>星图封顶：白 / 绿（Common / Uncommon）展示 0 星。</summary>
-    public const int IDLE_STAR_CAP_WHITE_GREEN = 0;
-    /// <summary>星图封顶：蓝（Rare）最多 2 星。</summary>
-    public const int IDLE_STAR_CAP_BLUE = 2;
-    /// <summary>星图封顶：橙（Legendary）3 星封顶。</summary>
-    public const int IDLE_STAR_CAP_ORANGE = 3;
-    /// <summary>蓝档星级下限（主人 12-09：蓝档 1~2 星随机，平掷在区间内）。</summary>
-    public const int IDLE_BLUE_STAR_MIN = 1;
-    /// <summary>蓝档掷出上限星（2 星 = 好情况）的概率；掷出下限星（1 星）= 平时。【待原型验证】</summary>
-    public const float IDLE_DRAW_BLUE_STAR_TWO_CHANCE = 0.3f;
-
-    /// <summary>
-    /// 星图展示星数（2026-12-09）：生成星 star = 品质 -1，按档位封顶常量钳制。
-    /// 判定（好 / 更好）与公示文案都走这一个出口，保证「看到的星」=「判定的星」。
-    /// </summary>
-    public static int IdleDrawStarOf(Rarity rarity)
-    {
-        int cap = rarity == Rarity.Legendary ? IDLE_STAR_CAP_ORANGE
-                : rarity == Rarity.Rare ? IDLE_STAR_CAP_BLUE
-                : IDLE_STAR_CAP_WHITE_GREEN;
-        if (rarity == Rarity.Epic) cap = IDLE_STAR_CAP_BLUE;   // 紫档无紫装，兜底按蓝封顶
-        return Mathf.Clamp((int)rarity - 1, 0, cap);
-    }
-
-    /// <summary>挂机抽奖第一章品质封顶（不超章，主人 12-09 拍板）。</summary>
-    public const Rarity IDLE_DRAW_MAX_RARITY_FIRST_CHAPTER = Rarity.Rare;
-    /// <summary>挂机抽奖第二章起品质封顶（不超章）。</summary>
-    public const Rarity IDLE_DRAW_MAX_RARITY_LATER = Rarity.Legendary;
-    /// <summary>概率公示模板（合规硬要求：数字全部来自上方常量，不另写死；{4}/{5} = 星图判定阈值，{6}~{8} = 星图封顶）。</summary>
-    public const string IDLE_DRAW_ODDS_TEMPLATE =
-        "概率公示：挂机抽奖每抽 {0:P0} 出「好」（第一章蓝 {7} 星及以上，第二章起 {4} 星及以上即蓝档）；其中第一章约 {10:P1} 出「更好」（蓝 {8} 星），第二章起 {1:P0} 出「更好」（{5} 星即橙档）；连续 {2} 抽必出「好」、{3} 抽必出「更好」。星图：白/绿 {6} 星，蓝档 {7}~{8} 星随机（好情况 {8} 星，概率 {11:P0}），橙档封顶 {9} 星。";
-
-    // 第一章「更好」率 = 基础更好 + (好−更好)×蓝2星掷点率，公示与判定同源；第二章「更好」率仍为基础值。
-    /// <summary>概率公示正文：与实际掷点同源（2026-12-09 任务4）。</summary>
-    public static string IdleDrawOddsText => string.Format(
-        IDLE_DRAW_ODDS_TEMPLATE, IDLE_DRAW_GOOD_CHANCE, IDLE_DRAW_BETTER_CHANCE,
-        IDLE_DRAW_GOOD_PITY_MAX, IDLE_DRAW_BETTER_PITY_MAX,
-        IDLE_DRAW_GOOD_STAR_LATER, IDLE_DRAW_BETTER_STAR_LATER,
-        IDLE_STAR_CAP_WHITE_GREEN, IDLE_BLUE_STAR_MIN, IDLE_STAR_CAP_BLUE, IDLE_STAR_CAP_ORANGE,
-        IDLE_DRAW_BETTER_CHANCE + (IDLE_DRAW_GOOD_CHANCE - IDLE_DRAW_BETTER_CHANCE) * IDLE_DRAW_BLUE_STAR_TWO_CHANCE,
-        IDLE_DRAW_BLUE_STAR_TWO_CHANCE);
 }

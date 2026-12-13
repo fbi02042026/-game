@@ -94,7 +94,9 @@ public partial class Monster
     {
         if (!_hpSkillCharging || _skillEnergy >= 1f) return;
         if (ShouldHoldSkillCharge(BattleManager.Instance, _eliteWave, _isBossUnit)) return;
-        _skillEnergy = Mathf.Min(1f, _skillEnergy + dt * (1f / 3f));   // 【2026-11-16 主人】3 秒攒满（原 0.28/s≈3.57s）
+        // 【2026-12-12 主人拍板】Boss 读条 1.5 秒（与预警红圈同一个常量，条满＝圈满＝当帧砸）；精英仍 3 秒。
+        float chargeSec = _isBossUnit ? GameConfig.TELEGRAPH_BOSS_SEC : 3f;
+        _skillEnergy = Mathf.Min(1f, _skillEnergy + dt * (1f / chargeSec));
         float grow = Mathf.Clamp01(_skillEnergy);
         // 【2026-11-16】进度圈跟槽走（与头顶条同一个数）：圈涨满＝槽满＝当帧砸，一次预警只走一遍
         if (_hpChargeProgress != null)
@@ -156,8 +158,8 @@ public partial class Monster
             return;
         }
         Vector3 center = target != null
-            ? new Vector3(target.transform.position.x, GridArena.Active ? target.transform.position.y + 0.02f : GROUND_Y + 0.02f, target.transform.position.z)
-            : new Vector3(transform.position.x, GridArena.Active ? transform.position.y + 0.02f : GROUND_Y + 0.02f, transform.position.z);
+            ? new Vector3(target.transform.position.x, GROUND_Y + 0.02f, target.transform.position.z)
+            : new Vector3(transform.position.x, GROUND_Y + 0.02f, transform.position.z);
         _hpChargeCenter = center;
         _hpChargeRadius = ResolveSkillRadius(SkillRegistry.Instance?.GetActiveSkill(_skillId));
         Color? telegraphTint = _isBossUnit && GetBossPhase() >= 2 ? GameConfig.TELEGRAPH_ENRAGED_COLOR : (Color?)null;
@@ -183,7 +185,7 @@ public partial class Monster
         float length = Mathf.Max(1f, GameConfig.BOSS_CHARGE_LENGTH);
         _chargeLaneHalfHeight = Mathf.Max(0.2f, GameConfig.BOSS_CHARGE_HALF_HEIGHT);
         // 起点用 Boss 自己（不是玩家），走廊从脚下往玩家方向铺出去；只认 X 左右，Y 走车道。
-        Vector3 foot = new Vector3(transform.position.x, GridArena.Active ? transform.position.y + 0.02f : GROUND_Y + 0.02f, transform.position.z);
+        Vector3 foot = new Vector3(transform.position.x, GROUND_Y + 0.02f, transform.position.z);
         _chargeLaneStart = foot;
         float dx = target != null ? target.transform.position.x - foot.x : 0f;
         _chargeLaneDir = Mathf.Abs(dx) < 0.05f ? GetVfxFacingDir() : Mathf.Sign(dx);
@@ -321,9 +323,9 @@ public partial class Monster
     static Sprite _circleSprite;
     static Sprite _ringSprite;
     const float SkillProjectileScale = 1.6f;
-    // 2026-09-21：MONSTER_SKILL_PROJECTILE_SPEED_MUL 走 combat_tuning 表运行时读取；改用表达式体属性把读表延迟到首次使用（技能发射时），
-    // 避开 Monster 静态构造期的 Resources.Load 禁令；实际引用两处（1210 扇形弹幕、1501 单体技能），行为不变。
-    static float SkillProjectileSpeedMul => GameConfig.MONSTER_SKILL_PROJECTILE_SPEED_MUL;
+    // 2026-09-21：MONSTER_SKILL_PROJECTILE_SPEED_MUL 已迁 combat_tuning 表（运行时读），
+    // 右值不再是编译期常量 → const 改 static readonly（仅此一处引用，行为不变）。
+    static readonly float SkillProjectileSpeedMul = GameConfig.MONSTER_SKILL_PROJECTILE_SPEED_MUL;
 
     // ==================== 头顶技能充能条（2026-11-14 主人「只放精英和 boss 头顶，不要放别处」）====================
     // 只给 IsBossUnit / IsEliteWave 在怪头顶（世界空间、跟怪走）建条子；普通小怪连节点都不建，
@@ -510,6 +512,28 @@ public partial class Monster
         return MonsterAttackStyleTable.GetVfxKit(_swingStyle);
     }
 
+    /// <summary>
+    /// 【2026-12-13 主人拍板】强制立刻施放一次主动技（引导局精英入场砸地用）。
+    /// <para>只绕过「血量档 / CD」两道<b>入口闸</b>，数值与分流完全复用 <see cref="UseActiveSkill"/>：
+    /// 远程精英照样瞬发弹道 —— 不动 2026-10-20「砸地与远程互斥」那条。</para>
+    /// <para><b>不动 <c>_nextSkillHpRatio</c></b>：入场这一发不消耗血量档，80% 那一档仍会自己触发第二发
+    ///（主人 2026-12-13 明确「放」，入场一发放完照旧保留血量触发那一发）。</para>
+    /// <para>冻场期间<b>不能</b>调用：<c>CoSkillTelegraphThenCast</c> 的预警循环在 <c>UnitsCanAct=false</c> 时不推进，
+    /// 会原地卡住（超过保险上限还会放弃本次技能）。调用方负责临时解冻。</para>
+    /// </summary>
+    public void ForceCastActiveSkillNow(UnitBase target)
+    {
+        if (this == null || isDead) return;
+        // 正在攒槽 / 已经有一套技能演出在跑：不叠第二发
+        if (_hpSkillCharging || _skillTelegraphing || _bossCharging) return;
+        if (!_canUseActiveSkill || string.IsNullOrEmpty(_skillId))
+        {
+            Debug.LogWarning($"[Tutorial] 精英入场砸地跳过：主动技不可用（canUse={_canUseActiveSkill}, skillId={_skillId}）");
+            return;
+        }
+        UseActiveSkill(target != null ? target : Hero.Instance);
+    }
+
     void UseActiveSkill(UnitBase primaryTarget)
     {
         _skillEnergy = 0f;
@@ -679,8 +703,8 @@ public partial class Monster
         // 绝不出弹道）—— 修复引导精英「跳到最高下落还放远程、落点拖沓」。
         bool eliteLeap = _eliteWave && !_isBossUnit && !MonsterAttackStyleTable.IsRanged(_attackStyle);
         Vector3 center = primaryTarget != null
-            ? new Vector3(primaryTarget.transform.position.x, GridArena.Active ? primaryTarget.transform.position.y + 0.02f : GROUND_Y + 0.02f, primaryTarget.transform.position.z)
-            : new Vector3(transform.position.x, GridArena.Active ? transform.position.y + 0.02f : GROUND_Y + 0.02f, transform.position.z);
+            ? new Vector3(primaryTarget.transform.position.x, GROUND_Y + 0.02f, primaryTarget.transform.position.z)
+            : new Vector3(transform.position.x, GROUND_Y + 0.02f, transform.position.z);
 
         // 【2026-11-16 主人「近战 boss 攒槽和红圈应该是同步的，不要攒槽完了还再来一遍红圈」】
         // 近战 Boss 攒槽期间已经把双圈铺出去了（StartHpChargeTelegraph）：这里直接接管那两个圈，

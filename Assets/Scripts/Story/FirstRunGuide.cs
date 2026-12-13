@@ -313,7 +313,6 @@ public class FirstRunGuide : MonoBehaviour
     /// <summary>城镇就绪 / 每次回城调用：启动或继续引导流程（重复调用安全）。</summary>
     public static void NotifyTownReady()
     {
-        if (!StoryProgress.NewbieGuideEnabled) return;   // 【2026-12-07】新手引导总开关关闭
         if (Instance != null && Instance.IsFinished) return;
         var ui = Ensure();
         if (ui == null) return;
@@ -398,8 +397,14 @@ public class FirstRunGuide : MonoBehaviour
                     // CoQuestBar 原样保留不删，以后想恢复再说。
                     SkipStep(GuideStep.QuestBar, "任务条说明已取消（2026-10-17 主人拍板）");
                     break;
-                case GuideStep.Adventure: yield return CoAdventure(); break;
-                case GuideStep.FirstBattle: yield return CoFirstBattle(); break;
+                // 【2026-12-12 顺序改版】新档首屏直接进引导战，这两步会指向「再打一次」＝倒序，跳过。
+                // 枚举值不动（guideStep 进存档），存量档停在这两步也会放行，不死循环。
+                case GuideStep.Adventure:
+                    SkipStep(GuideStep.Adventure, "首战已前置到登录之后（2026-12-12 主人拍板）");
+                    break;
+                case GuideStep.FirstBattle:
+                    SkipStep(GuideStep.FirstBattle, "首战已前置到登录之后（2026-12-12 主人拍板）");
+                    break;
                 case GuideStep.Talent: yield return CoTalent(); break;
                 case GuideStep.Tavern:
                     // 【2026-10-16 主人拍板】酒馆步骤取消：到这一槽位直接跳过推进游标。
@@ -469,7 +474,7 @@ public class FirstRunGuide : MonoBehaviour
     IEnumerator CoAdventure()
     {
         TryFallbackNav(MainNavTab.Adventure);
-        yield return CoPoint("点「冒险」去新人关试试～有我在，放心。",
+        yield return CoPoint("点「冒险」去新人关～有我在，放心。",
             () => NavRect(MainNavTab.Adventure),
             AdventurePageOpen,
             false, 0f);   // 【2026-11-04】不自动走
@@ -518,7 +523,7 @@ public class FirstRunGuide : MonoBehaviour
             // 【2026-10-22 修复】点完引导洞立刻判成，不等 CharacterPageOpen 的 0.5s 防抖：
             // 防抖只防「进镇预热闪现一帧」的假阳性，玩家亲手点中洞时不存在该场景，
             // 原样等防抖会让「点天赋」的下一条引导框晚半秒才弹（主人报「有延迟」）。
-            yield return CoPoint("太好了，你回来了！点「角色」用金币点天赋～",
+            yield return CoPoint("回来了！点「角色」用金币点天赋～",
                 () => NavRect(MainNavTab.Character), () => _holeTriggered || CharacterPageOpen(), false, 0f);   // 【2026-11-04】不自动走
         }
 

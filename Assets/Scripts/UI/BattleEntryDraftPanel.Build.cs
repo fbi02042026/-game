@@ -9,6 +9,23 @@ using UnityEngine.UI;
 public partial class BattleEntryDraftPanel
 {
     /// <summary>
+    /// 【2026-12-13 主人拍板「抽奖只抽装备，不要技能和佣兵了」】Build 时现算一次的候选类别。
+    /// AddSlot 据此决定三个定向按钮显不显示：候选只剩一类时（当前只有装备）三个定向全隐、
+    /// 随机按钮居中——表现复用「没过第一章」那一套，不动预制体坐标。
+    /// </summary>
+    List<DraftCategory> _availCats;
+
+    /// <summary>
+    /// 【2026-12-13 主人拍板「以预制体为准」】预制体里主人把**唯一露出来的那个按钮摆在哪**。
+    /// 单类别（当前只有装备）时三个定向按钮全隐、只留随机按钮，就把随机按钮搬到这个位置 ——
+    /// 否则随机按钮还在自己原来的 (x=-255, y=0)，而展开态 DraftRoot 现在是预制体原位（本地 -99），
+    /// 整组落在面板下面 ⇒ 面板里一个抽奖按钮都看不见（主人报「抽奖按钮呢」就是这个）。
+    /// </summary>
+    Vector2 _singleSlotPos;
+    /// <summary>抓没抓到 BtnEquip 的位置；没抓到就退回「只居中 X、保留原位 Y」。</summary>
+    bool _hasSingleSlotPos;
+
+    /// <summary>
     /// 建按钮索引：4 个占位节点（主人摆好的 RectTransform，图在子节点 icon 上）
     /// 各补一个 Button，并把 name / 金额 两个 Text 的引用抓到手。
     /// 不新建 Image、不新建 Text —— 那些是主人在预制体里调好的美术。
@@ -41,26 +58,27 @@ public partial class BattleEntryDraftPanel
         else
         {
             _draftRt = _draftRoot as RectTransform;
-            // 【2026-12-06 主人拍板「把抽奖币去掉 把抽奖按钮也隐藏」】
-            // 抽奖整体下线：DraftRoot 恒隐藏，不建任何按钮；旧四按钮代码保留不删，回退时改 Enabled 即可。
-            if (BattleEventSystem.Enabled)
+            // 【2026-12-13 主人拍板】候选类别现算一次（只读，无副作用），供 AddSlot 判显隐
+            _availCats = SlotMachineSystem.AvailableCategories();
+            // 【2026-12-13 主人报告「抽奖按钮呢」】先记下主人摆好的那个「露出来」的按钮位置
+            //（预制体里 BtnEquip 单独抬高到面板内，其余三个仍藏在 DraftRoot 原位），
+            // 单类别时随机按钮要搬到这个位置，否则落在面板外看不见。
+            var singleSrc = FindDeep(_draftRoot, "BtnEquip") as RectTransform;
+            if (singleSrc != null)
             {
-                HideLegacySlot("BtnNormal");
-                HideLegacySlot("BtnMerc");
-                HideLegacySlot("BtnEquip");
-                HideLegacySlot("BtnSkill");
+                _singleSlotPos = singleSrc.anchoredPosition;
+                _hasSingleSlotPos = true;
             }
-            else
-            {
-                // 顺序与预制体里主人摆的一致：普通 / 佣兵 / 装备 / 技能
-                AddSlot("BtnNormal", null);
-                AddSlot("BtnMerc", DraftCategory.Merc);
-                AddSlot("BtnEquip", DraftCategory.Equip);
-                AddSlot("BtnSkill", DraftCategory.Skill);
-            }
+            // 顺序与预制体里主人摆的一致：普通 / 佣兵 / 装备 / 技能
+            AddSlot("BtnNormal", null);
+            AddSlot("BtnMerc", DraftCategory.Merc);
+            AddSlot("BtnEquip", DraftCategory.Equip);
+            AddSlot("BtnSkill", DraftCategory.Skill);
 
             // 【2026-10-13 #9】连抽提示（见 BuildComboText 注释）
             BuildComboText();
+            // 【2026-10-21 主人拍板「抽奖数都在顶部」】原 BuildPoolChip（按钮上方抽奖币计数）已拆，
+            // 余额只走顶栏 DraftDisplay 抽奖币条（BattleUI.UpdateDraftCoin）。
         }
 
         var cont = FindDeep(_panel, NodeContinue);
@@ -98,10 +116,8 @@ public partial class BattleEntryDraftPanel
         //   （同帧幂等再写一次 1f）。跳过 SetExpanded 是为守住 10-31「不走动画」拍板，
         //   也避免 IsLotteryOpen 在 LiveMode 就绪前被误判成旧面板展开。
         var bm = BattleManager.InstanceQuiet;
-        // 【2026-12-06 主人拍板】抽奖下线后 DraftRoot 恒隐藏（面板只留「继续/开战」按钮）
         bool defaultOpen = bm != null
-            && !bm.IsTutorialRun && !bm.IsBondDungeon && !bm.IsEndlessRift && !bm.IsResourceDungeon
-            && !BattleEventSystem.Enabled;
+            && !bm.IsTutorialRun && !bm.IsBondDungeon && !bm.IsEndlessRift && !bm.IsResourceDungeon;
         if (bm == null)
             Debug.LogError("[BattleEntryDraftPanel] Build 时拿不到 BattleManager，无法判定默认展开，按收起态落位");
         SetDraftVisible(defaultOpen);
@@ -109,13 +125,18 @@ public partial class BattleEntryDraftPanel
         // 【2026-11-11 主人拍板 A】世界层 +0.85 抬升已删净，unitRoot 恒在 GROUND_Y。
         ApplyPanelState(defaultOpen ? 1f : 0f);
         ApplyMapState(1f);
-    }
 
-    /// <summary>B3：旧抽奖按钮不物理删，按开关隐藏；回退时由 AddSlot 重新接管。</summary>
-    void HideLegacySlot(string nodeName)
-    {
-        var t = FindDeep(_draftRoot, nodeName);
-        if (t != null) t.gameObject.SetActive(false);
+        // 【2026-12-13 主人报「刚上来抽奖按钮数字不对，后来才刷新」】只要按钮一建出来就可见
+        //（正式关默认展开 / 引导局常驻），就立刻按真实价 / 余额写一遍；否则先露的是预制体里的示例数字，
+        // 要等 Begin / BeginLive 才刷。⚠ 必须排在 KeepVisibleGrayedInternal 之前 ——
+        // 那里的 SetSlotsGray(true) 才是引导局的最终可点态，不能被 Refresh 的「余额够就亮」覆盖掉。
+        if (bm != null && (defaultOpen || bm.IsTutorialRun)) RefreshFromRunState();
+
+        // 【2026-12-13 主人拍板「引导局抽奖按钮全程显示」】引导战从建面板这一刻起就是展开常驻态：
+        // 面板 720 / DraftRoot 展开位、四个按钮可见但置灰、「继续」收回。
+        // 复用 KeepVisibleGrayedInternal 一处落位（含 _expanded/_animK，遮罩判据 IsLotteryOpen 才会
+        // 让开、按钮才看得见）；上面的 defaultOpen 判据留给其余玩法，不在这里再复制一套数值。
+        if (bm != null && bm.IsTutorialRun) KeepVisibleGrayedInternal();
     }
 
     /// <summary>
@@ -141,15 +162,24 @@ public partial class BattleEntryDraftPanel
         // 「没过第一章」这一套（隐藏三定向 + 随机按钮挪容器中间）。机制全保留，以后要开只删这个判定。
         bool isEndless = BattleManager.InstanceQuiet != null && BattleManager.InstanceQuiet.IsEndlessRift;
         bool focusUnlocked = SaveSystem.Instance?.Data?.HasClearedChapter(1) == true && !isEndless;
+        // 【2026-12-13 主人拍板「抽奖只抽装备，不要技能和佣兵了」】定向按钮还要该类"有内容"才显示；
+        // 候选只剩一类（当前只有装备）时三个定向全隐——否则「装备」定向会和已改名的随机按钮重复。
+        bool hasContent = cat.HasValue && _availCats != null && _availCats.Contains(cat.Value);
+        bool singleCategory = _availCats == null || _availCats.Count <= 1;
         if (cat.HasValue)
         {
-            t.gameObject.SetActive(focusUnlocked);
+            t.gameObject.SetActive(focusUnlocked && hasContent && !singleCategory);
         }
-        else if (!focusUnlocked && rt0 != null)
+        else if (rt0 != null && (!focusUnlocked || singleCategory))
         {
-            // 四个按钮原本摆在 x = -255 / -85 / 85 / 255。没过第一章只剩第一个时会偏在最左边
-            // —— 把它挪到容器中间（x = 0）；解锁后<b>一个坐标都不动</b>，直接用主人摆好的四格。
-            rt0.anchoredPosition = new Vector2(0f, rt0.anchoredPosition.y);
+            // 【2026-12-13 主人拍板「以预制体为准」】四个按钮原摆在 x=-255/-85/85/255、y 都在 DraftRoot 原行；
+            // 只有预制体里的 BtnEquip 被主人单独抬进了面板（y=262）。展开态 DraftRoot 现在保持预制体原位
+            //（本地 -99），所以随机按钮必须搬到主人摆好的那个可见位，不能只居中 X ——
+            // 只居中会留在 y=0 ⇒ 整组落在面板下，一个按钮都看不见（主人报「抽奖按钮呢」）。
+            if (_hasSingleSlotPos)
+                rt0.anchoredPosition = _singleSlotPos;
+            else
+                rt0.anchoredPosition = new Vector2(0f, rt0.anchoredPosition.y);
         }
 
         var slot = new DraftSlot { Root = t as RectTransform, Cat = cat };

@@ -32,8 +32,6 @@ public partial class TutorialDirector
     /// </summary>
     public static void PrewarmOpeningIntro()
     {
-        // 【2026-12-07】新手引导关闭 = 片头也不会播（Show 只在城镇首启引导里调用），不再预热，省一次加载等待
-        if (!StoryProgress.NewbieGuideEnabled) return;
 #if UNITY_WECHATMINIGAME
         // 【2026-11-02 P3-A】微信小游戏跳过片头（OpeningIntroOverlay.Show 会返回 null）。
         return;
@@ -45,17 +43,6 @@ public partial class TutorialDirector
     public void NotifyTownReady()
     {
         if (_townFlowBusy) return;
-
-        // 【2026-12-07 主人拍板】新手引导总开关关闭：整条流程（开场 / 教学战 / 回城收尾）跳过。
-        // 代码保留，以后把 StoryProgress.NewbieGuideEnabled 改回 true 就能恢复。
-        if (!StoryProgress.NewbieGuideEnabled)
-        {
-            ClearTownBlockers();
-            if (StoryProgress.ConsumeChapter1TownReturn())
-                Chapter1Story.PlayReturnTown(null);
-            Debug.Log("[Tutorial] 新手引导已关闭（NewbieGuideEnabled=false），本次回城不跑任何引导");
-            return;
-        }
 
         // 首次启动的「分步强制软引导」起嗓子：城镇一就绪就从上次落盘的那一步继续
         //（自身负责高亮圈 + 半透明遮罩 + 气泡；已完成 / 已跳过则什么也不做）
@@ -83,12 +70,15 @@ public partial class TutorialDirector
             return;
         }
 
-        if (!StoryProgress.TutorialDone && !StoryProgress.TutorialIntroDone)
-        {
-            _townFlowBusy = true;
-            _flow = StartCoroutine(TownFirstEntryRoutine());
-            return;
-        }
+        // 【2026-12-13 主人拍板·下线】新档已在 Boot 直接进引导战（BootManager.EnterTown → 方案A），
+        // 不再从城镇触发 TownFirstEntryRoutine —— 此分支停用；方法体保留不删（确认稳定后再议删除）。
+        // if (!StoryProgress.TutorialDone && !StoryProgress.TutorialIntroDone
+        //     && !StoryProgress.TutorialBattleCleared)
+        // {
+        //     _townFlowBusy = true;
+        //     _flow = StartCoroutine(TownFirstEntryRoutine());
+        //     return;
+        // }
 
         // intro 已写入存档但教学战未打（上次半路退出/重复 Notify）：补「点冒险」并清遮挡
         if (!StoryProgress.TutorialDone && StoryProgress.TutorialIntroDone && !StoryProgress.TutorialBattleCleared)
@@ -125,7 +115,7 @@ public partial class TutorialDirector
         if (_extraHintShown) return;
         _extraHintShown = true;
         var beat = StoryDirector.Solo("赛琳",
-            "等回来再逛这些也来得及。",
+            "仗打完了，先去会长那儿把名字登了。",
             StoryPortraits.ReceptionistSitting)
             .Bg(StoryBackgrounds.GuildHall);
         StoryDirector.Ensure().PlayOne(beat, null);
@@ -149,7 +139,8 @@ public partial class TutorialDirector
         // 那一步已经走过/跳过时才退回原来的硬提示，避免两层指引同时出现打架。
         if (!GuideCovers(FirstRunGuide.GuideStep.FirstBattle))
             // 【2026-11-21 主人拍板】进本不再弹职业窗（11-20 下线），"选好职业"是残留，去掉。
-            TutorialHintUI.Ensure().ShowHard("点「开始冒险」，出发吧～", highlight);
+            // 2026-12-13 字数统一：压到 11 字，气泡一行放下，不再折出孤字。
+            TutorialHintUI.Ensure().ShowHard("点「开始冒险」，走吧～", highlight);
     }
 
     /// <summary>
@@ -174,41 +165,30 @@ public partial class TutorialDirector
 
     IEnumerator TownFirstEntryRoutine()
     {
+        // 【2026-12-12 顺序改版】首屏直接进引导战：不再播开场序幕、不再弹会长剧情 / 起名 / 职业。
+        // 那些内容整体挪到战后（TownAfterBattleRoutine → PlayTownIntroDialogue）。
+        // 【2026-12-13 修黑屏】新档 ShouldHideTownForIntro=true 会建 TownIntroVeil 黑幕，
+        // 旧流程靠片头+剧情收幕，新流程跳过剧情 → 黑幕没人收，玩家卡在纯黑屏等 AdventureUI。
+        // 这里先收幕让玩家看到城镇，再切战斗。
+        TownIntroVeil.ForceDestroy();
+        GuildHallUI.SetTownChromeVisible(true);
         yield return WaitNotLoading();
-        TownIntroVeil.EnsureShown();
-        GuildHallUI.SetTownChromeVisible(false);
-
-        if (!StoryProgress.OpeningIntroPlayed)
-        {
-            yield return PlayOpeningIntroIfNeeded();
-            StoryProgress.MarkOpeningIntroPlayed();
-            TownIntroVeil.EnsureShown();
-            GuildHallUI.SetTownChromeVisible(false);
-        }
-
-        Button adv = null;
         float bind = 0f;
-        while (bind < 3f)
+        while (AdventureUI.Instance == null && bind < 8f)
         {
-            adv = ResolveAdventureButton();
-            if (adv != null) break;
             bind += Time.unscaledDeltaTime > 0.0001f ? Time.unscaledDeltaTime : 0.016f;
             yield return null;
         }
-
-        yield return PlayTownIntroDialogue();
-        GameBgm.Play(GameBgm.Track.Town);
-        StoryProgress.MarkTutorialIntroDone();
-        GuildHallUI.SetTownChromeVisible(true);
-        if (adv == null) adv = ResolveAdventureButton();
-        if (adv != null) adv.interactable = true;
-        yield return null;
-        yield return DismissIntroVeil(0.4f);
-        DialogueUI.Instance?.Hide();
-        ClearTownBlockers();
-
-        if (adv == null) adv = ResolveAdventureButton();
-        HintByCurrentPage(adv);
+        var adv = AdventureUI.Instance;
+        if (adv == null)
+        {
+            Debug.LogError("[Tutorial] 新档直接进引导战失败：AdventureUI 未就绪，流程已放行避免卡死");
+            _townFlowBusy = false;
+            _flow = null;
+            yield break;
+        }
+        adv.ForceSelectChapterForTutorial(1, 0);
+        adv.StartFirstTutorialBattle();
         _townFlowBusy = false;
         _flow = null;
     }
@@ -258,7 +238,7 @@ public partial class TutorialDirector
         var beats = new List<StoryBeat>
         {
             StoryDirector.Solo("会长",
-                "新人，森林层那帮怪物最近闹得凶。下去走一趟，能不能留下，看你自己的本事。",
+                "新人，没等登记就下去了？森林层那帮怪物最近闹得凶——你倒是活着回来了。",
                 StoryPortraits.GuildMasterSitting)
                 .Bg(StoryBackgrounds.GuildOffice),
             // 【2026-10-24 主人拍板「开工」】T1 动机第一句（V1.0 报告 R1：教学段 0 次提及失踪小队，
@@ -269,11 +249,11 @@ public partial class TutorialDirector
                 StoryPortraits.GuildMasterSitting)
                 .Bg(StoryBackgrounds.GuildOffice),
             StoryDirector.Solo("会长",
-                "你把这个签了后就可以出去了。",
+                "既然回来了，把名字签上。往后算你在册。",
                 StoryPortraits.GuildMasterSitting)
                 .Bg(StoryBackgrounds.GuildOffice),
             // 【2026-10-16 主人拍板】旁白去重复、去拗口（原句与会长台词撞内容）
-            StoryDirector.Narration("桌上的委托书还没署名，会长不耐烦地敲着桌子。")
+            StoryDirector.Narration("桌上的入册表还空着名字，会长不耐烦地敲着桌子。")
                 .Prop(StoryProps.QuestPaper),
         };
         bool done = false;
@@ -315,7 +295,7 @@ public partial class TutorialDirector
             var sendOff = new List<StoryBeat>
             {
                 StoryDirector.Solo("会长",
-                    $"{playerName}，你可以出去了。往后的路，自己当心。",
+                    $"{playerName}，名字入册了。往后的路，自己当心。",
                     StoryPortraits.GuildMasterSitting)
                     .Bg(StoryBackgrounds.GuildOffice)
                     // 【2026-10-24 主人拍板「起完名不用再显示会长办公室」】背景没换，
@@ -346,14 +326,14 @@ public partial class TutorialDirector
                 var askBeats = new List<StoryBeat>
                 {
                     StoryDirector.Solo("赛琳",
-                        $"{StoryProgress.GetPlayerName()}，先别急着走。\n下裂隙前得报备职业——你想以什么身份下去？",
+                        $"{StoryProgress.GetPlayerName()}，先别急着走。\n往后下裂隙得报备职业——你想以什么身份下去？",
                         StoryPortraits.ReceptionistSitting)
                         .Bg(StoryBackgrounds.GuildHall),
                     // 【2026-11-20 主人拍板】职业介绍挪到「选中某职业后」再弹一拍（见下方 ShowFirstPick 的第二回调），
                     // 选前不再连念三个职业（剧情框小、连着念玩家看着累）。选前只留问话 + 建议 + 日后可换三拍。
                     // 建议那拍保留：玩家还没选时给建议才有意义；口吻=前台公事公办带傲娇（人设真源 GlobalToastUI.Persona）。
                     StoryDirector.Solo("赛琳",
-                        "头回下裂隙，我建议你报剑盾。\n当然，报备写谁是你的事，你自己定。",
+                        "剑盾稳当，我建议你报这个。\n当然，报备写谁是你的事，你自己定。",
                         StoryPortraits.ReceptionistSitting)
                         .Bg(StoryBackgrounds.GuildHall)
                         .SkipReveal(),
@@ -409,13 +389,13 @@ public partial class TutorialDirector
         {
             // 【2026-10-12 主人拍板】第一句带玩家名字（与会长送别句同一口径，起名后才播这段）
             StoryDirector.Solo("赛琳",
-                $"{StoryProgress.GetPlayerName()}，第一次下裂隙？三件事：\n1. 你只管走路，打架会自动打。\n2. 裂隙很危险，尽量组队进入。\n3. 见好就收，活着才有收益。",
+                $"{StoryProgress.GetPlayerName()}，刚从裂隙回来？记住三件事：\n1. 你只管走路，打架会自动打。\n2. 裂隙很危险，尽量组队进入。\n3. 见好就收，活着才有收益。",
                 StoryPortraits.ReceptionistSitting)
                 .Bg(StoryBackgrounds.GuildHall),
             // 【2026-10-24 主人拍板「开工」】T1 动机第二句：赛琳是慢燃线唯一的 Tier-1 投放口（V2.0 口径），
             // 性格口径：公事公办里漏半句不该说的，说到「她」立刻收住。
             StoryDirector.Solo("赛琳",
-                "对了……你是艾丽娅介绍来的吧？\n她——算了。去吧，祝你别用上第三条。",
+                "对了……你是艾丽娅介绍来的吧？\n她——算了。下回见，祝你别用上第三条。",
                 StoryPortraits.ReceptionistSitting)
                 .Bg(StoryBackgrounds.GuildHall)
         };
@@ -507,6 +487,22 @@ public partial class TutorialDirector
         StoryPortraits.Warmup(
             StoryPortraits.Player, StoryProgress.TutorialMercHireId, StoryPortraits.ReceptionistSitting);
         yield return null;
+
+        // 【2026-12-12 主人拍板·顺序改版】仗打完了才接开场序幕 + 会长复盘剧情 → 起名 → 赛琳报职业。
+        // 原「首次进城播这段」的调用点已挪走（TownFirstEntryRoutine 现在直接开打）。
+        BattleLoadingOverlay.KeepVisible = false;
+        BattleLoadingOverlay.Hide();
+        if (!StoryProgress.OpeningIntroPlayed)
+        {
+            yield return PlayOpeningIntroIfNeeded();
+            StoryProgress.MarkOpeningIntroPlayed();
+            ClearTownBlockers();
+        }
+        yield return PlayTownIntroDialogue();
+        GameBgm.Play(GameBgm.Track.Town);
+        StoryProgress.MarkTutorialIntroDone();
+        DialogueUI.Instance?.Hide();
+        ClearTownBlockers();
 
         // 【2026-10-14 主人拍板】「局内装备带不出裂隙」这条引导字挪到**塔克剧情之后**——
         // 主人原话「回城后立即播放塔克剧情 不要先弹引导再弹塔克剧情」（原位置在剧情前，抢了戏）。
@@ -656,7 +652,8 @@ public partial class TutorialDirector
         // 等登录弹窗真正弹出：弹窗是异步登记、等主界面空闲才开（CoShowWhenMainUiIdle 0.25s 一查），
         // 引导已收完、天赋页已关，正常 1s 内弹出，给 3s 富余；没弹＝今天无可领/已领过，不卡直接过。
         float appearGuard = 0f;
-        while (!DailyLoginUI.PopupVisible && appearGuard < 3f)
+        // 【2026-12-13 主人拍板】每日登录第 4 关才开启：没开启就直接跳过等待（不白等 3 秒）。
+        while (DailyLoginSystem.IsUnlocked && !DailyLoginUI.PopupVisible && appearGuard < 3f)
         {
             appearGuard += Time.unscaledDeltaTime;
             yield return null;

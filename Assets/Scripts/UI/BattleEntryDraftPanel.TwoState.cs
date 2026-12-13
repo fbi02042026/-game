@@ -11,11 +11,7 @@ public partial class BattleEntryDraftPanel
     /// <summary>抽奖按钮容器 + 「继续」按钮的显隐。开战后彻底隐藏，战斗画面里不留抽奖入口。</summary>
     void SetDraftVisible(bool on)
     {
-        // 【2026-12-02 · B3】竞技场连本场事件也没有（方案 §2.9.3①）：按钮容器恒隐藏；
-        // 「继续 / 开战」按钮不受影响，照常显示。旧抽奖模式下本判定不生效。
-        bool noEvent = BattleEventSystem.Enabled
-            && BattleManager.InstanceQuiet != null && BattleManager.InstanceQuiet.IsArena;
-        if (_draftRoot != null) _draftRoot.gameObject.SetActive(on && !noEvent);
+        if (_draftRoot != null) _draftRoot.gameObject.SetActive(on);
         if (_continueBtn != null) _continueBtn.gameObject.SetActive(on);
     }
 
@@ -114,13 +110,13 @@ public partial class BattleEntryDraftPanel
             hasIcon = true;
         }
 
-        // 展开时容器中心应落在「0.5×面板高 + 主人的 PosY」：面板 750、PosY -250 → 本地 125。
-        float target = pr.height * DraftAnchorY + DraftExpandedPosY;
+        // 【2026-12-13 主人拍板「以预制体为准」】展开态目标 = 预制体里 DraftRoot 的本地 Y，原样不推。
+        float target = _baseCaptured ? _baseDraftY : centerY;
         bool landedRight = Mathf.Abs(centerY - target) < 12f;
 
         Debug.Log(        $"[BattleEntryDraftPanel] 落点实测 面板h={pr.height:F0}({pr.yMin:F0}~{pr.yMax:F0})" +
                   $" 面板锚点y={_panel.anchorMin.y:F2} | DraftRoot 实测中心={centerY:F0}" +
-                  $" 目标={target:F0}（=0.5×{pr.height:F0}+({DraftExpandedPosY:F0})）" +
+                  $" 目标={target:F0}（预制体基准）" +
                   (landedRight ? " ✓正确" : " ✗不对") +
                   $"（本地坐标，离面板底边） 当前PosY={_draftRt.anchoredPosition.y:F0}" +
                   $" amin.y={_draftRt.anchorMin.y:F2} pivot.y={_draftRt.pivot.y:F2}" +
@@ -134,10 +130,9 @@ public partial class BattleEntryDraftPanel
         {
             Debug.LogError($"[BattleEntryDraftPanel] 抽奖按钮落在面板外面（看不见）：" +
                            $"图标 {lo:F0}~{hi:F0}，面板 0~{pr.height:F0}，" +
-                           $"DraftRoot 中心={centerY:F0}（应在 {target:F0}），" +
+                           $"DraftRoot 中心={centerY:F0}（应接近预制体基准 {target:F0}），" +
                            $"amin.y={_draftRt.anchorMin.y:F2}。" +
-                           $"落点=0.5×面板高+({DraftExpandedPosY:F0})，若仍越界说明面板/容器的锚点或高度" +
-                           $"被别处改过 —— 报给主人，不要私自加补偿。");
+                           $"若仍越界说明面板/容器的锚点或高度被别处改过 —— 报给主人，不要私自加补偿。");
         }
     }
 
@@ -163,13 +158,6 @@ public partial class BattleEntryDraftPanel
         // 现在 unitRoot 恒在 GROUND_Y，玩家、佣兵、怪物、地面同一条线；不留开关。
     }
 
-    // ── 面板几何统一 + 位移幂等（2026-12-10 主人拍板「面板位置也都统一」）─────────────
-    /// <summary>面板「未被动过」时的原始位置，第一次 ApplyPanelState 时抓，之后恒按它算。</summary>
-    bool _panelBaseCaptured;
-    float _panelBaseAnchoredY;
-    Vector2 _panelBaseOffsetMin;
-    Vector2 _panelBaseOffsetMax;
-
     /// <summary>
     /// 【2026-11-06 主人报「进战斗背景卡一下」】ApplyState 拆出的<b>面板 UI 部分</b>
     /// （面板高 / 内容位移 / DraftRoot 落位），不含 map 与世界层。
@@ -178,40 +166,12 @@ public partial class BattleEntryDraftPanel
     /// </summary>
     void ApplyPanelState(float k)
     {
-        // 【2026-12-10 主人拍板「面板位置也都统一」】局内抽奖下线后（RUN_COIN_ENABLED=false），
-        // 600 / 750 两态唯一用途就是「露出抽奖按钮」；按钮没了还分两态，各玩法面板高度就对不上：
-        // 正式关走 EnterFightOnly 落到 750，裂隙 / 资源本 / 羁绊本停在 Prewarm 的 600，底部面板差 150。
-        // 这里统一钉死在展开态 —— 所有模式、所有进出（Build / BeginFightOnly / Finish）都是同一套几何。
-        if (!SlotMachineDefs.RUN_COIN_ENABLED) k = 1f;
+        CaptureBase();
 
-        float panelH = Mathf.Lerp(HeightCollapsed, HeightExpanded, k);
+        // 面板高：展开态 = 预制体高（原样），收起态 = 预制体高 - 150。
+        float panelH = _basePanelH + Mathf.Lerp(PanelDeltaCollapsed, 0f, k);
         if (_panel != null)
-        {
             _panel.sizeDelta = new Vector2(_panel.sizeDelta.x, panelH);
-            // 【2026-12-06 主人「整个面板往下」】抽奖下线后面板下移 60px，贴近屏幕底边。
-            // 【2026-12-10 修「面板越跑越往下」】旧写法在<b>当前值</b>上累加 -60，而本函数一场战斗至少跑两次
-            //（Prewarm 的 Build 一次、开战 EnterFightOnly 一次，切两态动画更是每帧一次）→ 每跑一次就再沉 60。
-            // 现在第一次调用记下预制体基准，之后恒写「基准 + 偏移」：幂等，跑多少遍都落在同一处。
-            var prt = _panel as RectTransform;
-            if (prt != null)
-            {
-                if (!_panelBaseCaptured)
-                {
-                    _panelBaseCaptured = true;
-                    _panelBaseAnchoredY = prt.anchoredPosition.y;
-                    _panelBaseOffsetMin = prt.offsetMin;
-                    _panelBaseOffsetMax = prt.offsetMax;
-                }
-                const float shiftY = -60f;
-                if (prt.anchorMin.y == prt.anchorMax.y)
-                    prt.anchoredPosition = new Vector2(prt.anchoredPosition.x, _panelBaseAnchoredY + shiftY);
-                else
-                {
-                    prt.offsetMin = new Vector2(prt.offsetMin.x, _panelBaseOffsetMin.y + shiftY);
-                    prt.offsetMax = new Vector2(prt.offsetMax.x, _panelBaseOffsetMax.y + shiftY);
-                }
-            }
-        }
 
         // 内容整体上移：zhuangshi 是唯一位移真源。
         // 【2026-11-14 修「点下一关面板内容整组顶到面板上方、下半屏只剩黑底」】
@@ -219,10 +179,10 @@ public partial class BattleEntryDraftPanel
         // 贴顶/贴底（同 2026-10-05 DraftRoot 实测 amin.y 0.5→0），锚点一变，「中心往上 80」就变成
         // 「面板顶再往上 80」→ CharacterBar / zhuangbei / SkillBar 整组被顶出面板，与「开始战斗」
         // 按钮重叠，玩家看到上半屏挤成一团、下半屏只剩面板黑底、找不到开打按钮。
-        // 与 DraftRoot 同一把尺子：先定「离面板底边多少」的本地落点（0.5×面板高 + contentY），
-        // 再按当时真实锚点反算回 Pos Y。锚点本来就是 0.5 时算出的仍是 80，与旧行为逐像素一致。
-        float contentY = Mathf.Lerp(ContentCollapsedY, ContentExpandedY, k);
-        SetPivotLocalY(_contentRt, panelH * 0.5f + contentY, panelH);
+        // 与 DraftRoot 同一把尺子：先定「离面板底边多少」的本地落点，再按当时真实锚点反算回 Pos Y。
+        // 【2026-12-13 主人拍板「以预制体为准」】展开态落点 = 预制体里 zhuangshi 的本地 Y，不再推算。
+        float contentY = _baseContentY + Mathf.Lerp(ContentDeltaCollapsed, 0f, k);
+        SetPivotLocalY(_contentRt, contentY, panelH);
 
         // 【2026-11-11 主人拍板「背包弹窗固定在屏幕中间就行」】覆盖 2026-10-05
         // 「GridContainer 与 zhuangshi 走同一个位移量」口径：网格背包不再随两态上移，
@@ -270,10 +230,35 @@ public partial class BattleEntryDraftPanel
             }
         }
 
-        // 抽奖容器：主人给的是 Inspector 的 Pos Y（锚点 0.5 语义），
-        // 先换算成「父级本地 Y = 0.5×面板高 + PosY」，再按<b>当时真实的锚点</b>反算回 Pos Y 写下去。
-        float draftPosY = Mathf.Lerp(DraftCollapsedPosY, DraftExpandedPosY, k);
-        SetPivotLocalY(_draftRt, panelH * DraftAnchorY + draftPosY, panelH);
+        // 抽奖容器：展开态原样留在预制体位置，收起态从基准沉 93（整组落到面板下方看不见）。
+        float draftY = _baseDraftY + Mathf.Lerp(DraftDeltaCollapsed, 0f, k);
+        SetPivotLocalY(_draftRt, draftY, panelH);
+    }
+
+    /// <summary>
+    /// 【2026-12-13 主人拍板「以预制体为准」】抓一次预制体当前的几何当两态基准 ——
+    /// 面板高 / zhuangshi 本地 Y / DraftRoot 本地 Y。只抓一次：之后所有 ApplyPanelState
+    /// 都从这组基准推，绝不把已写过的值当新基准（否则每帧叠一次就漂了）。
+    /// </summary>
+    void CaptureBase()
+    {
+        if (_baseCaptured) return;
+        _baseCaptured = true;
+
+        _basePanelH = _panel != null ? _panel.sizeDelta.y : 0f;
+        if (_basePanelH <= 1f)
+        {
+            Debug.LogError("[BattleEntryDraftPanel] 面板预制体高度读不到（<=1），" +
+                           "按 700 兜底；请检查 BackpackPanel 的 SizeDelta.y");
+            _basePanelH = 700f;
+        }
+
+        _baseContentY = _contentRt != null ? PivotLocalY(_contentRt) : _basePanelH * 0.5f;
+        _baseDraftY = _draftRt != null ? PivotLocalY(_draftRt) : -_basePanelH * 0.5f;
+
+        Debug.Log($"[BattleEntryDraftPanel] 预制体基准 面板h={_basePanelH:F0}" +
+                  $" zhuangshi本地Y={_baseContentY:F0} DraftRoot本地Y={_baseDraftY:F0}" +
+                  $"（展开态原样使用，收起态 = 基准 + ({PanelDeltaCollapsed:F0}/{ContentDeltaCollapsed:F0}/{DraftDeltaCollapsed:F0})）");
     }
 
     // 【2026-11-11 主人拍板 A】原 `WorldLiftY = 0.85f` 与 `ApplyWorldLift(k)` 已整体删除。
@@ -337,15 +322,15 @@ public partial class BattleEntryDraftPanel
 
     static string Name(DraftCategory? c)
     {
-        // 【2026-12-02 · B3】事件模式下唯一的那个按钮（cat=null）改叫「本场事件」
-        if (BattleEventSystem.Enabled && !c.HasValue) return "本场事件";
-        if (!c.HasValue) return "普通";
+        // 【2026-12-13 主人拍板「文字也一起改成装备」】随机按钮现在抽的就是装备（池里只剩装备），
+        // 名字直接写「装备」，不再叫「普通」。
+        if (!c.HasValue) return "装备";
         switch (c.Value)
         {
             case DraftCategory.Merc: return "佣兵";
             case DraftCategory.Equip: return "装备";
             case DraftCategory.Skill: return "技能";
-            default: return "普通";
+            default: return "装备";
         }
     }
 
