@@ -188,7 +188,7 @@ public partial class LicenceUI : MonoBehaviour
         t.text = value;
     }
 
-    /// <summary>考官全名较长（如「见习考官 · 霍克」），取「·」后人名塞进窄 Label，避免溢出。</summary>
+    /// <summary>考官全名较长（如「见习 · 双刀阿刃」），取「·」后人名塞进窄 Label，避免溢出。</summary>
     static string ShortExaminer(string full)
     {
         if (string.IsNullOrEmpty(full)) return "";
