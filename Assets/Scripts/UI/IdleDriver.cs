@@ -1,150 +1,83 @@
 using UnityEngine;
-using UnityEngine.UI;
 
 /// <summary>
-/// 挂机驱动器（2026-12-08 建，2026-12-09 适配经验池与真实在线时长）。
-/// 挂在 AdventureBattleUI.prefab 根节点上，替代被摘掉的 BattleUI 组件。
-/// 职责：每秒驱动 IdleBattleSimulator.Tick()，是唯一 Update 入口。
-/// 不碰 BattleManager，不进战斗场景。
+/// 挂机驱动器（2026-12-19 建，小游戏端）。
+/// <para>单一职责：按 IdleConfig.TickInterval 驱动 IdleChestSystem 的在线累积（唯一 tick 入口）。</para>
+/// <para>挂在冒险页（AdventureUI）根节点下，由 AdventureUI.ShowPage 幂等启动、HidePage 停止存档。
+/// 不碰 BattleManager，不进战斗场景。</para>
+/// <para>微信小游戏切后台/杀进程：不依赖常驻 tick，重进冒险页时靠 idleChestLastTickUtc 离线补算兜底。</para>
 /// </summary>
 public class IdleDriver : MonoBehaviour
 {
-    static float _tickAccum;
+    const string DriverName = "IdleDriver";
 
-    // 【2026-12-10】4 图标片 IdleMonsterView 已去掉；怪物演出改由 IdleBattleStage 离屏舞台承担。
-    // 【2026-12-09 任务3】运行时挂载击杀飘字（不改 prefab）
-    IdleFloatText _floatText;
-    // 【2026-12-09 主人「不要那个概率浮层面板，抽奖按钮接挂机抽奖」】常驻抽奖浮层 IdleDrawUI 已撤，
-    // 抽奖改由右下角「抽奖」按钮走 IdleDrawSystem.Draw()（见 IdlePageButtonBinder）。
-    // 【2026-12-09 主人「挂机战斗要像真战斗」】真单位站桩舞台（离屏 RT，不碰战斗系统）
-    IdleBattleStage _stage;
-    // 【2026-12-11】抽装备掉落演出载体（纯代码 Canvas，不落 prefab）；由抽装备成功分支调 IdleEquipDropShow.Play
-    IdleEquipDropShow _dropShow;
-    // 【2026-12-11】抽装备替换判定 + 对比弹窗排队载体（纯代码 Canvas，不落 prefab）
-    IdleEquipReplaceQueue _replaceQueue;
-
-    void Awake()
-    {
-        var data = SaveSystem.Instance?.Data;
-        if (data != null)
-        {
-            IdleBattleSimulator.Init(
-                data.idleOnlineTime,
-                data.idleChestExp,
-                data.idleChestProgress,
-                data.idleLastTickUtc,
-                data.idleChestStage,
-                data.idleLayer   // 【2026-12-09 任务5】挂机层数轴恢复基数
-            );
-        }
-        else
-        {
-            IdleBattleSimulator.Init(0, 0, 0f, 0, 0, 0);
-        }
-
-        // 【2026-12-11 打一波抽一次】波时钟开局：清掉上一局残留波序，立刻开第一波。
-        IdleWaveClock.ResetAll();
-        IdleWaveClock.BeginWave();
-
-        _floatText = gameObject.GetComponent<IdleFloatText>();
-        if (_floatText == null) _floatText = gameObject.AddComponent<IdleFloatText>();
-
-        // 【2026-12-11】掉落演出组件挂到挂机页根节点（Awake 建独立 Canvas，不落 prefab）
-        _dropShow = gameObject.GetComponent<IdleEquipDropShow>();
-        if (_dropShow == null) _dropShow = gameObject.AddComponent<IdleEquipDropShow>();
-        _replaceQueue = gameObject.GetComponent<IdleEquipReplaceQueue>();
-        if (_replaceQueue == null) _replaceQueue = gameObject.AddComponent<IdleEquipReplaceQueue>();
-
-        SetupBattleStage();
-    }
+    /// <summary>当前驱动实例（同屏仅一个；页面重建时旧实例 OnDestroy 自清）。</summary>
+    static IdleDriver _active;
 
     /// <summary>
-    /// 【2026-12-09 主人「挂机战斗要像真战斗一样，玩家和队列佣兵真跟战斗用的一样」】
-    /// 代码生成一张 RawImage 承载真单位舞台的 RenderTexture，插到 map 之后、TopBar/BtnContinue 之前：
-    /// map 是 669×957 的不透明地图底图，插在它前面真单位会被整块盖住；
-    /// 插在它后面才能盖住地图底图，同时仍在顶栏/按钮/文字之下，不挡点击。舞台单位由 IdleBattleStage 离屏渲染。
+    /// 幂等启动：已在跑则直接返回；否则在 pageRoot 下建驱动器，
+    /// 读档 + 离线补算 + 按 TickInterval 开 InvokeRepeating。
     /// </summary>
-    void SetupBattleStage()
+    public static void EnsureStarted(Transform pageRoot)
     {
-        var go = new GameObject("IdleStageView", typeof(RectTransform), typeof(RawImage));
-        go.transform.SetParent(transform, false);
-        // 根层级：0 Background / 1 map / 2 TopBar / ... / 8 BtnContinue。
-        // 用 map 的相对位置 +1，不写死 index，避免 prefab 增删节点后错位。
-        var mapTf = transform.Find("map");
-        int insertAt = mapTf != null ? mapTf.GetSiblingIndex() + 1 : 1;
-        go.transform.SetSiblingIndex(insertAt);
-        var rt = go.GetComponent<RectTransform>();
-        // 【2026-12-10 主人「别拍成一排，把战斗玩法复制过来」】舞台窗口从 720×300 扁条改为
-        // 全屏 stretch，与真战斗一样：离屏相机 orthoSize=5.4 / aspect=0.5625 铺满整块地图，
-        // 单位按可行走带分车道散开、怪从右侧压过来，才不会再挤在中间一条线上。
-        // RT 背景全透明，只有单位/刀光显示，map 底图透过空处显示（与战斗 Parallax 背景同观感）。
-        rt.anchorMin = Vector2.zero;
-        rt.anchorMax = Vector2.one;
-        rt.pivot = new Vector2(0.5f, 0.5f);
-        rt.offsetMin = Vector2.zero;
-        rt.offsetMax = Vector2.zero;
+        if (_active != null) return;
+        var existing = FindObjectOfType<IdleDriver>();
+        if (existing != null) { _active = existing; return; }
 
-        var view = go.GetComponent<RawImage>();
-        view.raycastTarget = false;
-        view.color = Color.white;
-
-        _stage = gameObject.GetComponent<IdleBattleStage>();
-        if (_stage == null) _stage = gameObject.AddComponent<IdleBattleStage>();
-        _stage.EnsureStage(view);
-        // 【2026-12-10 诊断】RawImage 屏幕矩形与层级：确认显示窗口在屏幕内、没被 map 盖住。
-        Debug.Log("[IdleDriver] IdleStageView rect=" + rt.rect.ToString() +
-            " sibling=" + go.transform.GetSiblingIndex() +
-            " mapSibling=" + (mapTf != null ? mapTf.GetSiblingIndex() : -1));
+        var go = new GameObject(DriverName, typeof(RectTransform));
+        go.transform.SetParent(pageRoot, false);
+        _active = go.AddComponent<IdleDriver>();
+        _active.StartDriver();
     }
 
-    void Update()
+    /// <summary>停止并存档（页面隐藏/销毁、进程退出时调用）。</summary>
+    public static void Shutdown()
     {
-        // 【2026-12-11 打一波抽一次】波时钟是「发币 + 舞台表演」的唯一节拍源，必须先推它。
-        // 一波走完 → 结算一抽的币 → 立刻续下一波。
-        // 增量 2 会把这里换成「等玩家点出战后才 BeginWave」，当前先自动续波保证发币不断流。
-        if (IdleWaveClock.Advance(Time.deltaTime))
-        {
-            IdleBattleSimulator.OnWaveCleared();
-            IdleWaveClock.BeginWave();
-        }
+        if (_active == null) return;
+        _active.SaveAndStop();
+        _active = null;
+    }
 
-        _tickAccum += Time.deltaTime;
-        if (_tickAccum < IdleConfig.TickInterval) return;
-        _tickAccum -= IdleConfig.TickInterval;
+    void StartDriver()
+    {
+        // 读档（旧档缺字段默认 0）+ 离线补算（封顶 8h）
+        IdleChestSystem.LoadFromSave();
+        long last = IdleChestSystem.LastTickUtc;
+        long offline = last > 0 ? IdleChestSystem.NowUtc - last : 0;
+        if (offline > 0)
+            Debug.Log("[IdleDriver] 离线补算 " + offline + "s（封顶 " + IdleConfig.OfflineCapSeconds + "s）");
+        IdleChestSystem.CatchUpOffline(offline);
 
-        IdleBattleSimulator.Tick();
+        // InvokeRepeating 按 IdleConfig.TickInterval 驱动（唯一 tick 入口）
+        InvokeRepeating(nameof(OnTick), IdleConfig.TickInterval, IdleConfig.TickInterval);
+    }
+
+    void OnTick()
+    {
+        IdleChestSystem.TickOnline();
+        IdleChestSystem.AccumulateEquip();
+    }
+
+    void SaveAndStop()
+    {
+        CancelInvoke();
+        IdleChestSystem.SavePending();
+        Debug.Log("[IdleDriver] 挂机状态已存档");
+    }
+
+    void OnDestroy()
+    {
+        if (_active == this) _active = null;
+        SaveAndStop();
     }
 
     void OnApplicationPause(bool pause)
     {
-        if (pause)
-            SaveIdleState();
-        else
-            IdleBattleSimulator.Tick();
+        if (pause) SaveAndStop();
     }
 
     void OnApplicationQuit()
     {
-        SaveIdleState();
-    }
-
-    void SaveIdleState()
-    {
-        var data = SaveSystem.Instance?.Data;
-        if (data == null) return;
-        IdleBattleSimulator.SaveToSave(
-            out long onlineTime,
-            out int pendingExp,
-            out float chestProgress,
-            out long lastTick,
-            out int chestStage
-        );
-        data.idleOnlineTime = onlineTime;
-        data.idleChestExp = pendingExp;
-        data.idleChestProgress = chestProgress;
-        data.idleLastTickUtc = lastTick;
-        data.idleChestStage = chestStage;
-        // 【2026-12-10】概率项待领随挂机保存一起落盘（内部自带 Save）
-        IdleChestSystem.SavePending();
+        SaveAndStop();
     }
 }

@@ -201,7 +201,6 @@ public partial class AdventureUI : MonoBehaviour, ITownPage, IBeginDragHandler, 
     public Button  prevChapterBtn;
     public Button  nextChapterBtn;
     public Image   mapBg;             // 替换：章节地图背景图
-    Image _chapterBlurBg;             // 【2026-12-06】全屏模糊章节背景（ChapterBgFull，Build 期建）
     public Transform stageNodeContainer; // 关卡节点父节点
     public Text    progressLabel;     // "24/24"
     public Image   progressFill;
@@ -503,6 +502,9 @@ public partial class AdventureUI : MonoBehaviour, ITownPage, IBeginDragHandler, 
         // 已迁移到本界面自身（ApplyAdventureFit），标准 9:16 屏或开关关闭时该方法内部直接回退、不改任何东西。
         ApplyAdventureFit();
 
+        // 【2026-12-19 挂机宝箱】接线 box 点击 + 启动挂机 tick（幂等；缺节点只 LogError 不崩）
+        WireIdleChest();
+
         // 【2026-10-23 主人要求】进页左侧标签逐颗弹入（见 AdventureUI.Anim.cs）
         PlayLeftTabsPopIn();
 
@@ -548,8 +550,10 @@ public partial class AdventureUI : MonoBehaviour, ITownPage, IBeginDragHandler, 
     }
 
     /// <summary>
-    /// 试炼场解锁 toast（2026-11-02 主人拍板）：显示关卡 2-5 通关后第一次进冒险页弹一次，记档防重弹。
-    /// force=true：防止正巧有续局询问等气泡把它吞掉——标记已写就再也不弹了；Loading 期间 GlobalToastUI 自会攥住。
+    /// 试炼场解锁提示（2026-11-02 主人拍板）：显示关卡 2-5 通关后第一次进冒险页弹一次，记档防重弹。
+    /// 【2026-12-15 主人拍板「所有的功能开启都是单独的这个界面加文字 不要以前那个toast的底框」】
+    /// 不再走 GlobalToastUI，改用独立弹窗 FeatureUnlockPopupUI（新图 + 功能名），3 秒自动收。
+    /// 标记已写就再也不弹了；Loading 期间由 LoadingUI 盖在上面，不影响记档。
     /// </summary>
     void TryShowArenaUnlockToast()
     {
@@ -558,7 +562,7 @@ public partial class AdventureUI : MonoBehaviour, ITownPage, IBeginDragHandler, 
         if (data.arenaUnlockToastShown) return;
         data.arenaUnlockToastShown = true;
         SaveSystem.Instance?.Save();
-        GlobalToastUI.Show("试炼场已开启，快去看看吧！", true);
+        FeatureUnlockPopupUI.Show("试炼场", transform, autoHideSeconds: 3f);
     }
 
     // 「继续上一局 / 重新开始」询问：2026-11-07 曾停用，11-11 曾恢复，
@@ -600,6 +604,8 @@ public partial class AdventureUI : MonoBehaviour, ITownPage, IBeginDragHandler, 
         HideTip();
         HideFloatToast();
         ExitEntryMode();   // 【2026-12-09】按入口进入态：离开页必复位左标签/返回按钮，防底栏切走残留
+        // 【2026-12-19 挂机宝箱】停 tick + 存档（幂等；离线补算靠 idleChestLastTickUtc 兜底）
+        IdleDriver.Shutdown();
         if (!gameObject.activeSelf) return;
         // 【2026-10-28】离开冒险页还原主界面四格（金币/天赋石恢复）——进冒险页时收成钻石+体力两格。
         // 放在 activeSelf 判断之后：本页已隐藏时不再回写模式，避免盖掉别的页当前的资源条模式。
