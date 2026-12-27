@@ -149,8 +149,26 @@ public class SaveData
     public int townDrawPity = 0;
     /// <summary>【2026-12-16 二次改版停用】旧「连续 10 抽无技能保底」计数：新口径只保留十连稀有 / 史诗保底，字段保留不删。</summary>
     public int townDrawNoSkill = 0;
-    /// <summary>【2026-12-16 局外史莱姆农场】连续未出史诗史莱姆的十连次数（满 10 次下一次十连必出史诗，出史诗清零）。</summary>
+    /// <summary>【2026-12-16 局外史莱姆农场】旧「连续 10 次十连保底」计数：口径改为按抽数（见 townDrawPityPulls），字段保留不删防旧档丢字段。</summary>
     public int townDrawTenPity = 0;
+    /// <summary>【2026-12-24 主人拍板】史莱姆农场保底抽数：单抽 +1 / 十连 +10，满 100 抽必出史诗（出史诗清零）。</summary>
+    public int townDrawPityPulls = 0;
+    /// <summary>【2026-12-24 主人拍板】史莱姆农场历史累计抽数（单抽 +1 / 十连 +10，永不清零）：满 100 抽解锁「跳过视频」勾选框。</summary>
+    public int townDrawTotalPulls = 0;
+    /// <summary>【2026-12-24 主人拍板】是否勾选「跳过抽奖视频，直接出结果」（累计抽满 100 抽后出现并持久化）。</summary>
+    public bool townDrawSkipVideo = false;
+    /// <summary>【2026-12-20 史莱姆农场诱饵经营】农场当前攒着的史莱姆数（点史莱姆抽奖消耗；上限见 FarmBaitDefs.FarmCap）。</summary>
+    public int farmSlimeCount = 0;
+    /// <summary>【2026-12-20】下次可放诱饵的时刻（Unix 秒；0 = 随时可放）。冷却真源 = FarmBaitDefs.CooldownMin。</summary>
+    public long farmCooldownUnix = 0;
+    /// <summary>【2026-12-20】鸡腿冷却升级等级（0~6，最快 1h）。</summary>
+    public int farmUpCooldown = 0;
+    /// <summary>【2026-12-20】出现概率升级等级（0~8，50%→90%）。</summary>
+    public int farmUpChance = 0;
+    /// <summary>【2026-12-20】农场扩容升级等级（0~10，10→30 只）。</summary>
+    public int farmUpCap = 0;
+    /// <summary>【2026-12-20】发放失败时暂存的诱饵（defId 列表；持久背包无容量上限，仅存档未就绪等异常时兜底，由 FarmBaitDrop.TryGrantPending 补入，绝不吞）。</summary>
+    public List<string> farmBaitPending = new List<string>();
     /// <summary>
     /// 抽奖币（2026-09-29 新增）：只用于进关抽奖，与 totalGold 完全分开。
     /// 战斗通关产出，抽奖消耗；城镇升级 / 商店 / 天赋仍旧只花 totalGold。
@@ -180,7 +198,6 @@ public class SaveData
     public string talentUpgradeSeenIds = "";
     public bool worldTabSeen = false; // 2026-11-12 世界页红点：打开即记已看，红点灭
     public int diamond = 0;
-    public int enchantStones = 0;   // 附魔石
     public int decomposeMats = 0;   // 分解材料
     /// <summary>体力（特殊上限 GameConfig.STAMINA_MAX，2026-11-29 新档默认 100 → 80）</summary>
     public int stamina = 80;
@@ -931,6 +948,14 @@ public class SaveData
     /// 独立于天赋：洗点不回收（格子解锁 = 行解锁 R_BAG OR 单格钻石解锁）。
     /// </summary>
     public List<int> backpackUnlockedCells;
+
+    /// <summary>
+    /// 【2026-12-24 主人拍板】角色页随身仓库「3 页 × 21 格严格逐格解锁」已解锁格数（连续前缀 N）。
+    /// 全局序号 0..N-1 解锁，N..62 锁定；默认 14 = 第 1 页上 2 行免费。
+    /// 判定 / 价格唯一出口见 GameConfig.GetHeroVaultUnlockedSlots / TryGetHeroVaultUnlockPrice。
+    /// JsonUtility 老档缺字段默认 0 → 出口回退为 14；与背包行天赋 R_BAG、战斗背包完全解耦。
+    /// </summary>
+    public int heroVaultUnlockedSlots = 0;
 
     // === 新手引导进度（2026-09-21 从 PlayerPrefs 迁入云存档）===
     /// <summary>首次软引导游标：下一个要跑的步骤下标（= 已完成步骤数）；7 = FirstRunGuide.GuideStep.Done，已走完。</summary>
@@ -3043,7 +3068,7 @@ public class SaveData
 
     // === 挂机宝箱系统（2026-12-19 主人拍板，小游戏端）===
     // 旧档缺字段时 JsonUtility 反序列化留默认 0，不报错（口径同安卓端 idleChest*）。
-    /// <summary>挂机宝箱进度 0~100（满 15 分钟可领，唯一标尺见 IdleConfig.ChestProgressMax）。</summary>
+    /// <summary>挂机宝箱进度 0~100（攒满 30 分钟可领，唯一标尺见 IdleConfig.ChestProgressMax）。</summary>
     public float idleChestProgress = 0f;
     /// <summary>挂机宝箱经验池（按挂机时间累积，领取时按人头平分，不直接发角色）。</summary>
     public int idleChestExp = 0;
@@ -3057,6 +3082,12 @@ public class SaveData
     public long idleChestLastEquipTick = 0;
     /// <summary>上次挂机 tick 时间（Unix 秒，离线补算兜底真源）。</summary>
     public long idleChestLastTickUtc = 0;
+    /// <summary>挂机宝箱累计已领取次数（仅统计/任务用，不再限制领取次数）。</summary>
+    public int idleChestClaimCount = 0;
+    /// <summary>上次收取时间（Unix 秒，冷却判定用）。</summary>
+    public long idleChestLastClaimUtc = 0;
+    /// <summary>【2026-12-25】本轮挂机累计时长（秒，0~最大挂机8小时 OfflineCapSeconds，领取成功后重计）。</summary>
+    public long idleChestAccumSeconds = 0;
 }
 
 [Serializable]

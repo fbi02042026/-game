@@ -18,8 +18,10 @@ public enum ToastTone
 }
 
 /// <summary>
-/// 全局提示 Toast（DontDestroyOnLoad）：深色半透明底板 + 文案。
+/// 全局提示 Toast（DontDestroyOnLoad）：金色九宫格提示框底板 + 一条或多条文案。
 /// 登录未勾协议、存档提示、商人关等屏幕浮字一律走这里 / UIManager.ShowToast。
+/// <para>【2026-12-15 主人拍板】底图统一换成 <c>UI/Art/Common/提示框</c>（已做九宫格），
+/// 奖励/普通不再分底板；同一底图内可叠多条文案一起展示（见 <see cref="_lines"/>）。</para>
 /// </summary>
 public class GlobalToastUI : MonoBehaviour
 {
@@ -29,13 +31,30 @@ public class GlobalToastUI : MonoBehaviour
     GameObject _root;
     RectTransform _rootRt;
     Vector2 _basePos;
-    // 【2026-11-09】普通 toast（含任务奖励汇总队列）整体上移 30 设计像素；
-    // 战斗飞字 ShowFlythrough 仍走 _basePos 原位。两个基准都在 Build 里一次算好，
-    // CoPlay 用 _toastBasePos、CoFlythrough 用 _basePos，不再各写偏移。
-    const float ToastLiftPx = 30f;
+    // 普通 toast（含任务奖励汇总队列）相对 _basePos 的偏移（设计像素）。
+    // 【2026-11-09】原 +30（上移）；【2026-12-15 主人「位置再偏下点」】改 -10（下移），
+    // 净下移 40px。战斗飞字 ShowFlythrough 仍走 _basePos 原位，两者互不影响。
+    const float ToastLiftPx = -10f;
+    /// <summary>【2026-12-15】入场从中间向两边展开：横向 scale 起点 / 时长（配淡入）。</summary>
+    const float ToastOpenScaleX = 0.12f;
+    const float ToastOpenSec = 0.22f;
     Vector2 _toastBasePos;
     Coroutine _co;
     Canvas _canvas;
+
+    // 【2026-12-15 主人拍板】所有普通 / 奖励 toast 统一用「提示框」九宫格图片当底图。
+    // sprite 走路径加载（项目铁律：56 字符 guid 一律路径加载，代码不依赖 prefab 的 sprite guid 引用）。
+    const string PlatePath = "UI/Art/Common/提示框";
+    Sprite _plateSprite;
+    Image.Type _defaultPlateType = Image.Type.Simple;
+
+    /// <summary>
+    /// 【2026-12-15 主人「如果有多条toast 放到一个底图下 一起展示」】当前这块底图里的文案行。
+    /// 同一批 / 短时间内连续到达的消息全部进这里，共用一个底板、一次淡入淡出，
+    /// 不再「后顶前」、也不再逐条排队上飘。上限 <see cref="MAX_LINES"/> 防刷屏。
+    /// </summary>
+    readonly List<string> _lines = new List<string>();
+    const int MAX_LINES = 5;
 
     public static bool IsShowing =>
         _instance != null && _instance._root != null && _instance._root.activeSelf;
@@ -53,7 +72,13 @@ public class GlobalToastUI : MonoBehaviour
         }
         if (_instance._cg != null) _instance._cg.alpha = 0f;
         if (_instance._root != null) _instance._root.SetActive(false);
-        if (_instance._rootRt != null) _instance._rootRt.anchoredPosition = _instance._toastBasePos;
+        if (_instance._rootRt != null)
+        {
+            _instance._rootRt.anchoredPosition = _instance._toastBasePos;
+            _instance._rootRt.localScale = Vector3.one;   // 展开动画中途被 Hide 时复位，防下次残留窄底图
+        }
+        // 底图里的多行一起作废：下次 Show 从干净的一组开始，不残留上一批文案
+        _instance._lines.Clear();
     }
 
     public static void Show(string msg) => Show(msg, false, ToastTone.Plain);
@@ -82,8 +107,7 @@ public class GlobalToastUI : MonoBehaviour
         // 一进城就跑，toast 会弹在还没退场的 Loading 上面。只挡显示时机，结算/发奖照旧。
         if (BattleLoadingOverlay.IsShowing)
         {
-            _heldMsg = msg;      // 同 CoPlay「后一条顶掉前一条」的既有语义，只留最后一条
-            _heldForce = force;
+            Hold(msg, force);   // 【12-15】多条一起攥着，收起后并入同一底图（原先只留最后一条）
             return;
         }
         // 【2026-11-14 主人报「这个字怎么在这出来了」】进关氛围横幅（BattleAmbienceBanner）
@@ -93,52 +117,109 @@ public class GlobalToastUI : MonoBehaviour
         // force（物品变动）也攥住，只延迟不吞，横幅收掉后照常看到。
         if (BattleAmbienceBanner.IsTextBannerShowing)
         {
-            _heldMsg = msg;
-            _heldForce = force;
+            Hold(msg, force);
             return;
         }
         Ensure().Play(msg);
     }
 
-    // ============ 【2026-11-06 主人拍板】任务奖励汇总 toast 排队播报 ============
-    // 连续多条任务同拍结算 → 排队逐条播：一条向上飘走淡出后，下一条从原位淡入；不许后顶前。
-    // 普通 Show / ShowPersona / Hide 的「后顶前」语义一行未改，队列只服务于任务奖励汇总。
+    // ============ 【2026-11-06 建 / 2026-12-15 改】任务奖励汇总 toast 攒批一起展示 ============
+    // 原为「排队逐条播：一条上飘淡出后下一条从原位淡入」；【12-15 主人拍板】改为多条进同一底图一起展示。
+    // 队列现在只承担<b>时机控制</b>：Loading / 进关横幅期间只入队，收掉后一次性并入当前底图，
+    // 不再一条一条播。普通 Show 在展示期间连续到达时也直接追加进同一底图。
     static readonly Queue<string> _queued = new Queue<string>();
     const int QUEUE_MAX = 8;   // 防刷屏：等待队列封顶
 
     /// <summary>
-    /// 排队播报一条汇总 toast（任务奖励明细专用）。固定走实例 Play：Plain 原文照发、
+    /// 汇总 toast 入队 / 直接并入底图（任务奖励明细专用）。Plain 原文照发、
     /// 不套 Persona 尾巴、不被 AnyBubbleShowing 压制，重绑相机也不丢。
-    /// 【2026-11-13 主人拍板】Loading 遮罩显示期间只入队、不起播（登录瞬间日常任务就结算，
-    /// 原先的汇总 toast 会压在还没退场的 Loading 上）；遮罩收掉后由 FlushHeldToast 冲刷队列。
-    /// 空闲（_co == null）时立即起播，否则只入队；CoPlay 收尾会自动接播下一条。
-    /// 已知边界：普通 toast 打断队列播报时，被顶掉的只是「正在播的那条」（后顶前语义不变），
-    /// 队列里剩余未播条目会在那条普通 toast 的 CoPlay 结束后接着播，信息不丢。
+    /// 【2026-11-13】Loading 遮罩显示期间只入队、不起播，遮罩收掉后由 FlushHeldToast 冲刷；
+    /// 【2026-11-14】进关氛围横幅期间同理，横幅销毁时由 OnTextBannerFinished 冲刷。
     /// </summary>
     public static void ShowQueued(string msg)
     {
         if (string.IsNullOrEmpty(msg)) return;
-        if (_queued.Count >= QUEUE_MAX) return;   // 队列满：丢弃后来的，不顶掉正在播的
-        _queued.Enqueue(msg);
-        if (BattleLoadingOverlay.IsShowing) return;   // 等 Loading 收起再播，不盖遮罩
-        if (_instance == null || _instance._co == null)
-            PlayNextQueued();
+        if (BattleLoadingOverlay.IsShowing || BattleAmbienceBanner.IsTextBannerShowing)
+        {
+            if (_queued.Count >= QUEUE_MAX) return;   // 队列满：丢弃后来的
+            _queued.Enqueue(msg);
+            return;
+        }
+        Ensure().Play(msg);   // 单条替换展示（不在当前 toast 上追加行）
     }
 
-    /// <summary>出队一条走实例 Play；队列空 / Loading 未收则什么也不做（队列留着等冲刷）。
-    /// ShowQueued 起播、CoPlay 收尾、FlushHeldToast 冲刷共用。</summary>
+    /// <summary>把攒下的队列接播为新的一批（共用一次淡入淡出）；时机不对或当前已有 toast 展示则原样留着。
+    /// ShowQueued 之外的冲刷点、CoPlay/CoFlythrough 收尾共用。</summary>
     static void PlayNextQueued()
     {
         if (BattleLoadingOverlay.IsShowing) return;   // 队列原样留着，遮罩收掉后再播
         // 【2026-11-14】进关氛围横幅展示期间不起播，队列留着（横幅销毁时 OnTextBannerFinished 接播）
         if (BattleAmbienceBanner.IsTextBannerShowing) return;
         if (_queued.Count == 0) return;
-        Ensure().Play(_queued.Dequeue());
+        var inst = Ensure();
+        // 【2026-12-16 主人拍板「toast 尽量一次出现，不要出现一次后还往上加一条字」】
+        // 已有 toast 正在展示：不往当前底图追加行，留到它收尾（CoPlay/CoFlythrough）再接播
+        if (inst._co != null && inst._root != null && inst._root.activeSelf) return;
+        var msgs = _queued.ToArray();
+        _queued.Clear();
+        inst.PlayBatch(msgs);   // 整批一次出现（替换旧内容，不叠到已展示的底图上）
     }
 
-    /// <summary>攥住的 toast（Loading 期间来的），等遮罩收掉后冲刷。</summary>
-    static string _heldMsg;
+    /// <summary>攥住的 toast（Loading / 横幅期间来的），等遮罩收掉后冲刷。
+    /// 【2026-12-15】由单条改为攒批：期间来的多条一起并入同一底图。</summary>
+    static readonly List<string> _heldMsgs = new List<string>();
     static bool _heldForce;
+
+    static void Hold(string msg, bool force)
+    {
+        if (_heldMsgs.Count >= MAX_LINES) _heldMsgs.RemoveAt(0);
+        _heldMsgs.Add(msg);
+        _heldForce |= force;   // 任一条 force 就整批放行
+    }
+
+    // ===== 【2026-12-27 主人要求】获得奖励弹窗（RewardPopupUI）开着时不叠 toast =====
+    // 例：挂机领奖 → 经验升级 → 「升级了！右侧有新的天赋可以解锁」原本会压在奖励窗上；
+    // 改为先攥住，等奖励窗关掉（RewardPopupUI.Hide）再弹。
+    static readonly List<string> _afterPopupMsgs = new List<string>();
+
+    /// <summary>在获得奖励弹窗关闭后再弹的 toast：弹窗已开 → 直接攥住；
+    /// 弹窗本帧稍后才打开（如领取经验时先结算升级、再 Show 弹窗）→ 等一帧再判。</summary>
+    public static void ShowAfterRewardPopup(string msg)
+    {
+        if (string.IsNullOrEmpty(msg)) return;
+        if (RewardPopupUI.IsShowing) { HoldAfterPopup(msg); return; }
+        Ensure().StartCoroutine(CoShowAfterRewardPopup(msg));
+    }
+
+    static void HoldAfterPopup(string msg)
+    {
+        if (_afterPopupMsgs.Count >= MAX_LINES) _afterPopupMsgs.RemoveAt(0);
+        _afterPopupMsgs.Add(msg);
+    }
+
+    static IEnumerator CoShowAfterRewardPopup(string msg)
+    {
+        yield return null;   // 等本帧末尾（领奖结算 → RewardPopupUI.Show）落定
+        if (RewardPopupUI.IsShowing) { HoldAfterPopup(msg); yield break; }
+        if (_afterPopupMsgs.Count > 0)
+        {
+            HoldAfterPopup(msg);
+            FlushAfterRewardPopup();
+            yield break;
+        }
+        Show(msg);
+    }
+
+    /// <summary>奖励弹窗关闭（RewardPopupUI.Hide）后冲刷攥住的 toast；若已连着开了下一个弹窗则继续攥着。</summary>
+    public static void FlushAfterRewardPopup()
+    {
+        if (_afterPopupMsgs.Count == 0) return;
+        if (RewardPopupUI.IsShowing) return;
+        var msgs = _afterPopupMsgs.ToArray();
+        _afterPopupMsgs.Clear();
+        Ensure().PlayBatch(msgs);
+    }
+
     /// <summary>【2026-11-13】延迟冲刷协程（等开场铺垫走完再放 toast），域重载清。</summary>
     static Coroutine _flushCo;
 
@@ -146,8 +227,9 @@ public class GlobalToastUI : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetHeldToast()
     {
-        _heldMsg = null;
+        _heldMsgs.Clear();
         _heldForce = false;
+        _afterPopupMsgs.Clear();
         _flushCo = null;
     }
 
@@ -159,7 +241,7 @@ public class GlobalToastUI : MonoBehaviour
     /// 其它场景给 1.2s 基础缓冲，先让玩家看到新画面）再放。
     /// 若此刻又有新的一场 Loading 开着（连续切场景），沿原语义本次不放。
     /// </summary>
-    /// <summary>【2026-11-06】进程级静态队列跨 Play 残留，与 _heldMsg 同口径：启动时清掉。</summary>
+    /// <summary>【2026-11-06】进程级静态队列跨 Play 残留，与 _heldMsgs 同口径：启动时清掉。</summary>
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetQueuedToast()
     {
@@ -168,16 +250,16 @@ public class GlobalToastUI : MonoBehaviour
 
     public static void FlushHeldToast()
     {
-        var msg = _heldMsg;
+        var msgs = _heldMsgs.ToArray();
         var force = _heldForce;
-        bool hasHeld = !string.IsNullOrEmpty(msg);
-        _heldMsg = null;
+        bool hasHeld = msgs.Length > 0;
+        _heldMsgs.Clear();
         _heldForce = false;
         if (BattleLoadingOverlay.IsShowing) return;   // 连续切场景：沿原语义本次不放
         var inst = Ensure();
         // 新冲刷顶掉旧冲刷（旧协程还没放的 held 沿原「本次不放」语义丢弃；队列是静态的，不丢）
         if (_flushCo != null) inst.StopCoroutine(_flushCo);
-        _flushCo = inst.StartCoroutine(CoFlushAfterIntro(msg, force, hasHeld));
+        _flushCo = inst.StartCoroutine(CoFlushAfterIntro(msgs, force, hasHeld));
     }
 
     /// <summary>
@@ -187,16 +269,16 @@ public class GlobalToastUI : MonoBehaviour
     /// </summary>
     public static void OnTextBannerFinished()
     {
-        if (_heldMsg != null)
+        if (_heldMsgs.Count > 0)
         {
-            var msg = _heldMsg;
+            var msgs = _heldMsgs.ToArray();
             var force = _heldForce;
-            _heldMsg = null;
+            _heldMsgs.Clear();
             _heldForce = false;
-            Show(msg, force);
+            Ensure().PlayBatch(msgs, force);   // 攥住的多条一次性并入同一底图
         }
-        if (_queued.Count > 0 && (_instance == null || _instance._co == null))
-            PlayNextQueued();
+        // 【2026-12-15】队列里的汇总 toast 也并入同一块底图；队列空则直接返回。
+        PlayNextQueued();
     }
 
     /// <summary>
@@ -205,7 +287,7 @@ public class GlobalToastUI : MonoBehaviour
     ///    等它演完（可点击跳过，15s 超时兜底防卡死）——toast 不得抢在它前面；
     /// ③ 章节卡淡出后再缓 0.8s。等待期间又开新 Loading 则放弃（原「本次不放」语义）。
     /// </summary>
-    static IEnumerator CoFlushAfterIntro(string msg, bool force, bool hasHeld)
+    static IEnumerator CoFlushAfterIntro(string[] msgs, bool force, bool hasHeld)
     {
         float t = 0f;
         while (t < 1.2f)
@@ -236,11 +318,10 @@ public class GlobalToastUI : MonoBehaviour
             t += Time.unscaledDeltaTime;
             yield return null;
         }
-        if (hasHeld) Show(msg, force);
-        // Loading 期间只入队的汇总 toast 在这里起播；若此刻有普通 toast 正在播，
-        // 队列留给它 CoPlay 收尾时接播（后顶前语义不变），信息不丢。
-        if (_queued.Count > 0 && (_instance == null || _instance._co == null))
-            PlayNextQueued();
+        if (hasHeld) Ensure().PlayBatch(msgs, force);   // 攥住的多条一次性并入同一底图
+        // 【2026-12-15】Loading 期间攒下的汇总 toast 也并入同一块底图（多条一起显示），
+        // 不再「等当前播完再逐条接播」；队列空时 PlayNextQueued 直接返回。
+        PlayNextQueued();
     }
 
     /// <summary>
@@ -340,13 +421,21 @@ public class GlobalToastUI : MonoBehaviour
         _rootRt.anchorMin = new Vector2(0.5f, 0.55f);
         _rootRt.anchorMax = new Vector2(0.5f, 0.55f);
         _rootRt.pivot = new Vector2(0.5f, 0.5f);
-        _rootRt.sizeDelta = new Vector2(560f, 72f);
+        // 【2026-12-15 主人「toast 的底图有点小」】560×72 → 640×88（宽 +14%、高 +22%）。
+        // 奖励底板是 Sliced 九宫格，放大不拉伸描边；字号/颜色/位置一概不动。
+        _rootRt.sizeDelta = new Vector2(640f, 88f);
         _basePos = new Vector2(0f, 20f);
         _toastBasePos = _basePos + new Vector2(0f, ToastLiftPx);
         _rootRt.anchoredPosition = _basePos;
         var plate = _root.GetComponent<Image>();
-        plate.color = new Color(0.08f, 0.07f, 0.1f, 0.6f);
+        _defaultPlateType = plate.type;
         plate.raycastTarget = false;
+        // 【2026-12-15】统一「提示框」九宫格底图；路径加载，缺失时回落原黑底不影响功能。
+        if (_plateSprite == null)
+            _plateSprite = Resources.Load<Sprite>(PlatePath);
+        plate.sprite = _plateSprite;
+        plate.type = _plateSprite != null ? Image.Type.Sliced : _defaultPlateType;
+        plate.color = _plateSprite != null ? Color.white : new Color(0.08f, 0.07f, 0.1f, 0.6f);
         _cg = _root.GetComponent<CanvasGroup>();
         _cg.blocksRaycasts = false;
         _cg.interactable = false;
@@ -356,8 +445,9 @@ public class GlobalToastUI : MonoBehaviour
         var trt = textGo.GetComponent<RectTransform>();
         trt.anchorMin = Vector2.zero;
         trt.anchorMax = Vector2.one;
-        trt.offsetMin = new Vector2(16f, 8f);
-        trt.offsetMax = new Vector2(-16f, -8f);
+        // 底板放大后文字内边距同比加大，视觉上仍留同样的"呼吸空间"
+        trt.offsetMin = new Vector2(20f, 12f);
+        trt.offsetMax = new Vector2(-20f, -12f);
         _label = textGo.GetComponent<Text>();
         _label.font = GameFonts.GetChinese();
         if (_label.font == null)
@@ -372,14 +462,61 @@ public class GlobalToastUI : MonoBehaviour
         _root.SetActive(false);
     }
 
+    /// <summary>【2026-12-16 主人拍板「toast 尽量一次出现」】单条新消息替换当前底图文案并重播一次，
+    /// 不在已展示的 toast 上追加行。</summary>
     void Play(string msg)
     {
         if (_label == null || _root == null) Build();
+        _lines.Clear();
+        AppendLine(msg);
+        RestartPlay();
+    }
+
+    /// <summary>把攒住的一批消息作为一次新 toast 展示（只起一次协程，不追加到旧内容上）。
+    /// <paramref name="force"/> 沿用 Show 语义：非 force 且此刻有对话 / 气泡则整批跳过。</summary>
+    void PlayBatch(string[] msgs, bool force = true)
+    {
+        if (msgs == null || msgs.Length == 0) return;
+        if (!force && AnyBubbleShowing) return;
+        if (_label == null || _root == null) Build();
+        _lines.Clear();
+        for (int i = 0; i < msgs.Length; i++) AppendLine(msgs[i]);
+        RestartPlay();
+    }
+
+    /// <summary>追加一行；超过 <see cref="MAX_LINES"/> 挤掉最早一行，防止刷屏把底板撑到封顶。</summary>
+    void AppendLine(string msg)
+    {
+        if (string.IsNullOrEmpty(msg)) return;
+        if (_lines.Count >= MAX_LINES) _lines.RemoveAt(0);
+        _lines.Add(msg);
+        RefreshLines();
+    }
+
+    /// <summary>按当前行集合重排文本与底图高度；顺带把可能被战斗飞字改过的字号/颜色锁回普通 toast。</summary>
+    void RefreshLines()
+    {
+        _label.text = string.Join("\n", _lines);
+        _label.alignment = TextAnchor.MiddleCenter;   // 多行各自按自身宽度居中（沿用 11-13 口径）
+        _label.fontSize = 28;
+        _label.color = new Color(1f, 0.94f, 0.72f, 1f);
+        if (_rootRt != null)
+        {
+            var sd = _rootRt.sizeDelta;
+            // 钳到 400 封顶：防首帧画布矩形未就绪时 preferredHeight 算出天量值
+            sd.y = Mathf.Clamp(_label.preferredHeight + 20f, 88f, 400f);
+            _rootRt.sizeDelta = sd;
+        }
+    }
+
+    /// <summary>起播 / 追加消息后重启整批协程；不在这里改文案，避免和 AppendLine 两处写文本。</summary>
+    void RestartPlay()
+    {
         var canvas = GetComponent<Canvas>();
         if (canvas != null)
             UICanvasSetup.ApplyPopup(canvas, GameConfig.UiSort.Toast);
         if (_co != null) StopCoroutine(_co);
-        _co = StartCoroutine(CoPlay(msg));
+        _co = StartCoroutine(CoPlay());
     }
 
     void PlayFlythrough(string msg)
@@ -392,41 +529,47 @@ public class GlobalToastUI : MonoBehaviour
         _co = StartCoroutine(CoFlythrough(msg));
     }
 
-    IEnumerator CoPlay(string msg)
+    /// <summary>
+    /// 【2026-12-15】整批展示：文案由 <see cref="_lines"/> 提供（AppendLine 已排好版），
+    /// 一块底图、一次淡入淡出。新消息在停留期到达时只重置计时、不重新淡入，避免整块闪烁。
+    /// </summary>
+    IEnumerator CoPlay()
     {
-        _label.text = msg;
-        // 【2026-11-13 主人拍板】任务名 / 奖励两行都要居中：每次起播把对齐锁回 MiddleCenter
-        //（UGUI Text 多行时每行各自按自身宽度居中），字号仍是 Build 里的 28，一个字没改。
-        _label.alignment = TextAnchor.MiddleCenter;
-        // 【2026-10-18 修「登录欢迎语换行别扭」】底板原固定 72 高，两行文案会上下溢出底板。
-        // 宽度不变，按文字实际高度自动加高底板；单行提示 preferredHeight+16 不足 72，维持原样。
-        if (_rootRt != null)
-        {
-            var sd = _rootRt.sizeDelta;
-            // 钳到 400 封顶：防首帧画布矩形未就绪时 preferredHeight 算出天量值
-            sd.y = Mathf.Clamp(_label.preferredHeight + 16f, 72f, 400f);
-            _rootRt.sizeDelta = sd;
-        }
+        // 已在稳定展示（含停留期）→ 追加消息不重播淡入；淡出中 / 未显示 → 正常淡入。
+        bool wasVisible = _root.activeSelf && _cg != null && _cg.alpha > 0.5f;
+
         var plate = _root.GetComponent<Image>();
         if (plate != null)
-            plate.color = new Color(0.08f, 0.07f, 0.1f, 0.6f);
+        {
+            plate.sprite = _plateSprite;
+            plate.type = _plateSprite != null ? Image.Type.Sliced : _defaultPlateType;
+            plate.color = _plateSprite != null ? Color.white : new Color(0.08f, 0.07f, 0.1f, 0.6f);
+        }
         _root.SetActive(true);
         _root.transform.SetAsLastSibling();
         if (_rootRt != null) _rootRt.anchoredPosition = _toastBasePos;
 
-        _cg.alpha = 0f;
         float t = 0f;
-        const float fadeIn = 0.15f;
-        while (t < fadeIn)
+        if (!wasVisible)
         {
-            t += Time.unscaledDeltaTime;
-            _cg.alpha = Mathf.Clamp01(t / fadeIn);
-            yield return null;
+            // 【2026-12-15 主人「弹出时从中间向两边展开」】pivot 居中，横向 scale 从 0.12 拉到 1；
+            // 淡入与展开同步。追加消息（wasVisible）不重播，避免整块抖一下。
+            _cg.alpha = 0f;
+            if (_rootRt != null) _rootRt.localScale = new Vector3(ToastOpenScaleX, 1f, 1f);
+            while (t < ToastOpenSec)
+            {
+                t += Time.unscaledDeltaTime;
+                float u = Mathf.Clamp01(t / ToastOpenSec);
+                _cg.alpha = u;
+                if (_rootRt != null) _rootRt.localScale = new Vector3(Mathf.Lerp(ToastOpenScaleX, 1f, u), 1f, 1f);
+                yield return null;
+            }
         }
         _cg.alpha = 1f;
+        if (_rootRt != null) _rootRt.localScale = Vector3.one;   // 复位，防下次复用残留缩放
 
-        // 【2026-10-08 主人拍板】战斗内提示字（「获得 XXX」/「抽中 XXX」…）一闪而过看不清
-        // → **停留时长 ×2**（1s → 2s）。淡入 / 淡出是过场动画，保持原速，只把「看得见的时间」翻倍。
+        // 【2026-10-08 主人拍板】战斗内提示字一闪而过看不清 → 停留时长 ×2（1s → 2s）。
+        // 【2026-12-15】多条共用同一块底图，停留计时从最后一条到达时重算，到时整批一起淡出。
         yield return new WaitForSecondsRealtime(2f);
 
         // 往上飘并淡出
@@ -447,8 +590,9 @@ public class GlobalToastUI : MonoBehaviour
         _cg.alpha = 0f;
         if (_rootRt != null) _rootRt.anchoredPosition = _toastBasePos;
         _root.SetActive(false);
+        _lines.Clear();
         _co = null;
-        PlayNextQueued();   // 【2026-11-06】coroutine 收尾：队列非空就接播下一条（上飘淡出后从原位淡入）
+        PlayNextQueued();   // 收尾时队列非空 → 整批一次性并入新底图（12-15 起不再逐条播）
     }
 
     IEnumerator CoFlythrough(string msg)
@@ -462,7 +606,12 @@ public class GlobalToastUI : MonoBehaviour
         _label.fontSize = 34;
         _label.color = new Color(1f, 0.88f, 0.38f, 1f);
         if (plate != null)
+        {
+            // 【2026-12-14】飞字沿用原黑底、不走奖励底板：与 CoPlay 共用 plate，先清掉可能的奖励 sprite。
+            plate.sprite = null;
+            plate.type = _defaultPlateType;
             plate.color = new Color(0.06f, 0.05f, 0.08f, 0.42f);
+        }
 
         _root.SetActive(true);
         _root.transform.SetAsLastSibling();
@@ -525,6 +674,6 @@ public class GlobalToastUI : MonoBehaviour
         if (plate != null) plate.color = normalPlateColor;
         _root.SetActive(false);
         _co = null;
-        PlayNextQueued();   // 【2026-11-06】coroutine 收尾：队列非空就接播下一条（上飘淡出后从原位淡入）
+        PlayNextQueued();   // 【2026-12-15】收尾时队列非空 → 整批并入新底图（不再逐条上飘淡入）
     }
 }

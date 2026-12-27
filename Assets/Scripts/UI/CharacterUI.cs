@@ -13,6 +13,14 @@ public partial class CharacterUI : MonoBehaviour, ITownPage
     public static CharacterUI Instance { get; private set; }
     public MainNavTab Tab => MainNavTab.Character;
 
+    /// <summary>【2026-12-24 显式穿戴体系】换装/抽奖发装后刷新角色页随身仓库（仅页面在屏时）；
+    /// 未打开时空操作，下次 ShowPage 自然读到新数据。</summary>
+    public static void RefreshBagIfOpen()
+    {
+        if (Instance != null && Instance.gameObject.activeInHierarchy)
+            Instance.RefreshBag();
+    }
+
     const float TopReserve = 120f;
     const float BottomReserve = 150f;
 
@@ -131,6 +139,10 @@ public partial class CharacterUI : MonoBehaviour, ITownPage
     bool _portraitFlipped;
     bool _bagEventsWired;
     int _bagPage;
+    /// <summary>背包页码标签「第X/3页」（2026-12-24 三页逐格解锁新增；2026-12-26 改绑预制体 yeshu 下 Text）。</summary>
+    Text _bagPageLabel;
+    /// <summary>页码底框 yeshu 存在但缺 Text（已报过错，避免每次 RefreshBag 重复刷错）。</summary>
+    bool _bagPageLabelMissing;
     /// <summary>2026-10-24 主人拍板：随身仓库排序开关。false=默认获得顺序；true=整理态（同类聚拢+稀有度高的在前）。</summary>
     bool _bagSortedByRarity;
     GameObject _bagTapLayer;
@@ -156,8 +168,12 @@ public partial class CharacterUI : MonoBehaviour, ITownPage
     const int WideBackpackColumns = 8;
     /// <summary>角色页背包网格显示的解锁行数：4 显示行里下 2 行上锁。</summary>
     const int WideBackpackUnlockedRows = 2;
-    /// <summary>翻页按钮在 BackpackPanel 内的纵坐标（GridContainer 下方那条空档）。</summary>
-    const float BagPageButtonY = -184f;
+    /// <summary>
+    /// 翻页按钮（◀/▶）与体力药水条目在 BackpackPanel 内的纵坐标（居中锚点）。
+    /// 2026-12-25：面板上移并拉高（预制体 715×476，底边 160），箭头压在格子和下边框之间的空档：
+    /// 格区底 y=101、箭头占 44~88（上留 13）、底边框九宫格 32 厚（下留 12）。
+    /// </summary>
+    const float BagPageButtonY = -172f;
 
     void Awake()
     {
@@ -300,8 +316,6 @@ public partial class CharacterUI : MonoBehaviour, ITownPage
         TownHeroCostumePreview.EnsureOn(this)?.Hide();
         if (!gameObject.activeSelf) return;
         gameObject.SetActive(false);
-        // 【2026-12-09】角色页关闭后刷新主界面战斗力（换装后回主界面，数字要跟上）
-        if (GuildHallUI.Instance != null) GuildHallUI.RefreshAllHudStatic();
         // 顶栏交还（与 ShowPage 的 SetTopBarVisible(false) 成对）：下一页 ShowPage 也会点亮，
         // 这里还原是防「离开角色页后顶栏一直不见」的兜底路径。
         Transform hall = GuildHallUI.Instance != null ? GuildHallUI.Instance.transform : transform.root;

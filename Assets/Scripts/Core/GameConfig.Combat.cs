@@ -80,6 +80,12 @@ public static partial class GameConfig
         /// </summary>
         public const int TownJobConfirm = TownPopup + 20;
         /// <summary>
+        /// 从城镇弹窗（如史莱姆农场 TownPopup=900）点「!」打开的抽奖概率公示弹窗（复用 DraftOddsPopup 预制体）：
+        /// 必须严格高于 TownJobConfirm(920)，否则被农场弹窗整片压住 / 点击射线被全屏 Dim 吃掉；低于 Toast(11000)。
+        /// 仅农场调用 <see cref="UI.DraftOddsPopupUI.ToggleWith"/> 传入本层；局内 / 酒馆公示仍走默认 DraftOddsPopup(310)。
+        /// </summary>
+        public const int TownOddsPopup = TownPopup + 25;
+        /// <summary>
         /// 战斗关卡图（BattleStageMapUI / 石墩地图，当前流程 dormant）：
         /// 【2026-12-13 战斗段下移】880 → 250，压过 HUD(130)/击败字(135)，低于抽奖面板(300)。
         /// ⚠ 与旧值相比有一处关系变更：原 880 低于 HUD(950)，现 250 高于 HUD(130) —— 关卡图是全屏选择界面，盖住 HUD 合理，实机验收确认。
@@ -165,6 +171,11 @@ public static partial class GameConfig
         /// ⚠ 与预制体粒子 Sorting Order 耦合：画布=355 →「界面下」粒子 354、「界面上」粒子 356（随本次改造同步）。
         /// </summary>
         public const int BattleResult = 355;
+        /// <summary>
+        /// 【2026-12-15 主人拍板「新功能开启是单独的界面」】新功能开启独立弹窗（FeatureUnlockPopupUI）：
+        /// 独立 Canvas，盖过战斗结果(355)与其界面粒子(356)，低于分享(360)/结算(365)/升级窗(996)。
+        /// </summary>
+        public const int FeatureUnlockPopup = 358;
         /// <summary>
         /// 通用分享界面（SharePanelUI，2026-10-25 主人拍板）：盖过战斗结果(355)（从胜利界面点「分享」弹出）、
         /// 低于结算面板(365)。预制体 meta 的 sortingOrder 由 ApplyPopup 覆盖到此值（meta 原写 985，随本次同步为 355）。
@@ -309,6 +320,15 @@ public static partial class GameConfig
 
     [Header("基础属性（对齐数值表·玩家 Lv1）")]
     public const float BASE_MOVE_SPEED = 0.96f;
+    /// <summary>
+    /// 【2026-12-20 主人「整体战斗节奏加快 50%」→ 1.5；2026-12-23 主人拍板定 2.0】
+    /// 全局战斗节奏倍率（观感加速，真源只此一处）：
+    /// ① UnitBase.GetAttackCooldown 全体单位（我方+敌方）攻速 ×本值；
+    /// ② Monster.Init 怪物移速 ×本值（入场走速同吃）；
+    /// ③ WavePlanner 出海 stagger ÷本值；④ 波流式衔接间隔 ÷本值。
+    /// 想回调节奏只改这里；1f = 恢复改前（12-20 前）。
+    /// </summary>
+    public const float BATTLE_PACE_MUL = 2f;
     /// <summary>进战斗后首波刷怪延迟（秒）</summary>
     public const float FIRST_WAVE_SPAWN_DELAY = 1.5f;
     /// <summary>
@@ -1590,12 +1610,27 @@ public static partial class GameConfig
 
     /// <summary>
     /// 活动副本（金币/徽记）难度属性倍率（2026-10-23 主人拍板）：每档 ×1.5 → 1.0 / 1.5 / 2.25。
+    /// 现仅用于羁绊副本固定噩梦档；资源副本 2026-12-27 改走 <see cref="GetResourceDungeonDifficultyStatScale"/>。
     /// 无限裂隙不选难度（层数曲线 +7%/层），天然不适用本表；主线仍走 <see cref="GetDifficultyStatScale"/>。
     /// </summary>
     public static float GetActivityDifficultyStatScale(int diff)
     {
         if (diff >= 2) return 2.25f;   // 1.5 × 1.5
         if (diff == 1) return 1.5f;
+        return 1f;
+    }
+
+    /// <summary>
+    /// 【2026-12-27 主人拍板「初中高三个差距有点大，中的应该在初和高之间的中间值」】
+    /// 资源副本（金币/徽记/卷轴/礼物）难度属性倍率：1.0 / 1.1 / 1.2，
+    /// 与主难度差异（每波精英 0~2 / +1 / +2）配合，使三档敌方战力近似等比、中级落在初高正中。
+    /// 唯一消费方 = BattleManager.State.DifficultyStatScale 与 EnemyPowerCalc.ContextDifficultyScale；
+    /// 羁绊副本仍走 <see cref="GetActivityDifficultyStatScale"/>（固定噩梦 ×2.25），行为不变。
+    /// </summary>
+    public static float GetResourceDungeonDifficultyStatScale(int diff)
+    {
+        if (diff >= 2) return 1.20f;
+        if (diff == 1) return 1.10f;
         return 1f;
     }
 

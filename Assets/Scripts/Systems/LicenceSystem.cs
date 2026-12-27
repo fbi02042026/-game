@@ -15,6 +15,18 @@ public static class LicenceSystem
     /// </summary>
     public static event System.Action<int, int> Passed;
 
+    /// <summary>
+    /// 【2026-12-20 主人拍板「先把执照功能隐藏，等能看了再开放」】
+    /// 执照功能总门：微信激励视频广告位 ID 配置好（流量主开通后填 WeChatMiniGameConfig.RewardedAdUnitId）才开放。
+    /// 原因：B 档 / S 档考核报名条件要求「累计观看广告 ≥3 / ≥8 条」，广告位未配置时正式包广告通道恒断，
+    /// 玩家战力/章节再够也会被 Toast 拦死且无替代通道 —— 入口先隐藏，避免「看得见却报不了名」。
+    /// 填上真实 adUnitId 后本属性自动翻 true，两端入口（主界面左列 / 角色页右列）自动恢复，无需再改代码。
+    /// </summary>
+    public static bool FeatureOpen
+    {
+        get { return !string.IsNullOrEmpty(WeChatMiniGameConfig.RewardedAdUnitId); }
+    }
+
     /// <summary>当前执照下标（0=F … 6=S）。读存档，无存档回落 0。</summary>
     public static int Current
     {
@@ -99,7 +111,9 @@ public static class LicenceSystem
 
     /// <summary>
     /// 下一档考核是否可报名（2026-12-11 主人「战力达到多少 / 通关了哪关 / 进度消耗条件」）：
-    /// ① 只准考下一档（顺序锁）② 战力门槛（城镇口径 PowerCalc.TownPlayerPower，与主界面战力同源）
+    /// ① 只准考下一档（顺序锁）② 战力门槛（城镇出战总战力 <see cref="PowerCalc.TownTeamPower"/>：
+    /// 主角含装备 + 上阵技能 + 队伍佣兵，与冒险页「战力 N」/「推荐战力」对比同一口径 —— 2026-12-27 自检从
+    /// 主角单人 TownPlayerPower 统一过来，避免同屏两个「战力」数字互相打架；考核战本身也带技能与佣兵入场）
     /// ③ 真通关章节（SaveData.HasTrulyClearedChapter）④ 进度消耗条件（累计钻石 / 累计广告 / 累计获得佣兵，读存档统计）。
     /// 数据全在 LicenceDefs 表，改表即改门槛，逻辑零改动。
     /// </summary>
@@ -107,7 +121,7 @@ public static class LicenceSystem
     {
         if (!HasNext) return false;
         var e = LicenceDefs.Of(NextIndex);
-        if (e.PowerRequired > 0 && PowerCalc.TownPlayerPower() < e.PowerRequired) return false;
+        if (e.PowerRequired > 0 && PowerCalc.TownTeamPower() < e.PowerRequired) return false;
         var data = SaveSystem.Instance?.Data;
         if (data != null && e.ChapterRequired > 0 && !data.HasTrulyClearedChapter(e.ChapterRequired)) return false;
         if (data != null && e.CostKind != LicenceDefs.CostNone && CostProgress(data, e) < e.CostAmount) return false;
@@ -119,8 +133,8 @@ public static class LicenceSystem
     {
         if (!HasNext) return "已是最高级执照";
         var e = LicenceDefs.Of(NextIndex);
-        if (e.PowerRequired > 0 && PowerCalc.TownPlayerPower() < e.PowerRequired)
-            return $"战力不足：当前 {PowerCalc.TownPlayerPower()} / 需要 {e.PowerRequired}";
+        if (e.PowerRequired > 0 && PowerCalc.TownTeamPower() < e.PowerRequired)
+            return $"战力不足：当前 {PowerCalc.TownTeamPower()} / 需要 {e.PowerRequired}";
         var data = SaveSystem.Instance?.Data;
         if (data != null && e.ChapterRequired > 0 && !data.HasTrulyClearedChapter(e.ChapterRequired))
             return $"需通关第 {e.ChapterRequired} 章才能报考";

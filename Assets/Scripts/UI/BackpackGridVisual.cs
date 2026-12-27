@@ -97,6 +97,10 @@ public static class BackpackGridVisual
         /// <summary>展示位类型（2026-11-05 根治）：None=0 = 非展示位/不缩放；倍率见 IconScaleByKind。</summary>
         public DisplayIconKind displayIconKind;
 
+        /// <summary>【2026-12-24 显式穿戴体系】角色页随身仓库的未穿戴装备格点击回调（弹「装上/替换」）。
+        /// 非空时该格开射线、挂 Button 走此回调，不挂 BattleBackpackItemDrag（角色页装备格不可拖拽）。</summary>
+        public System.Action onClick;
+
         public bool IsItem => item != null;
         public bool IsDisplay => !string.IsNullOrEmpty(displayName);
     }
@@ -105,7 +109,8 @@ public static class BackpackGridVisual
     // 战斗侧 3 张图原身在 Assets/Art/UI/... 下，是 BattleUI.prefab 里直接引用（GUID 直连），
     // 运行时代码侧 Resources.Load 取不到，所以在 Assets/Resources/UI/Battle 下放了同名副本。
     // 加载失败一律返回 null，调用方保留原来的纯色块兜底（颜色/尺寸/层级都不动）。
-    const string CellBgRes = "UI/Battle/装备格";
+    // 【2026-12-27 主人口径】背包格底图统一走默认道具图标框（无品质道具/空白格用这个；
+    // 有品质的装备仍由 EquipRarityRim 描边表达档位，不走方框图，避免跨格装备留空）。
     const string PanelBgRes = "UI/Battle/恢复底框";
     const string GridBgRes = "UI/Battle/图层 8";
 
@@ -131,10 +136,10 @@ public static class BackpackGridVisual
         return _fragmentIcon;
     }
 
-    /// <summary>格子底图：与战斗预制体 GridContainer/Cell_x_y/CellBg 同款（装备格.png）。</summary>
+    /// <summary>格子底图（唯一出口）：统一走主人 2026-12-27 的道具图标框，替代旧「装备格.png」。</summary>
     public static Sprite CellBgSprite()
     {
-        if (_cellBgSprite == null) _cellBgSprite = Resources.Load<Sprite>(CellBgRes);
+        if (_cellBgSprite == null) _cellBgSprite = EquipRarityFrame.DefaultIconFrame();
         return _cellBgSprite;
     }
 
@@ -333,7 +338,7 @@ public static class BackpackGridVisual
 
             // 道具恒开射线（要点开「使用/丢弃」浮层）；展示位开射线但只弹告知（不可使用/丢弃/拖拽）；
             // 拖拽本身仍只在开箱整理阶段生效
-            bool interactive = enableDrag || isItem || p.IsDisplay;
+            bool interactive = enableDrag || isItem || p.IsDisplay || p.onClick != null;
             if (interactive)
             {
                 if (iconImg != null) iconImg.raycastTarget = true;
@@ -345,7 +350,17 @@ public static class BackpackGridVisual
                 }
                 hostImg.raycastTarget = true;
 
-                if (p.IsDisplay)
+                if (p.onClick != null)
+                {
+                    // 【2026-12-24 显式穿戴体系】角色页未穿戴装备格：点开弹「装上/替换」，不可拖拽。
+                    var btn = go.GetComponent<Button>();
+                    if (btn == null) btn = go.AddComponent<Button>();
+                    btn.transition = Selectable.Transition.None;
+                    btn.onClick.RemoveAllListeners();
+                    var cb = p.onClick;
+                    btn.onClick.AddListener(() => cb?.Invoke());
+                }
+                else if (p.IsDisplay)
                 {
                     // 【2026-10-21 主人需求「可以查看但是不能使用」】展示位只弹通用告知框看说明，
                     // 不挂 BattleBackpackItemDrag → 没有拖拽、没有使用/丢弃浮层，天然不可用。
@@ -354,8 +369,9 @@ public static class BackpackGridVisual
                     btn.transition = Selectable.Transition.None;
                     btn.onClick.RemoveAllListeners();
                     string dispTitle = p.displayName, dispInfo = p.displayInfo;
+                    // 【2026-12-27 主人拍板】所有道具图标点开的告知窗统一走道具专用排版（标题上提/按钮下压）
                     btn.onClick.AddListener(() =>
-                        StaminaConfirmPopup.ShowNotice(dispTitle, dispInfo, "知道了", null));
+                        StaminaConfirmPopup.ShowItemNotice(dispTitle, dispInfo, "知道了", null));
                 }
                 else
                 {

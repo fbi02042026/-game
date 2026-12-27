@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
@@ -509,62 +510,44 @@ public static class PlayerJobDefs
     }
 
     /// <summary>
-    /// 【2026-12-03 地图棋子】按职业生成"开局实际会穿"的主/副手展示实例：
-    /// 先走 <see cref="CreateStartupOverrideWeapon"/>（冠军/暮火/里程等专属覆盖），
-    /// 没有才用 101 佣兵起步套模板生成白装。只生成实例，<b>不写存档、不碰 BattleBagSystem</b>。
-    /// <para>与 <see cref="ApplyForBattle"/> 的优先级保持一致：地图首次进图看到的就是下一场战斗的开局装备。</para>
+    /// 由起步模板 id 生成白装 0 星实例（复用全项目唯一口径 GenerateFromTemplate）。
+    /// 【2026-12-26】从 CharacterEquipBar.MakeStarterInstance 上移：角色页装备栏显示与城镇战力
+    /// （<see cref="PowerCalc.TownPlayerPower"/>）共用同一个起步套实例出口，禁止各写一份。
+    /// 仅校准主攻击属性键到该职业（生成器用全局当前职业攻击键，切职业预览/城镇口径会错位）。
     /// </summary>
-    public static EquipInstance CreateStarterEquipForDisplay(PlayerJobId job, bool offHand)
+    public static EquipInstance CreateStarterInstance(PlayerJobId job, string templateId)
     {
-        var special = CreateStartupOverrideWeapon(job, offHand);
-        if (special != null) return special;
-
-        var kit = GetJobWeaponKit(job);
-        string templateId = offHand ? kit.OffTemplateId : kit.MainTemplateId;
         if (string.IsNullOrEmpty(templateId)) return null;
-
-        var tpl = LoadEquipTemplate(templateId);
-        if (tpl == null)
+        try
         {
-            Debug.LogError($"[PlayerJobDefs] 起步装备模板缺失: {templateId} (job={job}, offHand={offHand})");
+            var cfg = ConfigManager.Instance;
+            var tpl = cfg != null ? cfg.GetEquipTemplate(templateId) : null;
+            if (tpl == null)
+            {
+                Debug.LogError($"[PlayerJobDefs] 找不到起步装备模板 {templateId}");
+                return null;
+            }
+            int lv = LevelSystem.CurrentLevel;
+            var inst = EquipInstance.GenerateFromTemplate(tpl, 0, lv, true, Rarity.Common);
+            if (inst == null) return null;
+            var want = PlayerJobBaseStats.AttackAttrOf(job);
+            for (int i = 0; i < inst.attrBonus.Count; i++)
+            {
+                var b = inst.attrBonus[i];
+                if (b == null) continue;
+                if (b.attrType == AttrType.Attack && want == AttrType.MagicAttack)
+                    b.attrType = AttrType.MagicAttack;
+                else if (b.attrType == AttrType.MagicAttack && want == AttrType.Attack)
+                    b.attrType = AttrType.Attack;
+            }
+            return inst;
+        }
+        catch (System.Exception e)
+        {
+            // 不兜底：出错要让主人看得见；但别让整条栏崩
+            Debug.LogError($"[PlayerJobDefs] 生成起步装备实例失败 {templateId}: {e.Message}");
             return null;
         }
-
-        int lv = Hero.Instance != null ? Hero.Instance.level : LevelSystem.CurrentLevel;
-        var inst = EquipInstance.GenerateFromTemplate(tpl, 0, lv, true, Rarity.Common);
-        if (inst == null) return null;
-
-        // 与 GrantAndEquipWeapon 同口径：起步套的强制单/双手、副手槽、等级门槛必须一致，
-        // 否则地图上会出现"战斗里双手弓、地图上却按单手/空手渲染"的错位。
-        if (!offHand)
-        {
-            if (kit.ForceMainTwoHand)
-                inst.weaponType = WeaponType.TwoHand;
-            else if (kit.ForceMainOneHand && inst.weaponType == WeaponType.TwoHand)
-                inst.weaponType = WeaponType.OneHand;
-            if (!kit.ForceMainTwoHand && inst.weaponType == WeaponType.None
-                && !IsShieldTemplate(tpl) && !WeaponLoadoutRules.IsShield(inst))
-                inst.weaponType = WeaponType.OneHand;
-        }
-        else if (kit.ForceOffHand || IsShieldTemplate(tpl) || WeaponLoadoutRules.IsShield(inst))
-        {
-            inst.weaponHand = WeaponHandSlot.OffHand;
-            inst.slotType = EquipSlotType.OffHand;
-        }
-        inst.requireLevel = Mathf.Min(inst.requireLevel, Mathf.Max(1, lv));
-
-        // 与 CharacterEquipBar 原口径一致：生成器按全局当前职业攻击键，切职业展示时要校准。
-        var want = PlayerJobBaseStats.AttackAttrOf(job);
-        for (int i = 0; i < inst.attrBonus.Count; i++)
-        {
-            var b = inst.attrBonus[i];
-            if (b == null) continue;
-            if (b.attrType == AttrType.Attack && want == AttrType.MagicAttack)
-                b.attrType = AttrType.MagicAttack;
-            else if (b.attrType == AttrType.MagicAttack && want == AttrType.Attack)
-                b.attrType = AttrType.Attack;
-        }
-        return inst;
     }
 
     /// <summary>表里的起步武器模板 id 优先；表没配（缺列/空）才用写死值。</summary>
@@ -582,40 +565,126 @@ public static class PlayerJobDefs
     /// 副手：竞技场冠军盾（剑盾）→ 稀有·钢骨盾（剑盾）→ 起步套。</para>
     /// <para>本方法只做<b>查询与实例生成</b>，不写存档、不碰 BattleBagSystem（战斗发装仍走 ApplyForBattle 唯一出口），
     /// 供角色页装备栏显示用，保证「买完/领完 → 装备栏立刻换掉起步白装」。</para>
+    /// <para>【2026-12-27】实现统一转发 <see cref="GetCanonicalStartupOverrideWeapon"/>（标准实例缓存 + 深拷贝），
+    /// 与城镇战力 / 开战发装同一份掷点，避免旧入口再生成一份随机实例导致数值分叉。</para>
     /// </summary>
     public static EquipInstance CreateStartupOverrideWeapon(PlayerJobId job, bool offHand)
+        => GetCanonicalStartupOverrideWeapon(job, offHand);
+
+    // ============================================================
+    // 【2026-12-27 战力口径统一】城镇战力与开战发装共用的「标准装备实例」母本缓存
+    //   背景：冒险页「我方战力」（PowerCalc.TownTeamPower）与进战斗后的战力 HUD
+    //   （RunLoadout.TotalPower）必须同一个数字，但起步套 / 专属武器（冠军、暮火、逐风、钢骨盾）
+    //   原来是 GenerateFromTemplate 每次调用重掷星级/词条/特性，城镇读一份、开战又生成一份 → 必然对不上。
+    //   现在统一从这里取：母本按「类型|职业|模板|档位|等级」缓存掷点结果，取出返回深拷贝
+    //   （战斗会改 requireLevel/slotType/weaponHand，不能污染母本）。等级真源一律 LevelSystem.CurrentLevel
+    //   （开战 ApplyForBattle 跑在 RestoreHeroProgress 之前，Hero.level 此时还是 1，不能用它）。
+    // ============================================================
+    static readonly Dictionary<string, EquipInstance> _canonicalGearCache = new Dictionary<string, EquipInstance>();
+
+    static EquipInstance GetOrCreateCanonical(string key, System.Func<EquipInstance> build)
     {
-        var data = SaveSystem.Instance?.Data;
-        var jobKind = Get(job).PrimaryWeapon;
-        // 角色页在城镇，Hero 常不存在 → 用存档等级唯一出口（LevelSystem.CurrentLevel），属性/需求等级才对得上
+        if (!_canonicalGearCache.TryGetValue(key, out var src) || src == null)
+        {
+            src = build();
+            if (src == null) return null;
+            _canonicalGearCache[key] = src;
+        }
+        return src.CloneForUse();
+    }
+
+    /// <summary>起步白装标准实例（按已解析模板；深拷贝）。城镇 BuildTownEquipSet 与开战 GrantAndEquipWeapon 共用。</summary>
+    public static EquipInstance GetCanonicalStarterInstance(PlayerJobId job, EquipTemplate tpl)
+    {
+        if (tpl == null) return null;
         int lv = LevelSystem.CurrentLevel;
+        string key = "K|" + (int)job + "|" + tpl.templateId + "|" + lv;
+        return GetOrCreateCanonical(key, () => CreateStarterInstance(job, tpl.templateId));
+    }
 
-        // 冠军武器 / 冠军盾：仓库里拥有且与本职业匹配 → 传奇档直接顶掉起步装（优先级最高，同开战）
-        var arenaTpl = ArenaSeasonWeapons.OwnedTemplateForJob(data, job, offHand);
-        if (arenaTpl != null)
-            return ArenaSeasonWeapons.CreateBattleInstance(arenaTpl, jobKind, lv);
-
+    /// <summary>起步白装标准实例（按槽位解析模板，解析链与开战 ResolveKitTemplate 完全一致；深拷贝）。</summary>
+    public static EquipInstance GetCanonicalStarterInstance(PlayerJobId job, bool offHand)
+    {
+        var kit = GetJobWeaponKit(job);
         if (offHand)
         {
-            // 盾只在剑盾职业生效（与开战口径一致）
+            if (string.IsNullOrEmpty(kit.OffTemplateId)) return null;
+            return GetCanonicalStarterInstance(job, ResolveKitTemplate(kit.OffTemplateId, null));
+        }
+        if (string.IsNullOrEmpty(kit.MainTemplateId) && string.IsNullOrEmpty(kit.MainSpumOverride)) return null;
+        return GetCanonicalStarterInstance(job, ResolveKitTemplate(kit.MainTemplateId, kit.MainSpumOverride));
+    }
+
+    /// <summary>竞技场冠军武器/冠军盾标准实例（深拷贝）。</summary>
+    public static EquipInstance GetCanonicalArenaWeapon(PlayerJobId job, EquipTemplate arenaTpl, bool offHand)
+    {
+        if (arenaTpl == null) return null;
+        int lv = LevelSystem.CurrentLevel;
+        var jobKind = Get(job).PrimaryWeapon;
+        string key = "A|" + (int)job + "|" + (offHand ? 1 : 0) + "|" + arenaTpl.templateId + "|" + lv;
+        return GetOrCreateCanonical(key, () => ArenaSeasonWeapons.CreateBattleInstance(arenaTpl, jobKind, lv));
+    }
+
+    /// <summary>里程奖励·稀有钢骨盾标准实例（深拷贝，键含档位）。</summary>
+    public static EquipInstance GetCanonicalMilestoneShield()
+    {
+        int lv = LevelSystem.CurrentLevel;
+        int tier = AdventureLogMileage.GetMilestoneTier(AdventureLogMileage.ShieldGrantKey);
+        string key = "MS|" + tier + "|" + lv;
+        return GetOrCreateCanonical(key, () => AdventureLogMileage.CreateShieldBattleInstance(lv));
+    }
+
+    /// <summary>稀有·暮火之杖标准实例（深拷贝，键含档位）。</summary>
+    public static EquipInstance GetCanonicalTwilightStaff()
+    {
+        int lv = LevelSystem.CurrentLevel;
+        int tier = SpecialWeapons.GetStaffTier();
+        string key = "TS|" + tier + "|" + lv;
+        return GetOrCreateCanonical(key, () => SpecialWeapons.CreateTwilightStaff(lv));
+    }
+
+    /// <summary>竞技场商店·逐风长弓标准实例（深拷贝）。</summary>
+    public static EquipInstance GetCanonicalArenaBow(PlayerJobId job, EquipTemplate bowTpl)
+    {
+        if (bowTpl == null) return null;
+        int lv = LevelSystem.CurrentLevel;
+        var jobKind = Get(job).PrimaryWeapon;
+        string key = "AB|" + (int)job + "|" + bowTpl.templateId + "|" + lv;
+        return GetOrCreateCanonical(key, () => ArenaShopGoods.CreateBowBattleInstance(bowTpl, jobKind, lv));
+    }
+
+    /// <summary>
+    /// 城镇口径「开战实际会穿的专属武器」：优先级与 <see cref="ApplyForBattle"/> 逐条对齐
+    /// （冠军 → 副手钢骨盾 / 法师暮火之杖 / 游侠逐风长弓），返回标准实例深拷贝；没有则 null。
+    /// </summary>
+    public static EquipInstance GetCanonicalStartupOverrideWeapon(PlayerJobId job, bool offHand)
+    {
+        var data = SaveSystem.Instance?.Data;
+        var arenaTpl = ArenaSeasonWeapons.OwnedTemplateForJob(data, job, offHand);
+        if (arenaTpl != null) return GetCanonicalArenaWeapon(job, arenaTpl, offHand);
+        if (offHand)
+        {
             if (job == PlayerJobId.SwordShield && AdventureLogMileage.HasShieldMilestoneOwned())
-                return AdventureLogMileage.CreateShieldBattleInstance(lv);
+                return GetCanonicalMilestoneShield();
             return null;
         }
-
         if (job == PlayerJobId.Mage && SpecialWeapons.HasTwilightStaffOwned())
-            return SpecialWeapons.CreateTwilightStaff(lv);
-
-        // 【2026-12-01 方案 B 配套】角色页与开战同口径：里程弓优先于竞技场商店弓
-        if (job == PlayerJobId.Ranger && AdventureLogMileage.HasBowMilestoneOwned())
-            return AdventureLogMileage.CreateBowBattleInstance(lv);
-
+            return GetCanonicalTwilightStaff();
         if (job == PlayerJobId.Ranger && ArenaShopGoods.HasBowOwned(data))
-        {
-            var bowTpl = ArenaShopGoods.BowTemplate();
-            if (bowTpl != null) return ArenaShopGoods.CreateBowBattleInstance(bowTpl, jobKind, lv);
-        }
+            return GetCanonicalArenaBow(job, ArenaShopGoods.BowTemplate());
         return null;
+    }
+
+    /// <summary>
+    /// 【2026-12-27 修「法师进战拿剑」】开战发装专用：标准实例按 LevelSystem.CurrentLevel 生成（12-27 战力口径统一），
+    /// 但 ApplyForBattle 跑在 RestoreHeroProgress 之前、Hero.level 此时恒为 1 —— requireLevel 只要 &gt;1，
+    /// 就会被 BattleBagSystem.EquipItem 的等级校验挡下 → 主手槽空 → 进战走破损木剑兜底（全职业都会中招，非剑盾最明显）。
+    /// 开战发放的起步/专属武器不做等级门槛，统一置 1 再交给 TryEquipDirect。
+    /// </summary>
+    static EquipInstance ForBattleGrant(EquipInstance inst)
+    {
+        if (inst != null) inst.requireLevel = 1;
+        return inst;
     }
 
     /// <summary>
@@ -654,8 +723,8 @@ public static class PlayerJobDefs
         var arenaMainTpl = ArenaSeasonWeapons.OwnedTemplateForJob(data, job, offHand: false);
         if (arenaMainTpl != null)
         {
-            int arenaLv = Hero.Instance != null ? Hero.Instance.level : 1;
-            var arenaInst = ArenaSeasonWeapons.CreateBattleInstance(arenaMainTpl, jobKind, arenaLv);
+            // 【2026-12-27】改走标准实例缓存：与城镇战力读的是同一份掷点（深拷贝，等级=LevelSystem.CurrentLevel）
+            var arenaInst = ForBattleGrant(GetCanonicalArenaWeapon(job, arenaMainTpl, offHand: false));
             if (arenaInst != null && bag.TryEquipDirect(arenaInst, countsAsObtain: false))
                 arenaStartReplaced = true;
             else
@@ -666,8 +735,7 @@ public static class PlayerJobDefs
             : null;
         if (arenaOffTpl != null)
         {
-            int arenaOffLv = Hero.Instance != null ? Hero.Instance.level : 1;
-            var arenaOffInst = ArenaSeasonWeapons.CreateBattleInstance(arenaOffTpl, jobKind, arenaOffLv);
+            var arenaOffInst = ForBattleGrant(GetCanonicalArenaWeapon(job, arenaOffTpl, offHand: true));
             if (arenaOffInst != null && bag.TryEquipDirect(arenaOffInst, countsAsObtain: false))
                 arenaOffReplaced = true;
             else
@@ -681,32 +749,19 @@ public static class PlayerJobDefs
         bool twilightStartReplaced = !arenaStartReplaced && job == PlayerJobId.Mage && SpecialWeapons.HasTwilightStaffOwned();
         if (twilightStartReplaced)
         {
-            int lv = Hero.Instance != null ? Hero.Instance.level : 1;
-            if (bag.TryEquipDirect(SpecialWeapons.CreateTwilightStaff(lv), countsAsObtain: false))
+            var twilightInst = ForBattleGrant(GetCanonicalTwilightStaff());
+            if (twilightInst != null && bag.TryEquipDirect(twilightInst, countsAsObtain: false))
                 granted = true;
             else
                 Debug.LogError("[PlayerJobDefs] 稀有·暮火之杖开局装备失败，本局主手为空（不回退旧初始武器）");
-        }
-        // 【2026-12-01 方案 B 配套】里程·猎手长弓：档位真源在 bowUpgradeTier，开局按当前档位重发
-        // （与钢骨盾/暮火之杖同款）；位置在冠军武器之后、竞技场商店稀有弓之前——
-        // 与原"局末进池 → 下局注入"的实际生效顺序一致，不改变谁最终占主手。
-        else if (!arenaStartReplaced && job == PlayerJobId.Ranger && AdventureLogMileage.HasBowMilestoneOwned())
-        {
-            int mileageBowLv = Hero.Instance != null ? Hero.Instance.level : 1;
-            var mileageBowInst = AdventureLogMileage.CreateBowBattleInstance(mileageBowLv);
-            if (mileageBowInst != null && bag.TryEquipDirect(mileageBowInst, countsAsObtain: false))
-                granted = true;
-            else
-                Debug.LogError("[PlayerJobDefs] 稀有·猎手长弓开局装备失败，本局主手为空（不回退初始武器）");
         }
         // 【2026-10-30 竞技场商店】限定稀有弓「逐风长弓」：购买记录在档（arenaShopBowId）→
         // 游侠开局发稀有品质实例替换初始主手（随机词条随局重掷，照暮火之杖口径）；
         // 冠军武器优先（传奇档优先于商店稀有档）。装备失败只报错不回退初始武器（不兜底，出错要看得见）。
         else if (!arenaStartReplaced && job == PlayerJobId.Ranger && ArenaShopGoods.HasBowOwned(data))
         {
-            int bowLv = Hero.Instance != null ? Hero.Instance.level : 1;
             var bowTpl = ArenaShopGoods.BowTemplate();
-            var bowInst = bowTpl != null ? ArenaShopGoods.CreateBowBattleInstance(bowTpl, jobKind, bowLv) : null;
+            var bowInst = ForBattleGrant(GetCanonicalArenaBow(job, bowTpl));
             if (bowInst != null && bag.TryEquipDirect(bowInst, countsAsObtain: false))
                 granted = true;
             else
@@ -728,8 +783,7 @@ public static class PlayerJobDefs
         bool mileageShieldReplaced = false;
         if (job == PlayerJobId.SwordShield && !arenaOffReplaced && AdventureLogMileage.HasShieldMilestoneOwned())   // 冠军盾优先
         {
-            int shieldLv = Hero.Instance != null ? Hero.Instance.level : 1;
-            var shieldInst = AdventureLogMileage.CreateShieldBattleInstance(shieldLv);
+            var shieldInst = ForBattleGrant(GetCanonicalMilestoneShield());
             if (shieldInst != null && bag.TryEquipDirect(shieldInst, countsAsObtain: false))
                 mileageShieldReplaced = true;
             else
@@ -757,21 +811,13 @@ public static class PlayerJobDefs
         {
             int persistentLv = Hero.Instance != null ? Hero.Instance.level : 1;
             int injectedCount = 0;
-            // 【2026-12-01 方案 B】里程武器跳过计数（日志留痕可查）
-            int skippedMilestoneCount = 0;
             var persistentPool = data.legacyEquipPool;
             for (int pi = 0; pi < persistentPool.Count; pi++)
             {
                 var rec = persistentPool[pi];
                 if (rec == null || rec.job != (int)job || rec.job < 0) continue;
-                // 【2026-12-01 主人拍板方案 B】里程三把进化武器（钢骨盾/猎手长弓/暮火之杖）属性真源是存档档位：
-                // 开局已按当前档位重发实例，池里「更低档」的旧记录不再覆盖（否则旧绿盾会顶掉传奇盾并被分解）；
-                // 同等/更高稀有度的同名件仍按 T3 口径注入（那是玩家自己掉的，不能丢）。
-                if (AdventureLogMileage.ShouldYieldToMilestoneTier(rec))
-                {
-                    skippedMilestoneCount++;
-                    continue;
-                }
+                // 【2026-12-24 显式穿戴体系】只注入穿戴件（tags:worn）；抽到但还在随身仓库的未穿戴件不带进战斗。
+                if (!TownEquipWearSystem.ShouldInjectToBattle(rec)) continue;
                 var inst = PersistentEquipConverter.FromPersistent(rec);
                 if (inst == null)
                 {
@@ -787,8 +833,6 @@ public static class PlayerJobDefs
             }
             if (injectedCount > 0)
                 Debug.Log($"[PlayerJobDefs] 持久装备进战注入完成: job={job}, 件数={injectedCount}");
-            if (skippedMilestoneCount > 0)
-                Debug.Log($"[PlayerJobDefs] 持久装备进战注入跳过旧低档里程武器: job={job}, 件数={skippedMilestoneCount}（以存档档位发货为准）");
         }
 
         Hero.Instance?.RecalcAttr();
@@ -857,8 +901,9 @@ public static class PlayerJobDefs
         WeaponCombatTable.WeaponKind? forceKind = null)
     {
         if (tpl == null || bag == null) return false;
-        int lv = Hero.Instance != null ? Hero.Instance.level : 1;
-        var inst = EquipInstance.GenerateFromTemplate(tpl, 0, lv, true, Rarity.Common);
+        // 【2026-12-27】改走标准实例缓存：与城镇 BuildTownEquipSet 同一份掷点（深拷贝），
+        // 避免每局重掷星级/词条导致进本战力与冒险页「我方战力」对不上。
+        var inst = GetCanonicalStarterInstance(GetSelected(), tpl);
         if (inst == null)
         {
             Debug.LogWarning($"[PlayerJobDefs] GenerateFromTemplate 失败: {tpl.templateId}");
@@ -867,7 +912,9 @@ public static class PlayerJobDefs
 
         // 2026-09-29：职业起步武器白送，EquipInstance 的 requireLevel 是随机的（heroLevel-3 ~ heroLevel+1），
         // 1 级开局可能抽到 2，被 BattleBagSystem.EquipItem 的等级校验挡下 → 主手槽空、武器模型不显示。
-        inst.requireLevel = Mathf.Min(inst.requireLevel, Mathf.Max(1, lv));
+        // 【2026-12-27】标准实例改为按 LevelSystem.CurrentLevel 生成后，这里再按 lv 钳已不够：
+        // 开战时 Hero.level 还是 1（RestoreHeroProgress 在后），钳到当前等级仍 >1 照样被挡 → 直接清零门槛。
+        inst.requireLevel = 1;
 
         if (forceTwoHand)
             inst.weaponType = WeaponType.TwoHand;

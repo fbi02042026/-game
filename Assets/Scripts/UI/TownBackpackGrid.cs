@@ -21,7 +21,6 @@ public class TownBackpackGrid : MonoBehaviour
 
     public GridLayoutGroup gridLayout;
     public RectTransform gridContainer;
-    public GameObject rowLockOverlay;
     public readonly List<GridCellUI> cells = new List<GridCellUI>();
 
     /// <summary>显示的列数（供子类覆盖；默认=逻辑列数，通用界面不要覆盖）。</summary>
@@ -56,17 +55,15 @@ public class TownBackpackGrid : MonoBehaviour
         // 铁律：预制体里已有值 → 代码不写；只有代码自己新建的容器才用 AlignLayoutWithBattle() 初始化。
         EnsureLayoutConstraints();
 
-        rowLockOverlay = null;
         cells.Clear();
         for (int i = 0; i < grid.childCount; i++)
         {
             Transform cell = grid.GetChild(i);
+            // GridContainer 直属 LockedOverlay 已移除；仍跳过任何同名非格子节点，
+            // 免得被 GridLayoutGroup 排进网格时绑成格子。
             if (cell.name.IndexOf("Locked", System.StringComparison.OrdinalIgnoreCase) >= 0
                 || cell.name.Equals("Lock", System.StringComparison.OrdinalIgnoreCase))
-            {
-                if (rowLockOverlay == null) rowLockOverlay = cell.gameObject;
                 continue;
-            }
             // 【2026-10-24 修】网格底板 bg（图层8）不是格子：不跳过会被绑成第 33 个「格子」，
             // 32 个真格子坐标整体错位一格（日志 [BagLock] cells=33 实锤），物品落格全部偏移。
             if (cell.name.Equals("bg", System.StringComparison.OrdinalIgnoreCase))
@@ -156,8 +153,8 @@ public class TownBackpackGrid : MonoBehaviour
         return per > 1 ? per : 1;
     }
 
-    /// <summary>每页显示的逻辑行数 = 显示总行数(BACKPACK_HEIGHT_MAX) ÷ 折叠系数。</summary>
-    public int LogicalRowsPerPage()
+    /// <summary>每页显示的逻辑行数 = 显示总行数(BACKPACK_HEIGHT_MAX) ÷ 折叠系数（子类可覆盖）。</summary>
+    public virtual int LogicalRowsPerPage()
     {
         int per = LogicalRowsPerDisplayRow(DisplayColumns());
         int rows = GameConfig.BACKPACK_HEIGHT_MAX / per;
@@ -205,10 +202,41 @@ public class TownBackpackGrid : MonoBehaviour
     protected virtual bool SupportsCellDiamondUnlock() => false;
 
     /// <summary>
+    /// 单格锁判定钩子（子类可覆盖；基类默认 = 原「整行锁 AND 未单格钻石解」逻辑，行为一字不改）。
+    /// 角色页 HeroVaultGrid 覆盖为「3 页 × 21 格全局严格逐格前缀」口径。
+    /// </summary>
+    protected virtual bool IsCellLockedForDisplay(GridCellUI cell, int displayIndex, int cols,
+        int unlockedRowsDisplay, SaveData saveData)
+    {
+        int row = cols > 0 ? displayIndex / cols : 0;
+        bool rowLocked = row >= unlockedRowsDisplay;
+        bool diamondUnlocked = SupportsCellDiamondUnlock()
+            && cell.gridX >= 0 && cell.gridX < LogicalColumns()
+            && cell.gridY >= 0 && cell.gridY < LogicalRowsMax()
+            && GameConfig.IsBackpackCellUnlocked(saveData, cell.gridX, cell.gridY,
+                unlockedRowsDisplay, LogicalColumns());
+        return rowLocked && !diamondUnlocked;
+    }
+
+    /// <summary>
+    /// 锁格点击处理钩子（子类可覆盖；基类默认 = 原「弹 5 钻单格解锁确认框」逻辑，行为一字不改）。
+    /// 角色页 HeroVaultGrid 覆盖为「严格逐格下一个格 → 按页金币/钻石解锁」。
+    /// </summary>
+    protected virtual void OnLockedCellClicked(GridCellUI cell)
+    {
+        int gx = cell.gridX, gy = cell.gridY;
+        BackpackCellUnlockPopup.Show(gx, gy, LogicalColumns(), () =>
+        {
+            Refresh();
+            // 解锁后容量 (used/unlocked) 与快满引导也要跟着变，顺手让角色页整体刷一次
+            CharacterUI.Instance?.RefreshAll();
+        });
+    }
+
+    /// <summary>
     /// 【2026-10-23 主人拍板】只给「当前显示为锁」的格子绑点击 → 弹钻石解锁确认框。
     /// Button 运行时 AddComponent（预制体一个字节不动）；解锁后 Refresh 以 locked=false
-    /// 重跑这里，监听被清掉，格子不再响应点击。回调闭包捕获格子坐标与本网格逻辑列数，
-    /// 保证存档索引 gridY * LogicalColumns() + gridX 与 IsBackpackCellUnlocked 的口径一致。
+    /// 重跑这里，监听被清掉，格子不再响应点击。具体弹窗由 <see cref="OnLockedCellClicked"/> 决定。
     /// </summary>
     void BindCellUnlockClick(GridCellUI cell, bool locked)
     {
@@ -218,9 +246,7 @@ public class TownBackpackGrid : MonoBehaviour
         {
             if (btn == null) btn = cell.root.AddComponent<Button>();
             btn.onClick.RemoveAllListeners();
-            int gx = cell.gridX, gy = cell.gridY;
-            btn.onClick.AddListener(() =>
-                BackpackCellUnlockPopup.Show(gx, gy, LogicalColumns(), Refresh));
+            btn.onClick.AddListener(() => OnLockedCellClicked(cell));
         }
         else if (btn != null)
         {
@@ -394,27 +420,8 @@ public class TownBackpackGrid : MonoBehaviour
             CreateCell(go.transform, dRow, dCol, gx, gy);
         }
 
-        // 整行锁图案（与战斗一致，盖在底行）
-        var rowLock = new GameObject("LockedOverlay", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-        rowLock.transform.SetParent(go.transform, false);
-        var lrt = rowLock.GetComponent<RectTransform>();
-        lrt.anchorMin = new Vector2(0f, 0f);
-        lrt.anchorMax = new Vector2(1f, 0f);
-        lrt.pivot = new Vector2(0.5f, 0f);
-        lrt.sizeDelta = new Vector2(0f, CellSize + 8f);
-        lrt.anchoredPosition = Vector2.zero;
-        var limg = rowLock.GetComponent<Image>();
-        limg.color = new Color(0.15f, 0.12f, 0.1f, 0.55f);
-        limg.raycastTarget = false;
-
         BindFromHierarchy(bagPanel);
     }
-
-    /// <summary>
-    /// 与战斗预制体 CellBg 节点一致的着色（BattleUI.prefab 里 m_Color 是 0.48235294 灰），
-    /// 保证同一张装备格.png 在两边观感一致。加载不到图时不生效。
-    /// </summary>
-    static readonly Color BattleCellBgTint = new Color(0.48235294f, 0.48235294f, 0.48235294f, 1f);
 
     /// <summary>
     /// 建一个格子：节点名按主人约定 `Cell_{显示行}_{显示列}`（行在前），
@@ -425,13 +432,13 @@ public class TownBackpackGrid : MonoBehaviour
         var cell = new GameObject($"Cell_{dRow}_{dCol}", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         cell.transform.SetParent(parent, false);
         var bg = cell.GetComponent<Image>();
-        // 复用战斗背包同款格子底图（装备格.png，预制体里是 Simple）；拿不到就退回原来的奶白底色
+        // 【2026-12-27 主人口径】格子底图统一走默认道具图标框（不染灰，显示原色）；拿不到就退回原来的奶白底色
         var cellArt = BackpackGridVisual.CellBgSprite();
         if (cellArt != null)
         {
             bg.sprite = cellArt;
             bg.type = Image.Type.Simple;
-            bg.color = BattleCellBgTint;
+            bg.color = Color.white;
         }
         else
         {
@@ -442,6 +449,8 @@ public class TownBackpackGrid : MonoBehaviour
         frame.transform.SetParent(cell.transform, false);
         Stretch(frame.GetComponent<RectTransform>(), 2f);
         var fi = frame.GetComponent<Image>();
+        // 新图标框自带完整边框，停用旧半透明暗蒙版（节点保留供 GridCellUI 绑定，不删）
+        fi.enabled = false;
         fi.color = new Color(0.3f, 0.2f, 0.1f, 0.5f);
         fi.raycastTarget = false;
 
@@ -532,10 +541,6 @@ public class TownBackpackGrid : MonoBehaviour
         // 道具真实可放范围仍按存档/天赋算（逻辑行），只把「显示」的锁行单独判
         int unlockedRows = GameConfig.GetUnlockedBackpackRows(SaveSystem.Instance?.Data);
         int unlockedRowsDisplay = DisplayUnlockedRows();
-        // 整行锁图案亮的条件 = 显示行数 > 可显示的解锁行数
-        bool bottomLocked = unlockedRowsDisplay < DisplayRowCount(cols);
-        if (rowLockOverlay != null)
-            rowLockOverlay.SetActive(bottomLocked);
 
         // 2026-09-26 主人要求：上锁的最小单位必须是「一整行」，绝不允许出现半行。
         // 行号一律按「格子在 cells 里的顺序 ÷ 显示列数」算 —— cells 是绑定时按 GridContainer
@@ -547,17 +552,9 @@ public class TownBackpackGrid : MonoBehaviour
         {
             var cell = cells[i];
             if (cell == null) continue;
-            int row = cols > 0 ? i / cols : 0;
-            bool rowLocked = row >= unlockedRowsDisplay;
-            // 2026-10-23 主人拍板：背包锁格钻石解锁 —— 最终锁判定 = 行锁 AND 未钻石单格解。
-            // 判定唯一出口 GameConfig.IsBackpackCellUnlocked（行基线/列数用本网格自己的）；
-            // 钻石解过的格不再显示锁、也不再绑点击。越界空位（页偏移/折叠余位）不开放钻石解锁。
-            bool diamondUnlocked = SupportsCellDiamondUnlock()
-                && cell.gridX >= 0 && cell.gridX < LogicalColumns()
-                && cell.gridY >= 0 && cell.gridY < LogicalRowsMax()
-                && GameConfig.IsBackpackCellUnlocked(saveData, cell.gridX, cell.gridY,
-                    unlockedRowsDisplay, LogicalColumns());
-            bool locked = rowLocked && !diamondUnlocked;
+            // 锁判定唯一出口抽成虚方法：基类默认 = 原行锁 AND 未钻石单格解；
+            // 角色页 HeroVaultGrid 覆盖为 3 页 × 21 格全局严格逐格前缀（见 IsCellLockedForDisplay）。
+            bool locked = IsCellLockedForDisplay(cell, i, cols, unlockedRowsDisplay, saveData);
             cell.SetRowLocked(locked);
             BindCellUnlockClick(cell, locked && SupportsCellDiamondUnlock());
             if (!locked) cell.Clear();
@@ -620,8 +617,8 @@ public class TownBackpackGrid : MonoBehaviour
             int y = slot / LogicalColumns();
             var eq = ToEquipInstance(legacy);
             if (eq == null) continue;
-            int w = eq.gridWidth > 0 ? eq.gridWidth : 1;
-            int h = eq.gridHeight > 0 ? eq.gridHeight : 1;
+            // 【2026-12-24 主人拍板】装备统一 1×1，无多格设定
+            const int w = 1, h = 1;
             if (x + w > LogicalColumns() || y + h > unlockedRows) continue;
             placements.Add(new BackpackGridVisual.ItemPlacement { x = x, y = y, w = w, h = h, equip = eq });
             slot += w * h;
@@ -677,8 +674,9 @@ public class TownBackpackGrid : MonoBehaviour
                 eq.icon = tpl.icon;
                 eq.template = tpl;
                 eq.templateId = tpl.templateId;
-                eq.gridWidth = tpl.gridWidth;
-                eq.gridHeight = tpl.gridHeight;
+                // 【2026-12-24 主人拍板】装备统一 1×1，UI 展示实例不再读模板多格
+                eq.gridWidth = 1;
+                eq.gridHeight = 1;
             }
         }
         catch { /* 配置未就绪 */ }

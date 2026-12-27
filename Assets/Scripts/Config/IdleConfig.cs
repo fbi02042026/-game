@@ -3,7 +3,7 @@ using UnityEngine;
 /// <summary>
 /// 挂机系统参数表（2026-12-19 主人拍板定稿）。
 /// <para>口径：按时间积累（每秒 tick），积累速率由当前主线章节进度决定。
-/// 满 15 分钟即可领，领取发六类资源（金币/经验/装备/徽记/天赋石/钻石）。</para>
+/// 攒满 30 分钟（<see cref="ChestReadyMin"/>）即可领，领取后归零重计，发六类资源（金币/经验/装备/徽记/天赋石/钻石）。</para>
 /// <para>来源：安卓端 IdleConfig.cs 基准值 + 本端对齐测算反推（α=0.3、N=100）。</para>
 /// <para>静态常量类，改数值只改这里。</para>
 /// </summary>
@@ -85,8 +85,8 @@ public static class IdleConfig
     // 五、满箱 / 离线 / tick
     // ============================================================
 
-    /// <summary>宝箱可领取时长（分钟，满 15 分钟即可领）。</summary>
-    public const float ChestReadyMin = 15f;
+    /// <summary>【2026-12-26 主人口径】每 5 分钟产出一份挂机奖励，攒出即可领（领取后归零重新攒 5 分钟）。</summary>
+    public const float ChestReadyMin = 5f;
     /// <summary>宝箱进度标尺（0~100）。</summary>
     public const float ChestProgressMax = 100f;
     /// <summary>宝箱满进度所需秒数（唯一真源，供 tick 与离线补算共用）。</summary>
@@ -98,8 +98,42 @@ public static class IdleConfig
     /// <summary>挂机 tick 间隔（秒）。</summary>
     public const float TickInterval = 1f;
 
+    /// <summary>面板道具列表刷新间隔（秒）；挂机时长/倒计时由 IdleRewardPopup 每秒实时刷新。</summary>
+    public const float DisplayRefreshInterval = 10f;
+
     // ============================================================
-    // 六、验收断言（Editor 自测用，改完数值跑一次）
+    // 六、收取次数与冷却（2026-12-22 旧口径，2026-12-25 起保留常量但不再作为领取门槛）
+    // ============================================================
+
+    /// <summary>【历史保留，不再限制领取】旧总收取次数上限。</summary>
+    public const int MaxClaimCount = 3;
+
+    /// <summary>【历史保留，不再限制领取】旧第 1 次收取后冷却。</summary>
+    public const long QuickCooldownSec = 4 * 3600;
+
+    /// <summary>【历史保留，不再限制领取】旧第 2 次收取后冷却。</summary>
+    public const long FullCooldownSec = 8 * 3600;
+
+    /// <summary>【历史保留，不再收费】旧第 2 次收取钻石花费。</summary>
+    public const int DiamondCost2nd = 100;
+
+    /// <summary>【历史保留，不再收费】旧第 3 次收取钻石花费。</summary>
+    public const int DiamondCost3rd = 200;
+
+    // ============================================================
+    // 七、双倍领取（2026-12-25 主人拍板：只有「领取」「双倍领取」两个按钮，
+    // 取消加速领取/快速扫荡；双倍只翻道具与货币，装备不翻倍仍发 1 件。
+    // 当前走钻石，以后接了广告由 AdGateway 双通道先广告后钻石）
+    // ============================================================
+
+    /// <summary>【2026-12-26 主人拍板】双倍领取钻石花费定 10（双倍按钮下方钻石图标数字同源本常量）。</summary>
+    public const int DoubleClaimDiamondCost = 10;
+
+    /// <summary>双倍领取倍率（只作用于金币/经验/钻石/天赋石/徽记，装备不翻倍）。</summary>
+    public const int DoubleClaimMultiplier = 2;
+
+    // ============================================================
+    // 八、验收断言（Editor 自测用，改完数值跑一次）
     // ============================================================
     // [ ] ChapterK(1)=1.0、ChapterK(8)=3.1（α=0.3）
     // [ ] 挂机1h金币 = GoldPerMin×60×k，占同章一局收益 ∈ [0.5, 1.0]（α=0.3 全章达标）
@@ -108,6 +142,6 @@ public static class IdleConfig
     // [ ] 1 小时内装备 ≤ EquipCapPerWindow（2 件）
     // [ ] 不要的装备折金币：普通×100 / 优秀×200 / 稀有×400
     // [ ] 徽记/天赋石/钻石概率或固定发放，概率项公示
-    // [ ] 满箱 15 分钟可领，进度条 0.1 秒内反馈
+    // [ ] 每 5 分钟产出一份可领，领取后归零重攒 5 分钟，挂机时长/倒计时每秒实时刷新
     // [ ] 离线封顶 8 小时，超时不再累积
 }

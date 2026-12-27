@@ -37,16 +37,20 @@ using UnityEngine;
 public static class RarityPalette
 {
     // ===== 基准色（亮档）=====
-    /// <summary>传说 / 橙金（佣兵与技能共用）。</summary>
-    public static readonly Color Legendary = new Color(1f, 0.72f, 0.20f, 1f);
-    /// <summary>史诗 / 紫（仅技能与装备使用，佣兵不出现）。</summary>
-    public static readonly Color Epic = new Color(0.72f, 0.42f, 0.95f, 1f);
-    /// <summary>稀有 / 蓝。</summary>
-    public static readonly Color Rare = new Color(0.35f, 0.68f, 0.98f, 1f);
-    /// <summary>优秀 / 绿（仅装备使用；2026-11-23 叫法统一为「优秀」，原写「精良」）。</summary>
-    public static readonly Color Uncommon = new Color(0.35f, 0.78f, 0.40f, 1f);
-    /// <summary>普通 / 灰白（不再用纯白，纯白在浅底卡片上会糊成一片）。</summary>
-    public static readonly Color Common = new Color(0.80f, 0.82f, 0.86f, 1f);
+    // 【2026-12-24 主人拍板「装备名字色与新框完全一致」】五档亮档色精确对齐最终落地装备框
+    // Assets/Resources/UI/Battle/zhaungbeitihuan/ 的「边框标签色」（RGB/255，无舍入）：
+    //   传奇(255,204,96) / 史诗(176,104,224) / 稀有(48,200,248) / 优秀(48,204,90) / 普通(224,228,236)。
+    // 稀有亮青蓝与史诗暗梅紫靠明暗+色相拉开（色盲友好）；GetDeep() 仍按 DeepMul 压暗做卡片底。
+    /// <summary>传说 / 橙金（255,204,96；佣兵与技能共用）。</summary>
+    public static readonly Color Legendary = new Color(255f / 255f, 204f / 255f, 96f / 255f, 1f);
+    /// <summary>史诗 / 紫（176,104,224；仅技能与装备使用，佣兵不出现）。</summary>
+    public static readonly Color Epic = new Color(176f / 255f, 104f / 255f, 224f / 255f, 1f);
+    /// <summary>稀有 / 亮青蓝（48,200,248）。</summary>
+    public static readonly Color Rare = new Color(48f / 255f, 200f / 255f, 248f / 255f, 1f);
+    /// <summary>优秀 / 绿（48,204,90；仅装备使用；2026-11-23 叫法统一为「优秀」，原写「精良」）。</summary>
+    public static readonly Color Uncommon = new Color(48f / 255f, 204f / 255f, 90f / 255f, 1f);
+    /// <summary>普通 / 灰白（224,228,236；不再用纯白，纯白在浅底卡片上会糊成一片）。</summary>
+    public static readonly Color Common = new Color(224f / 255f, 228f / 255f, 236f / 255f, 1f);
     /// <summary>名牌 / 文字描边色（所有稀有度共用，保证对比度一致）。</summary>
     public static readonly Color Outline = new Color(0.10f, 0.10f, 0.10f, 1f);
 
@@ -60,6 +64,15 @@ public static class RarityPalette
     public static readonly Color PowerGain = new Color(124f / 255f, 224f / 255f, 124f / 255f, 1f);
     /// <summary>【2026-10-13 #5】战力减量固定红（#FF6B6B）：替换弹窗「战力 -N」。</summary>
     public static readonly Color PowerLoss = new Color(1f, 107f / 255f, 107f / 255f, 1f);
+
+    /// <summary>【2026-12-27 道具告知窗浅米羊皮纸底框】标题深棕（#4A290F，对比度约 10:1）。</summary>
+    public static readonly Color ParchmentTitle = new Color(74f / 255f, 41f / 255f, 15f / 255f, 1f);
+    /// <summary>【2026-12-27】正文棕（#5C381A，比标题略柔，对比度约 8:1）。</summary>
+    public static readonly Color ParchmentBody = new Color(92f / 255f, 56f / 255f, 26f / 255f, 1f);
+    /// <summary>【2026-12-27】数量行深琥珀（#8F450D，亮于正文但仍深到可读，替代浅金）。</summary>
+    public static readonly Color ParchmentAccent = new Color(143f / 255f, 69f / 255f, 13f / 255f, 1f);
+    /// <summary>【2026-12-27】浅米底框标题描边色（奶油白，1px 提亮笔画边缘）。</summary>
+    public static readonly Color ParchmentOutline = new Color(1f, 0.96f, 0.86f, 0.9f);
 
     /// <summary>暗档系数。见类注释：这个值是还原既有弹窗配色反推出来的，不要随意改。</summary>
     public const float DeepMul = 0.55f;

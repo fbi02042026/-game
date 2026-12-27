@@ -84,11 +84,13 @@ public static class BattleResultScreen
     /// onNextStageGuard = 点【下一关】时的守卫（false = 拦下不收窗，守卫侧弹体力不足购买弹窗）；
     /// onRewardsShown = 奖励 Panel 淡入完成后回调（主人拍板「奖励展示完再弹升级窗」）。
     /// 三参全默认 null，原调用方零改动；只有主线 Normal 同章有下一关才传（章末/其它模式不传）。
+    /// 【2026-12-22 主人拍板】nextUnlockText = 胜利界面「下一关/第几关解锁什么」预告（null = 不显示）；
+    /// 真源 = FeatureUnlock.NextUnlockedPreviewText，本类只负责画。
     /// </summary>
     public static void Show(bool victory, BattleRunStats stats, Action onDone, bool battleSceneOnly = true,
         List<SettlementRewardCell> extraCells = null, bool holdUntilTap = false,
         Action onNextStage = null, Func<bool> onNextStageGuard = null, Action onRewardsShown = null,
-        string unlockText = null)
+        string unlockText = null, string nextUnlockText = null)
     {
         if (!Application.isPlaying || (battleSceneOnly && !GameSceneGate.IsBattle))
         {
@@ -109,7 +111,7 @@ public static class BattleResultScreen
         var go = UnityEngine.Object.Instantiate(prefab);
         var ui = go.GetComponent<BattleResultScreenUI>() ?? go.AddComponent<BattleResultScreenUI>();
         ui.Play(victory, stats, onDone, extraCells, holdUntilTap, onNextStage, onNextStageGuard, onRewardsShown,
-            unlockText);
+            unlockText, nextUnlockText);
     }
 
     /// <summary>
@@ -207,8 +209,9 @@ public class BattleResultScreenUI : MonoBehaviour
     const float VictoryPopUpFrac = 0.6f;
     /// <summary>【2026-10-25 主人拍板】奖励 Panel 淡入时长（秒）。</summary>
     const float RewardInDur = 0.3f;
-    /// <summary>奖励格横向间距（运行时克隆格用，先例 = BattleSettlementUI 网格 spacing 10）。</summary>
-    const float RewardCellGap = 10f;
+    /// <summary>奖励格横向间距（运行时克隆格用）。【2026-12-18 主人拍板「奖励图标下的字重叠了」】10 → 40：
+    /// 标签框 130 宽（比格子 109 宽）＋字号 ×1.3 后「强化材料×2」约 145px，中心距 149px 才不叠字。</summary>
+    const float RewardCellGap = 40f;
 
     // —— 2026-10-26 加宽常量保留；v3 分享钮布局常量（SharePairOffsetX / ShareTipLocalY /
     //    ShareTipSize / ShareBtnArt）随 2026-10-29 v4「预制体手摆版」整段废弃删除 ——
@@ -291,8 +294,8 @@ public class BattleResultScreenUI : MonoBehaviour
 
     /// <summary>【2026-11-27 主人拍板】本关新开启的功能清单（多行；null = 不建框）。</summary>
     string _unlockText;
-    Transform _unlockBannerT;  // 动态建的金框黄字框（确定钮下方），销毁随界面
-    Transform _rewardPanelT;   // 胜利节点下的奖励 Panel（建新功能框时当父节点，同 BuildShareRewardRow 口径）
+    /// <summary>【2026-12-22 主人拍板】胜利界面「下一关解锁 / 第 N 关解锁什么功能」预告（null = 不显示）。</summary>
+    string _nextUnlockText;
 
     // —— 失败选择模式（复活/返回）专用状态 ——
     bool _choiceMode;
@@ -321,13 +324,16 @@ public class BattleResultScreenUI : MonoBehaviour
     /// 【2026-10-31】holdUntilTap = 失败界面停留后不自动收，等点击（见 <see cref="BattleResultScreen.Show"/>）。</summary>
     public void Play(bool victory, BattleRunStats stats, Action onDone, List<SettlementRewardCell> extraCells = null,
         bool holdUntilTap = false, Action onNextStage = null, Func<bool> onNextStageGuard = null,
-        Action onRewardsShown = null, string unlockText = null)
+        Action onRewardsShown = null, string unlockText = null, string nextUnlockText = null)
     {
         _onDone = onDone;
         _holdUntilTap = holdUntilTap;
         // 【2026-11-27 主人拍板】本关新开启功能清单（多行文本，null = 不显示）；
         // 真源在 FeatureUnlock.NewlyUnlockedText，调用方算好传进来，本类只管画。
         _unlockText = unlockText;
+        // 【2026-12-22 主人拍板】胜利界面「下一关 / 第几关解锁什么功能」预告（null = 不显示）；
+        // 真源在 FeatureUnlock.NextUnlockedPreviewText，调用方算好传进来，本类只管画。
+        _nextUnlockText = nextUnlockText;
         // 【2026-11-14 修误点】只有胜利演出需要「早期误点作废」；失败/复活选择/竞技场失败
         // 走 CoPlay/PlayChoice/PlayArenaFailure，_victoryFlow=false 让 Skip 保持原行为零改动。
         _victoryFlow = victory;
@@ -440,7 +446,6 @@ public class BattleResultScreenUI : MonoBehaviour
             Debug.LogError("[BattleResultScreen] 胜利节点下缺奖励 Panel（预制体结构被改过？），奖励区不显示");
             return;
         }
-        _rewardPanelT = rewardPanel;
         _rewardCg = rewardPanel.GetComponent<CanvasGroup>();
         if (_rewardCg == null)
             _rewardCg = rewardPanel.gameObject.AddComponent<CanvasGroup>();
@@ -505,78 +510,74 @@ public class BattleResultScreenUI : MonoBehaviour
         BuildShareRewardRow(rewardPanel);
         bool isTutorial = BattleManager.Instance != null && BattleManager.Instance.IsTutorialRun;
         RefreshShareLayout(isTutorial);
+        // 【2026-12-22 主人拍板】胜利界面下方预告「下一关 / 第 N 关解锁什么功能」（放最后：要读按钮缩放后的实际底边）
+        BuildNextUnlockPreview(rewardPanel);
     }
 
+    // —— 【2026-12-22 主人拍板】胜利界面「下一关 / 第几关解锁什么功能」预告 ──
+    // 【2026-12-27 主人「这个提示要在往下 居中并大一些」】下移（离按钮行底边 14→52）、
+    // 字号 24→34、行高 38→52；x 保持 0 + MiddleCenter 即居中，不动预制体摆位。
+    const float NextUnlockPreviewW = 600f;
+    const float NextUnlockPreviewH = 52f;
+    const float NextUnlockPreviewGapY = 52f;      // 文字顶边离按钮行底边的空隙
+    const int NextUnlockPreviewFontSize = 34;
+    const int NextUnlockPreviewFontMin = 24;
+
     /// <summary>
-    /// 【2026-11-27 主人拍板「通关战斗结束界面下面上加一条框和几行黄字，把开启的功能写上」】
-    /// 在【确定/下一关】按钮行下方挂一条金框黄字框，多行写本关新开启的功能（文案真源 =
-    /// <see cref="FeatureUnlock.NewlyUnlockedText"/>，本类只负责画）。
-    /// 底框用主人点名素材「角色_0002s_0010_图层-7」（深底金框九宫格，与概率公示/装备掉落弹窗同款，
-    /// 2026-11-27 下午拍板）；黄字统一游戏「金黄字」口径（同「限定」角标），字号 24 同开奖卡第三行。
-    /// 与 BuildShareRewardRow 同套路：运行时建树、不碰预制体（铁律 9/32 —— 预制体与已有节点零改动）。
-    /// 尺寸走本段常量，改样式只动这里；不接 raycast，绝不挡「点任意处跳过」。
+    /// 【2026-12-22 主人拍板「把战斗胜利后下一关解锁什么加到界面上，排版要合适：
+    /// 胜利界面显示下一关或者第几关解锁什么功能」】在奖励区下方动态建一条预告文字。
+    /// · 文案真源 = <see cref="FeatureUnlock.NextUnlockedPreviewText"/>（调用方算好传进 _nextUnlockText），本类只负责画；
+    /// · 位置：建在奖励 Panel 下（跟着奖励区一起淡入），按确定钮缩放后的实际底边往下排，不压按钮/奖励格；
+    /// · 本关自己有「新功能开启」独立弹窗时不再画这条（一次只说一条，防底部两框挤在一起）；
+    /// · 只画字不接射线、不碰预制体 rect；压在暗幕上统一补描边保证可读。
     /// </summary>
-    void BuildUnlockBanner(Transform rewardPanel)
+    void BuildNextUnlockPreview(Transform rewardPanel)
     {
-        if (string.IsNullOrEmpty(_unlockText) || rewardPanel == null || _confirmRt == null) return;
+        if (rewardPanel == null) return;
+        if (string.IsNullOrEmpty(_nextUnlockText)) return;
+        if (!string.IsNullOrEmpty(_unlockText)) return;   // 本关有开启弹窗 → 不同时报下一条
+        if (_confirmRt == null) return;
 
-        // 行数：正文按换行拆 + 顶部标题 1 行（文案里不折行，宽度按最长一行给足）
-        int bodyLines = _unlockText.Split('\n').Length;
-        float h = Mathf.Max(UnlockMinHeight, (bodyLines + 1) * UnlockLineH + UnlockPadY * 2f);
+        // 按钮实际半高 = sizeDelta.y × |localScale.y| / 2（按钮已被 EnlargeResultButton 缩放过，按实际算）
+        float btnHalfH = _confirmRt.rect.height * Mathf.Abs(_confirmRt.localScale.y) * 0.5f;
+        float btnBottomY = _confirmRt.anchoredPosition.y - btnHalfH;
 
-        var go = new GameObject("新功能开启", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        var go = new GameObject("下一关解锁预告", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
         go.transform.SetParent(rewardPanel, false);
         var rt = (RectTransform)go.transform;
         rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
         rt.pivot = new Vector2(0.5f, 0.5f);
-        rt.sizeDelta = new Vector2(UnlockBannerWidth, h);
+        rt.sizeDelta = new Vector2(NextUnlockPreviewW, NextUnlockPreviewH);
+        rt.anchoredPosition = new Vector2(0f, btnBottomY - NextUnlockPreviewGapY - NextUnlockPreviewH * 0.5f);
 
-        var bg = go.GetComponent<Image>();
-        // 底框：项目标配深底金框（九宫格 spriteBorder 已在导入设置配好，Sliced 拉伸不变形）
-        var frame = Resources.Load<Sprite>(UnlockFrameRes);
-        if (frame != null)
-        {
-            bg.sprite = frame;
-            bg.type = Image.Type.Sliced;
-            bg.color = Color.white;
-        }
-        else
-        {
-            Debug.LogError("[BattleResultScreen] 新功能框底图缺失：Resources/" + UnlockFrameRes +
-                           ".png（应按铁律4从 Assets/Art/UI/NavCharacter/ 同名挪入），退回纯色底");
-            bg.color = UnlockBannerBg;   // 缺图兜底纯色，不静默
-        }
-        bg.raycastTarget = false;
+        var t = go.GetComponent<Text>();
+        t.font = GameFonts.GetChinese();
+        t.fontSize = NextUnlockPreviewFontSize;
+        t.fontStyle = FontStyle.Normal;
+        t.alignment = TextAnchor.MiddleCenter;
+        t.color = PowerTitleColor;   // 与「提升战力」标题同款暖金，暗幕上对比清晰
+        t.raycastTarget = false;
+        t.horizontalOverflow = HorizontalWrapMode.Overflow;
+        t.verticalOverflow = VerticalWrapMode.Overflow;
+        t.resizeTextForBestFit = true;
+        t.resizeTextMinSize = NextUnlockPreviewFontMin;
+        t.resizeTextMaxSize = NextUnlockPreviewFontSize;
+        t.text = _nextUnlockText;
+        PurchasePriceStyle.Apply(t);   // 压在大图/暗幕上，统一描边保证可读（同复活余额提示口径）
+    }
 
-        // 位置：确定钮实际底边往下（按钮已被 EnlargeResultButton 缩放过，按实际算，同 BuildShareRewardRow）
-        // 【2026-11-28 主人拍板】整框再往下挪 100（逻辑像素），只改本框位置，不动按钮/其它 UI
-        float btnHalfH = _confirmRt.rect.height * Mathf.Abs(_confirmRt.localScale.y) * 0.5f;
-        float btnBottomY = _confirmRt.anchoredPosition.y - btnHalfH;
-        rt.anchoredPosition = new Vector2(0f, btnBottomY - UnlockGapY - h * 0.5f - UnlockShiftDownY);
-
-        var txtGo = new GameObject("Text", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
-        txtGo.transform.SetParent(go.transform, false);
-        var txtRt = (RectTransform)txtGo.transform;
-        txtRt.anchorMin = new Vector2(0f, 0f);
-        txtRt.anchorMax = new Vector2(1f, 1f);
-        txtRt.offsetMin = new Vector2(UnlockPadX, UnlockPadY);
-        txtRt.offsetMax = new Vector2(-UnlockPadX, -UnlockPadY);
-
-        var txt = txtGo.GetComponent<Text>();
-        txt.font = GameFonts.GetChinese();
-        txt.fontSize = UnlockFontSize;
-        txt.fontStyle = FontStyle.Normal;
-        txt.alignment = TextAnchor.MiddleCenter;
-        txt.color = UnlockTextColor;
-        txt.raycastTarget = false;
-        txt.horizontalOverflow = HorizontalWrapMode.Overflow;   // 文案已按行写好，不靠自动折行
-        txt.verticalOverflow = VerticalWrapMode.Overflow;
-        txt.lineSpacing = 1.1f;
-        // 【2026-11-29 主人「新功能加上开启两个字 + 做成富文本 + 新开的功能换个颜色」】
-        // 标题恢复「新功能开启」，下方功能名用亮青色富文本与金黄标题拉开层次（Unity Text 默认 supportRichText=true）。
-        txt.text = "新功能开启\n<color=#6FE8E0>" + _unlockText + "</color>";
-
-        _unlockBannerT = go.transform;
+    /// <summary>
+    /// 【2026-12-15 主人拍板「这个界面要是单独的，不要和其他界面变成一个界面」】
+    /// 「新功能开启」不再画在奖励面板里，改为独立弹窗 <see cref="FeatureUnlockPopupUI"/>（自己的 Canvas/排序/生命周期）。
+    /// 本类只负责在奖励展示完这一拍调起，并在界面销毁时关掉；文案真源仍是
+    /// <see cref="FeatureUnlock.NewlyUnlockedText"/>，展示样式/新图统一收在 FeatureUnlockPopupUI。
+    /// 【2026-12-15 主人拍板「所有的功能开启都是单独的这个界面加文字」】统一走 FeatureUnlockPopupUI 独立弹窗
+    /// （新图 + 下方铭牌功能名，不再用旧 toast 底框），宠物/试炼场等全部同款展示。
+    /// </summary>
+    void ShowUnlockPopup()
+    {
+        if (string.IsNullOrEmpty(_unlockText)) return;
+        FeatureUnlockPopupUI.Show(_unlockText, transform, FeatureUnlockPopupUI.BattleResultPosY);
     }
 
     /// <summary>
@@ -805,23 +806,15 @@ public class BattleResultScreenUI : MonoBehaviour
         OnConfirmClicked();
     }
 
-    // ── 新功能框样式（2026-11-27 下午拍板：素材底框 + 统一金黄字；改观感只动这一组）─────────
-    /// <summary>底框素材：主人点名「角色_0002s_0010_图层-7」（与概率公示/装备掉落弹窗底框同款）。</summary>
-    const string UnlockFrameRes = "UI/NavCharacter/角色_0002s_0010_图层-7";
-    const float UnlockBannerWidth = 560f;   // 与奖励面板内宽（620 - 两侧留白）对齐，比按钮行宽一圈
-    const float UnlockMinHeight = 180f;     // 【2026-11-28 主人拍板】框高加一点（原 100），字上下更松
-    const float UnlockPadX = 44f;           // 左右留白避开金框装饰（原图边框宽 66/83px，等比缩放后约 40px）
-    const float UnlockPadY = 28f;           // 【2026-11-28 主人拍板】上下留白 16→28，字不贴金边
-    const float UnlockLineH = 56f;          // 单行高度（40 号字 + 行距；2026-11-28 改字号同步）
-    const float UnlockGapY = 22f;           // 与按钮行底边的间距
-    const float UnlockShiftDownY = 100f;    // 【2026-11-28 主人拍板】整框相对按钮行再往下挪 100 逻辑像素
-    const int   UnlockFontSize = 40;        // 【2026-11-28 主人拍板】48 偏大，改 40 号左右；改字号须同步 UnlockLineH
-    static readonly Color UnlockBannerBg   = new Color(0.10f, 0.10f, 0.13f, 0.94f);   // 缺图兜底纯色（同开奖卡底）
-    static readonly Color UnlockTextColor  = new Color(1f, 0.9f, 0.5f, 1f);           // 金黄字（同「限定」角标口径）
+    // ── 新功能开启框（2026-12-15 起独立成 FeatureUnlockPopupUI.cs，样式常量随类迁走，本类不再画）──
+    // 原 UnlockFrameRes / UnlockBannerWidth / UnlockGapY / UnlockShiftDownY / 字号色值等整组迁到
+    // FeatureUnlockPopupUI，避免两处维护同一套观感。
+    /// <summary>缺图兜底纯色（深底，同开奖卡底）：战力框 / 去提升钮缺素材时使用（原与功能开启框共用此常量）。</summary>
+    static readonly Color UnlockBannerBg = new Color(0.10f, 0.10f, 0.13f, 0.94f);
 
     // ── 失败界面「提升战力」框（2026-11-28 主人拍板：失败时把「新功能」框换成可提升战力的方式）─────
     // 【2026-12-12 主人「换个别的框」】本框底图独立成 PowerUpFrameRes（通用窗体2），
-    // 与「新功能开启」框的 UnlockFrameRes 分开，换本框观感不牵连那条；文案/按钮/位置逻辑全部不动。
+    // 与「新功能开启」独立弹窗（FeatureUnlockPopupUI）分开，换本框观感不牵连那条；文案/按钮/位置逻辑全部不动。
     // 原与新功能框同一套底图/金黄字，只换文案 + 底部多一颗「去提升」钮（点了放弃复活回城并开角色页）。
     // 【2026-11-28 主人截图「这个排版就不能优化下吗」】内边距不再写死：底框素材九宫格边宽是 左66/下32/右83/上29，
     // 一律按 border 实算再加余量，标题与正文拆成两个 Text 做层级，按钮放大并抬离底边。
@@ -830,7 +823,7 @@ public class BattleResultScreenUI : MonoBehaviour
     // 收完 4 列仍放得下（内宽 395 ÷ 4 ≈ 99，4 字 ×20 号 = 80，留 19 的呼吸位）。
     // 【2026-12-12 换框为通用窗体2】该素材九宫格边 = 左40/下57/右46/上62（原角色_图层-7 是 66/32/83/29），
     // 上边更厚（62），标题要往下让一点；下边更厚（57），按钮底衬随之抬高，故纵向余量统一给到 10。
-    /// <summary>本框专用底图：通用窗体2（深藏青 + 四角金铜包角，九宫格边已配好）。与 UnlockFrameRes 分开。</summary>
+    /// <summary>本框专用底图：通用窗体2（深藏青 + 四角金铜包角，九宫格边已配好）。与新功能开启独立弹窗分开。</summary>
     const string PowerUpFrameRes  = "UI/Art/Common/通用窗体2";
     const float PowerBannerWidth  = 560f;   // 原 600（与失败大图同宽）；收 40 让整框不那么压屏
     const float PowerInnerPadX    = 10f;    // 金边内侧再留的横向余量（实际 padX = border.x + 本值）
@@ -1050,7 +1043,7 @@ public class BattleResultScreenUI : MonoBehaviour
 
     /// <summary>
     /// 克隆 CellTemplate 填本局奖励格（数据口径同 BattleSettlementUI.BuildRewardCells：
-    /// 金币/天赋石/附魔石/强化材料/装备，图标走 CommonIconSprites 唯一出口）。
+    /// 金币/天赋石/强化材料/装备，图标走 CommonIconSprites 唯一出口）。
     /// 【2026-10-30 竞技场】extraCells（调用方组装好的追加格，如积分格）拼在 stats 格之后；
     /// 默认 null = 原行为零改动。克隆格摆位：横向一排、以模板位置为基准居中，间距/尺寸全读模板值
     /// （铁律 32，不碰预制体 rect）；模板本身 SetActive(false) 只当母版。没奖励就不上格（奖励 Panel 照常淡入，留 装饰+确定）。
@@ -1214,14 +1207,13 @@ public class BattleResultScreenUI : MonoBehaviour
         // 升级窗一定在本界面上弹出并看完，不会再退化成「跳过→回城后弹到冒险界面」。
         if (!_skipped)
             _onRewardsShown?.Invoke();
-        // 【2026-11-27 主人拍板】先在按钮行下方挂「新功能开启」金框黄字框（本关解锁了功能才建；
-        // 【2026-11-28 主人拍板】第 3 关不再建本框（与宠物指路气泡重叠），真源在 FeatureUnlock.NewlyUnlockedText）。
+        // 【2026-12-15 主人拍板「新功能开启是单独的界面」】独立弹窗展示，不再嵌在奖励面板里。
         // 再弹宠物指路气泡：有解锁框时锚到框底，第 3 关无框则锚确定按钮，两框不撞。
-        BuildUnlockBanner(_rewardPanelT);
+        ShowUnlockPopup();
         // 【2026-11-25 主人拍板】第一章第三关首通：结算界面下方贴一条「回角色界面开启宠物上阵」气泡。
         // 判定与文案真源在 PetFeatureGuide；本类只负责在奖励展示完这个时点把锚点交出去。
-        // 【2026-11-27】有解锁框时锚到框底，没框时仍锚确定按钮（原口径）。
-        PetFeatureGuide.TryShowSettlementGuide(_unlockBannerT != null ? (RectTransform)_unlockBannerT : _confirmRt);
+        // 【2026-12-15】独立开启弹窗在确定钮下方，指路气泡仍锚确定按钮（放上方），两者不重叠。
+        PetFeatureGuide.TryShowSettlementGuide(_confirmRt);
         // 奖励演完 → 放开「点任意处跳过」（之后照旧可跳过收窗）；升级窗显示期间仍由 Skip() 挡住。
         _blockEarlySkip = false;
 
@@ -1545,6 +1537,8 @@ public class BattleResultScreenUI : MonoBehaviour
     {
         // 【2026-11-25】结算指路气泡随结果界面一起收：TutorialHintUI 是 DDOL，不收会残留到城镇。
         PetFeatureGuide.DismissSettlementGuide();
+        // 【2026-12-15】独立新功能弹窗随结果界面一起收（独立 Canvas 不随本节点销毁）。
+        FeatureUnlockPopupUI.Hide(transform);
         ShareService.ShareRewardGranted -= OnShareRewardGranted;   // 实例销毁必退订（防悬空事件）
         // 【2026-10-31 主人报修「失败音乐 2 秒后就没了」】失败曲循环开着，界面一关就停
         //（胜利曲一次性，StopDefeat 不动它；场景切换的既有 Stop 依旧兜底）

@@ -22,9 +22,8 @@ public partial class CharacterUI
             titleText.text = PlayerIdentity.DisplayName;
         // 【2026-10-27 主人拍板】名字下那行由称号「见习」改为玩家等级 = 主界面名牌 Level 同款：
         // 纯数字、同一出口 LevelSystem.CurrentLevel（存档永久账），与 GuildHallUI.RefreshNameplate 完全同值。
-        // 【2026-12-11 主人改口径】这处最宽，放执照全称「F 级冒险者」；名牌两处放短名保持一致
         if (titleSubText != null)
-            titleSubText.text = LicenceSystem.FullName;
+            titleSubText.text = Mathf.Max(1, LevelSystem.CurrentLevel).ToString();
 
         // 【2026-10-26 主人反馈「这个界面头像名称没有替换成主界面的」】头像与主界面名牌同源：
         // 【2026-11-03 主人拍板「整节点替换」】走 AvatarNodeUI（底框+头像），真源 AvatarDefs = 1 玩家 / 2~25 佣兵 H001~H024。
@@ -44,15 +43,15 @@ public partial class CharacterUI
         // 头像改由 RefreshIdentity() 按存档槽位设图（与主界面名牌同源，2026-10-26 主人拍板）。
         // 同一件事只留一条路，避免两处设图互相覆盖。
 
-        // 背包底框：与预制体设定同款（角色_0002s_0010_图层-7）。
-        // 【2026-11-29 主人反馈】预制体 m_Sprite 的 guid 901ea594 已断链（历史为 0010 图，
-        // 重导成 56 字符后引用失效）；原先这里误设为 0009，导致运行时用不上预制体本意的图。
-        // 改为按 Resources 路径加载 0010，与预制体设定一致。
+        // 背包底框：与预制体设定同款（UI/背包/_0005_图层-1，2026-12-26 新边框）。
+        // 【2026-12-27 主人拍板】按预制体效果做九宫格自适应；预制体 m_Sprite 的 guid fb247dd9
+        // 在本机断链（新导入图为团结 56 字符合法标识，不互转），故按 Resources 路径加载，
+        // 保持 Sliced 不变，坐标/尺寸/颜色一律沿用主人在预制体里的设定。
         var bagPanel = (transform.Find("Content/BackpackPanel") ?? FindDeep(transform, "BackpackPanel"))
                        ?.GetComponent<Image>();
         if (bagPanel != null)
         {
-            var frame = LoadNavArt("角色_0002s_0010_图层-7");
+            var frame = Resources.Load<Sprite>("UI/背包/_0005_图层-1");
             if (frame != null)
             {
                 bagPanel.sprite = frame;
@@ -108,7 +107,7 @@ public partial class CharacterUI
         return hit;
     }
 
-    /// <summary>给魔攻 / 魔防那两行换上对应图标（图在 Resources/UI/AttrIcons 下）。同样不兜底。</summary>
+    /// <summary>给魔攻 / 魔防那两行换上对应图标（图在 Resources/UI/Art/Icons/属性图标 下）。同样不兜底。</summary>
     void EnsureMagicAttrIcons()
     {
         SetRowIcon(attrMagicAtkText, "角色_0001s_0000_魔攻", "魔攻");
@@ -122,8 +121,8 @@ public partial class CharacterUI
         var spr = TalentIcons.GetAttrSprite(iconFile);
         if (spr == null)
         {
-            Debug.LogError($"[CharacterUI] 属性图标缺失：Resources/UI/AttrIcons/{iconFile}.png，" +
-                           $"【{cnName}】那一行会显示成别的图标 —— 请把图放进 Resources/UI/AttrIcons。");
+            Debug.LogError($"[CharacterUI] 属性图标缺失：Resources/UI/Art/Icons/属性图标/{iconFile}.png，" +
+                           $"【{cnName}】那一行会显示成别的图标 —— 请把图放进 Resources/UI/Art/Icons/属性图标。");
             return;
         }
         if (row == null) return;
@@ -269,11 +268,13 @@ public partial class CharacterUI
         int used = CountOccupiedBagCells();
         if (bagCapacityText != null)
             bagCapacityText.text = used + "/" + unlocked;
-        // 2026-10-31：格子快满 → 播一次「可以左右滑」的引导箭头（纯装饰，不拦点击）
-        TryPlayBagSwipeHint(used, unlocked);
+        // 2026-12-20：背包占满 → 常驻显示「背包已满」提示；不满即隐藏（不再播无效的滑动箭头）
+        UpdateBagFullHint(used, unlocked);
         // 2026-10-24 主人拍板：角色页背包标题「随身仓库」每刷一次都兜底重写，防止被别处重置。
         if (bagTitleText != null) bagTitleText.text = "仓库";
         RefreshStaminaPotionRow();
+        // 2026-12-26：每次刷新同步页码（新资源左上角 yeshu 页码，翻页后立即一致）
+        RefreshBagPageLabel();
     }
 
     /// <summary>

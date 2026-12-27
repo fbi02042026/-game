@@ -45,9 +45,12 @@ public static partial class GameConfig
     public const bool ENABLE_LANE_ALIGN_TOLERANCE = true;
 
     /// <summary>车道对齐容错带（世界单位，Y 方向）：站位最多保留这么多上下偏移，不再收敛到严丝合缝。
-    /// 取值依据：车道全高 MAX-MIN≈1.24，角色身高约 1.2 单位，0.12≈身高 10%（肉眼能看出错位、又不散）；
-    /// 且恒小于近战出手闸门 MELEE_LANE_ALIGN_TOL(0.22)，绝不会挡住普攻。</summary>
-    public const float LANE_ALIGN_TOLERANCE = 0.12f;
+    /// 取值依据：车道全高 MAX-MIN≈1.24，角色身高约 1.2 单位，0.10≈身高 8%（肉眼能看出错位、又不散）。
+    /// 🔴【2026-12-12 修·剑盾开场第一波原地踏步不出手】英雄与怪物各自都 roll 本偏移（UseLaneAlignTolerance
+    /// 双方均 true），英雄稳态站位 dy = |英雄bias − 怪bias|，最坏为 2×本值；原 0.12 → 最坏 0.24 超过
+    /// 近战出手闸 MELEE_LANE_ALIGN_TOL(0.22)，IsMeleeLaneAligned 永不满足 → 卡在 Hero.cs「X进距车道未齐」
+    /// 分支 velocity=0 却播走路、不出手。改 0.10 → 最坏 0.20 < 0.22，任意 bias 组合都能出手。</summary>
+    public const float LANE_ALIGN_TOLERANCE = 0.10f;
     /// <summary>容错偏移幅度下限比例：实际偏移 = TOLERANCE × Random(该值, 1)，避免每场都偏得一模一样。</summary>
     public const float LANE_ALIGN_TOLERANCE_MIN_RATIO = 0.45f;
     /// <summary>左右容错（世界单位）：近战站位比攻击射程再近这么一点（恒更靠内，进距普攻判定不受影响）。
@@ -69,6 +72,75 @@ public static partial class GameConfig
     /// （BossTargetMark）。改这里调 Boss 换目标的节奏。
     /// </summary>
     public const float BOSS_TARGET_SHIFT_INTERVAL = 10f;
+
+    // ========================================================================
+    // 怪物小队战术 AI（2026-12-25「AI 进化」；实现见 Combat/MonsterSquadAI.cs + Unit/Monster.Tactics.cs）
+    // 只作用于正式战斗的普通怪：引导局 / 精英 / Boss 一律走原逻辑。
+    // 关总开关 = 整套回到旧行为；数值全在这里，方便手感调优。
+    // ========================================================================
+    /// <summary>总开关：false = 分离/令牌/前摇/情绪/喊话/放水整套停用（旧 AI）。</summary>
+    public const bool MONSTER_SQUAD_AI_ENABLED = true;
+    /// <summary>02 攻击令牌：同一时刻最多几只近战普通怪贴身输出（其余外围徘徊）。</summary>
+    public const int MONSTER_SQUAD_MELEE_TOKENS = 2;
+    /// <summary>02 攻击令牌：同一时刻最多几只远程普通怪可开火。</summary>
+    public const int MONSTER_SQUAD_RANGED_TOKENS = 2;
+    /// <summary>【2026-12-27 主人「近战应该上前包围 远程应该分散」】近战无令牌怪围在目标身前的环距：
+    /// 叠在自身普攻射程之上（0.82 + 0.25 ≈ 1.07），比令牌怪出手线靠后小半步，按槽位上下分翼、前后分排。
+    /// 只前进不后退（12-26 红线：怪不许停在远处站着看，也不许被遛狗）。
+    /// </summary>
+    public const float MONSTER_SQUAD_MELEE_RING_PAD = 0.25f;
+    /// <summary>近战包围槽位：同一侧每 3 只排满一排（下翼 / 上翼 / 正面），往后每排再退这么多。</summary>
+    public const float MONSTER_SQUAD_SLOT_RANK_GAP = 0.35f;
+    /// <summary>近战包围槽位：上/下翼车道偏移（相对目标车道，世界单位）。只给无令牌待命位用 —— 待命不要求出手，
+    /// 可以张到目标上下两翼形成包夹；拿到令牌/还手窗口后由 AdjustLaneTowardTarget 自动收回 0.22 出手闸内再出刀。</summary>
+    public const float MONSTER_SQUAD_MELEE_FLANK_LANE = 0.32f;
+    /// <summary>【2026-12-27】远程无令牌怪保持的额外站距：叠在自身射程之上（2.30 + 0.30 = 2.60）——
+    /// 吊在射程外一点点看得出「远程保持距离」，又不至于退太远站着看；主角逼近时按此站距后撤。</summary>
+    public const float MONSTER_SQUAD_RANGED_HOVER_PAD = 0.30f;
+    /// <summary>远程后排每排再往后拉开的距离（散成 2~3 排，不站成一条线）。</summary>
+    public const float MONSTER_SQUAD_RANGED_RANK_GAP = 0.5f;
+    /// <summary>【2026-12-27 主人「往前都往前往后都往后」】行进速度个体差异（±比例，按 InstanceID 固定）：
+    /// 同一批怪推进/后撤不再齐步同速；只作用于小队战术里的普通怪行进，不影响数值表。</summary>
+    public const float MONSTER_SQUAD_SPEED_JITTER = 0.12f;
+    /// <summary>外围徘徊移速倍率（相对自身 MoveSpeed）。</summary>
+    public const float MONSTER_SQUAD_HOVER_SPEED_MUL = 0.85f;
+    /// <summary>【2026-12-25】撤退/后退出屏判定的屏外余量（世界单位）：整只完全出屏再多这么多才判消失，防贴边抖动误杀。</summary>
+    public const float MONSTER_SQUAD_RETREAT_OFFSCREEN_MARGIN = 0.6f;
+    /// <summary>【2026-12-25】04 还手窗口（秒）：外围无令牌普通怪被普攻命中后，临时允许贴身反击这么久；重复命中刷新。</summary>
+    public const float MONSTER_SQUAD_REVENGE_SEC = 1.6f;
+    /// <summary>【2026-12-25】逃跑/撤退移速倍率（叠在 07 情绪后撤 0.9× 与外围后退 0.85× 之上）：1.2 = 加快 20%。</summary>
+    public const float MONSTER_SQUAD_FLEE_SPEED_MUL = 1.2f;
+    /// <summary>01 分离排斥：X 邻域（世界单位），此范围内且 Y 差小于 SEP_DY 的怪互相推开。</summary>
+    public const float MONSTER_SQUAD_SEP_DX = 0.95f;
+    /// <summary>01 分离排斥：Y 邻域（世界单位）；也是外围怪之间的目标最小车道差。</summary>
+    public const float MONSTER_SQUAD_SEP_DY = 0.42f;
+    /// <summary>03 快刀前摇（秒）：头顶黄色「!」，到点仍在射程内才落刀。</summary>
+    public const float MONSTER_SQUAD_FAST_WINDUP = 0.28f;
+    /// <summary>06 重刀前摇（秒）：头顶红色「!!」，给玩家读招走位窗口。</summary>
+    public const float MONSTER_SQUAD_HEAVY_WINDUP = 0.80f;
+    /// <summary>06 重刀伤害倍率（走 UnitBase.Attack 的 GetBasicAttackDamageMul 钩子）。</summary>
+    public const float MONSTER_SQUAD_HEAVY_DAMAGE_MUL = 1.5f;
+    /// <summary>06 每第 N 刀为重刀（快-快-重循环）；0 = 不加重刀、全快刀。</summary>
+    public const int MONSTER_SQUAD_HEAVY_EVERY = 3;
+    /// <summary>07 同伴阵亡惊慌后撤时长（秒）。</summary>
+    public const float MONSTER_SQUAD_PANIC_SEC = 0.7f;
+    /// <summary>07 同伴阵亡惊慌的波及半径（X，世界单位）。</summary>
+    public const float MONSTER_SQUAD_PANIC_RADIUS = 2.2f;
+    /// <summary>【2026-12-27 主人「往后都往后」】07 一次阵亡最多吓退几只：只挑最近的「非令牌」外围怪（前排继续打），
+    /// 第二只后退时长按 0.65 缩短，不再半径内整片同帧一起后退。</summary>
+    public const int MONSTER_SQUAD_PANIC_MAX = 2;
+    /// <summary>07 自身残血后撤触发线（当前血量比例）。</summary>
+    public const float MONSTER_SQUAD_SELF_RETREAT_HP_RATIO = 0.3f;
+    /// <summary>07 自身残血后撤时长（秒）。</summary>
+    public const float MONSTER_SQUAD_SELF_RETREAT_SEC = 1.0f;
+    /// <summary>07 自身残血后撤冷却（秒）。</summary>
+    public const float MONSTER_SQUAD_SELF_RETREAT_CD = 8f;
+    /// <summary>08 暗中放水：主角血量比例低于此值时武装一次「打偏」（每场只放一次）。</summary>
+    public const float MONSTER_SQUAD_MERCY_HP_RATIO = 0.12f;
+    /// <summary>05 战术喊话总开关（纯演出；关掉不影响其它战术行为）。</summary>
+    public const bool MONSTER_SQUAD_CALLOUT_ENABLED = true;
+    /// <summary>05 喊话全局最小间隔（秒），与气泡 1.5s 停留配套防刷屏。</summary>
+    public const float MONSTER_SQUAD_CALLOUT_GAP = 5f;
 
     /// <summary>像素 → 世界单位（对齐数值表「攻击范围(像素)」）</summary>
     public static float PixelsToUnits(float pixels) => pixels / PIXEL_PER_UNIT;
@@ -121,8 +193,6 @@ public static partial class GameConfig
     /// </summary>
     public static float GetCombatScreenWidth()
     {
-        if (TopDownArenaPresenter.IsActive && !float.IsNaN(TopDownArenaPresenter.ArenaOrthoSize))
-            return TopDownArenaPresenter.ArenaOrthoSize * 2f;   // 俯视：世界 X = 屏幕纵向
         var cam = Camera.main;
         if (cam != null && cam.orthographic)
             return CombatJudgeOrthoSize() * cam.aspect * 2f;
@@ -138,9 +208,7 @@ public static partial class GameConfig
         var cam = Camera.main;
         if (cam != null && cam.orthographic)
         {
-            float screenW = TopDownArenaPresenter.IsActive && !float.IsNaN(TopDownArenaPresenter.ArenaOrthoSize)
-                ? TopDownArenaPresenter.ArenaOrthoSize * 2f
-                : CombatJudgeOrthoSize() * cam.aspect * 2f;
+            float screenW = CombatJudgeOrthoSize() * cam.aspect * 2f;
             range = screenW + COMBAT_DETECT_SCREEN_PAD;
         }
 
@@ -170,7 +238,6 @@ public static partial class GameConfig
         }
         float halfH = CombatJudgeOrthoSize();
         float halfW = halfH * cam.aspect;
-        // 【2026-12-03】俯视竞技场相机不旋转：视口几何与横版一致，无需横纵互换。
         Vector3 c = cam.transform.position;
         return worldPos.x >= c.x - halfW - marginWorld
             && worldPos.x <= c.x + halfW + marginWorld
@@ -284,6 +351,43 @@ public static partial class GameConfig
         if (gridX < 0 || gridY < 0 || logicalColumns <= 0) return false;
         var unlockedCells = data.backpackUnlockedCells;
         return unlockedCells != null && unlockedCells.Contains(gridY * logicalColumns + gridX);
+    }
+
+    // === 角色页随身仓库「3 页 × 21 格严格逐格解锁」唯一判定 / 价格出口（2026-12-24 主人拍板）===
+    /// <summary>
+    /// 角色页仓库已解锁格数 N（严格连续前缀：全局序号 0..N-1 解锁，N..62 锁定）。
+    /// 唯一真源 = <see cref="SaveData.heroVaultUnlockedSlots"/>；
+    /// 新档/老档缺字段默认 <see cref="HERO_VAULT_FREE_SLOTS"/>(14) —— 老档曾经花 5 钻单格解的零散格
+    /// 无法无损映射到逐格前缀，按「不私自改未确认问题」不做迁移，统一从 14 格起，避免把老档判负或凭空多开。
+    /// 恒钳在 [HERO_VAULT_FREE_SLOTS, HERO_VAULT_TOTAL_SLOTS]。
+    /// </summary>
+    public static int GetHeroVaultUnlockedSlots(SaveData data)
+    {
+        int n = data != null ? data.heroVaultUnlockedSlots : 0;
+        if (n <= 0) n = HERO_VAULT_FREE_SLOTS;
+        return Mathf.Clamp(n, HERO_VAULT_FREE_SLOTS, HERO_VAULT_TOTAL_SLOTS);
+    }
+
+    /// <summary>全局序号 globalSlot 是否已解锁（= globalSlot &lt; 已解锁连续前缀 N）。</summary>
+    public static bool IsHeroVaultSlotUnlocked(SaveData data, int globalSlot)
+    {
+        return globalSlot >= 0 && globalSlot < GetHeroVaultUnlockedSlots(data);
+    }
+
+    /// <summary>
+    /// 解锁「下一个格」（globalSlot 必须正好等于当前已解锁前缀 N）的价格与货币唯一出口。
+    /// 第 1 页付费格 300 金币 / 第 2 页 500 金币 / 第 3 页 10 钻；返回 false 表示不合法槽位。
+    /// </summary>
+    public static bool TryGetHeroVaultUnlockPrice(int globalSlot, out long amount, out bool isDiamond)
+    {
+        amount = 0;
+        isDiamond = false;
+        if (globalSlot < HERO_VAULT_FREE_SLOTS || globalSlot >= HERO_VAULT_TOTAL_SLOTS) return false;
+        int page = globalSlot / HERO_VAULT_SLOTS_PER_PAGE;
+        if (page == 0) { amount = HERO_VAULT_UNLOCK_PAGE0_GOLD; isDiamond = false; return true; }
+        if (page == 1) { amount = HERO_VAULT_UNLOCK_PAGE1_GOLD; isDiamond = false; return true; }
+        if (page == 2) { amount = HERO_VAULT_UNLOCK_PAGE2_DIAMOND; isDiamond = true; return true; }
+        return false;
     }
 
     /// <summary>调试/UI 容量显示用：直接读当前存档解锁的背包行数（无需传参）。</summary>

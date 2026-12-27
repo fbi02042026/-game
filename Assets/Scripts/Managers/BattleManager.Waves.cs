@@ -57,7 +57,7 @@ public partial class BattleManager
     /// <summary>
     /// 玩家技能能量 0~1，<b>每个技能槽各一条</b>（V6）。索引 = RunLoadout 的技能槽序。
     /// 只在盟友受击时按「伤害/最大生命」回充（见 AddCombatSkillEnergy），<b>冷却中的槽不充能</b> —— 这条是天然错峰的关键。
-    /// 槽序同时是自动释放优先级：SkillSystem.GetReadyPlayerSkill 取第一个「能量满且不在冷却」的技能。
+    /// 【2026-12-24 主人拍板「不要可调整顺序的设定了」】槽序不再代表释放优先级，技能满足自身条件（冷却/触发/蓝）即可释放。
     /// </summary>
     #endregion
     #region 关卡加载与波次执行
@@ -65,7 +65,6 @@ public partial class BattleManager
     // —— 本关掉落快照基线（冒险页获得奖励弹窗用，见 AdventureRewardNotice）——
     long _stageGoldEarnedAtStart;
     int _stageTalentAtStart;
-    int _stageEnchantAtStart;
     int _stageMatsAtStart;
     int _stageEquipCountAtStart;
 
@@ -74,7 +73,6 @@ public partial class BattleManager
     {
         _stageGoldEarnedAtStart = RunStats != null ? RunStats.GoldEarned : 0;
         _stageTalentAtStart = RunStats != null ? RunStats.TalentGained : 0;
-        _stageEnchantAtStart = RunStats != null ? RunStats.EnchantStoneDelta : 0;
         _stageMatsAtStart = RunStats != null ? RunStats.DecomposeMatDelta : 0;
         _stageEquipCountAtStart = RunStats != null && RunStats.EquipGains != null ? RunStats.EquipGains.Count : 0;
     }
@@ -218,6 +216,11 @@ public partial class BattleManager
 
         // 进关即写一次中断存档（后续由 BattleStateSaver 心跳续写退出时刻）
         BattleStateSaver.Instance?.SaveBattleState();
+
+        // 【2026-12-25】小队战术 AI：每关一次统一重置（令牌/喊话去重/放水状态）。
+        // 放这里覆盖全部关卡类型（普通/精英/Boss/支线岛/裂隙/竞技场/执照）；原先只在 BuildCombatWaves 里，
+        // SetupBossWave 不走 BuildCombatWaves → Boss 关不重置，上一关的放水/喊话去重与旧令牌名单会串场。
+        MonsterSquadAI.ResetForBattle();
 
         if (Mode != null && Mode.Id == BattleModeId.Arena)
         {
@@ -1286,13 +1289,8 @@ public partial class BattleManager
         // 走进场在黑罩底下就走完了，揭幕瞬间直接切到已就位的画面，表现为「闪一下 + 位置被重置」。
         yield return CoWaitForLoadingOverlayGone();
 
-        // 【2026-12-17 主人拍板「别等玩家走进场站定才出剧情」】引导局把开场剧情提前到这里：
-        // Loading 已收、章节卡已演完，但队伍还没走进场。剧情走独立协程播，本协程不等待 —— 队伍在剧情窗
-        // 底下照常进场，关窗即可开打，不再「先走完场站定才弹剧情」。播一次即置位去重，BattleRoutine 里
-        // 会等这次播完再开打（不重复播）；非引导局不受影响。
-        if (IsTutorialRun)
-            TutorialDirector.Instance?.PlayOpeningStoryEarly();
-
+        // 【2026-12-22 主人拍板·覆盖 12-17「别等玩家走进场站定才出剧情」】
+        // 引导开场剧情不再在队伍进场前并行播，改到下方 FinishBattleIntro 之后（玩家走到开战位停下）再弹。
         yield return CoPartyWalkInFromLeft(startX, z);
 
         // 【2026-11-29】裂隙一进就报「硬性保险触发」根因：FinishBattleIntro 置 _battleIntroFinished=true
@@ -1301,6 +1299,11 @@ public partial class BattleManager
         // 裂隙在置 _battleIntroFinished 前先压住闸门；归还仍在原流程（CoPreBattleStoryThenFirstWave :604）。
         if (IsEndlessRift) _preBattleStoryPlaying = true;
         FinishBattleIntro(follow);
+
+        // 【2026-12-22 主人拍板】等玩家走到前面（开战位）停下、队伍与镜头都就位后，再出引导开场剧情。
+        // 剧情走独立协程播，本协程不等待；BattleRoutine 会等这次播完再开打（不重复播）。非引导局不受影响。
+        if (IsTutorialRun)
+            TutorialDirector.Instance?.PlayOpeningStoryEarly();
 
         // 【2026-11-23 主人拍板】入场救援（T6）改「战场内演出」，挂点从提前槽挪到这里：
         // 旧槽位（章节卡淡出那一帧）队伍还在屏外，像素小人说话玩家根本看不见；
@@ -1346,21 +1349,19 @@ public partial class BattleManager
         {
             _liveStartFollow = follow;
             _liveStartAdvancePending = true;
-            // 【2026-11-14 修「1-5 点开始战斗无反应」】玩家若在协程走到这里之前就点过「开始战斗」
-            //（Boss 关三选一 / 战前剧情那一段，按钮早已亮出），DoStartFight 当时消费不到 pending，
-            // 不补这一步队伍会永久停在开战位。补消费后 pending 立即清零，正常流程零影响。
-            // 同时解除 _preBattleStoryPlaying：玩家已明确要开打，剧情只是插播，
-            // 不解除的话若他点得更早（首波还没刷出），硬刷兜底会一直等这个位。
-            if (_liveStartRequested)
-            {
-                _liveStartAdvancePending = false;
-                _preBattleStoryPlaying = false;
-                ScheduleFirstWaveSpawn();   // 幂等：首波已刷过就直接返回
-                StartPartyAdvance(_liveStartFollow);
-            }
+            // 【2026-12-20】去掉「开始战斗」按钮：进关演出（章节卡 / 战前剧情 / Boss 三选一）到此已全部结束，
+            // 自动开打，不再等玩家点击。竞技场分支 OnLiveStartFight 会先播「对战」动画、播完回调 DoStartFight；
+            // DoStartFight 内部解除 _preBattleStoryPlaying 压制、刷首波并消费 pending 让队伍出发，故此处不直接出发。
+            // 幂等：_liveStartRequested 已置位（DoStartFight 开头）说明这一场已开打，不重复触发。
+            if (!_liveStartRequested)
+                OnLiveStartFight();
         }
         else
             StartPartyAdvance(follow);
+
+        // 【2026-12-27】每关开战后的摇杆操作提醒：同引导第一步（压暗下面板 + 摇杆画圈 + 手指贴球），
+        // 转满 2 圈自动消失，防玩家忘记操作；自动开启 / 引导局不出现，不阻塞进关流程。
+        StartCoroutine(CoBattleStartJoystickReminder());
 
         // 【2026-10-07 主人拍板】去掉「开始游戏」大字横幅。
         // 这里原本会在抽完奖点「继续」后先甩出大字、再正式开打（2026-09-30 加入）。
@@ -1376,15 +1377,56 @@ public partial class BattleManager
             float mx = UnitBase.GetCombatX(m0);
             Debug.Log($"[BattleManager] 开战完成 monsters={monsters.Count} heroX={hx:F2} mon0={m0?.name} monX={mx:F2} dist={Mathf.Abs(hx - mx):F2} monHp={m0?.currentHp:F0} scale={m0?.transform.localScale}");
         }
-        // 【2026-11-07】实时抽改版（2026-10-29）后，正式关/金币本在开战序列结束时首波**故意还没刷**：
-        // EnterLiveStartPhase 非阻塞，要等玩家点「开始战斗」(OnLiveStartFight → ScheduleFirstWaveSpawn)。
+        // 【2026-12-20】去掉「开始战斗」按钮后改为自动开打：OnLiveStartFight 由本协程在演出结束后直接触发，
+        // 竞技场分支要等「对战」动画播完才回调 DoStartFight，走到这里时首波可能还没刷，属正常时序。
         // 旧判定把「此时无怪」当故障报 LogError，属误报；这里按阶段分流，不改刷怪逻辑、不新增入口。
         else if (_liveStartAdvancePending)
-            Debug.Log("[BattleManager] 开战完成，首波待玩家点「开始战斗」后触发");
+            Debug.Log("[BattleManager] 开战完成，首波待自动开打回调（OnLiveStartFight）触发");
         else if (!Rules.DirectorOwnsWaves)
             Debug.LogError($"[BattleManager] 开战完成仍无怪 monsters={monsters.Count} waves={_waves?.Count ?? 0}");
         else
             Debug.Log("[BattleManager] 教程开战完成，引导已在入场结束后启动");
+    }
+
+    /// <summary>
+    /// 【2026-12-27】每关进入战斗后的一次性摇杆操作提醒（转满 2 圈自动消失）：
+    /// 与引导第一步同一套 <see cref="BattleJoystick.BeginDemoVisual"/> 视觉（压暗面板 + 摇杆球画圈 + 手指贴球 + 提示）。
+    /// 开了「自动」（<see cref="PlayerSkillCastMode.IsAutoEnabled"/>）或引导局直接跳过；
+    /// 开场剧情 / 对话 / 弹窗 / 冻场未清时先等，超时放弃，绝不盖在演出上；玩家真滑动摇杆提前收尾。
+    /// </summary>
+    IEnumerator CoBattleStartJoystickReminder()
+    {
+        if (IsTutorialRun || PlayerSkillCastMode.IsAutoEnabled(this)) yield break;
+        const float WaitClearTimeout = 8f;
+        float waited = 0f;
+        while (waited < WaitClearTimeout)
+        {
+            if (!isInBattle || _runClosed) yield break;
+            var joy = BattleJoystick.Instance;
+            if (joy != null && joy.CanBattleStartReminderNow()) break;
+            waited += Time.unscaledDeltaTime;
+            yield return null;
+        }
+        // 等清期间玩家勾了自动，或已撤离/死亡 → 不再出现
+        if (!isInBattle || _runClosed || PlayerSkillCastMode.IsAutoEnabled(this)) yield break;
+
+        const float DemoTurns = 2f;
+        float autoHide = DemoTurns * BattleJoystick.DemoSecondsPerTurn + 0.5f;
+        var demo = BattleJoystick.BeginDemoVisual(DemoTurns, autoHide);
+        if (demo == null) yield break;
+        try
+        {
+            float guard = 0f;
+            while (demo.DemoActive && !demo.IsHeld && isInBattle && !_runClosed && guard < autoHide + 1f)
+            {
+                guard += Time.unscaledDeltaTime;
+                yield return null;
+            }
+        }
+        finally
+        {
+            BattleJoystick.EndDemoVisual();
+        }
     }
 
     /// <summary>左屏外走进开战位；镜头固定在开战视角，不跟到屏外。</summary>
@@ -1407,8 +1449,8 @@ public partial class BattleManager
             if (follow != null) follow.PauseFollowX();
         }
         SetPartyWalkAnim(true);
-        // 【2026-12-17 滑步修复】引导开场剧情已提前并行开播并把 timeScale 压 0：位移走 unscaled，
-        // 队伍 Animator 也必须临时走 unscaled，否则只有平移没有走路动作。函数末尾配对恢复。
+        // 【2026-12-17 滑步修复】位移走 unscaled，队伍 Animator 临时对齐 unscaled，
+        // 防止 timeScale 被压住时只有平移没有走路动作。函数末尾配对恢复。
         SetPartyAnimatorUnscaled(true);
 
         while (elapsed < timeout)
@@ -1742,6 +1784,10 @@ public partial class BattleManager
             _waveAnnounceCo = StartCoroutine(CoAnnounceThenSpawnNextWave());
             return;
         }
+        // 【2026-12-20 主人「半天没有反馈」】同大波内小波清完也补一次飞字（跨大波已有「下一波来袭」横幅，
+        // 【2026-12-22 主人拍板】删掉正式关「第 X 波 清场」toast（主人不想看到这个提示）。
+        // if (!boss && nextIdx > 0 && IsFormalMainRun && !IsTutorialRun)
+        //     GlobalToastUI.ShowFlythrough($"第 {nextIdx} 波 清场！");
         // 【2026-11-14 主人拍板·覆盖 2026-11-13 v5「全关唯一一次 Gate」】
         // 「下一波来袭」只在**跨大波**那一拍播：下一个待刷波是另一个回合（大波）的首波时才播，
         // 同一大波里的小波之间一律直刷（配合 WAVE_STREAM_GAP_SEC=1 秒流式压上）——
@@ -1782,7 +1828,8 @@ public partial class BattleManager
     IEnumerator CoWaveStreamNext()
     {
         // 用缩放时间：抽奖面板 / 剧情冻结时计时跟着停，不会在冻结里偷跑出怪
-        yield return new WaitForSeconds(GameConfig.WAVE_STREAM_GAP_SEC);
+        // 【2026-12-20 主人「整体战斗节奏加快 50%」】波间衔接 ÷BATTLE_PACE_MUL，节奏整体提速。
+        yield return new WaitForSeconds(GameConfig.WAVE_STREAM_GAP_SEC / GameConfig.BATTLE_PACE_MUL);
         _waveStreamCo = null;
         TickWaveStreamSpawn();
     }
@@ -2234,7 +2281,13 @@ public partial class BattleManager
             BountyTick(Time.deltaTime);
 
         PlayerSkillPassive.TickAutoCast();
-        // 【2026-11-09】点击地点 → 我方全体集结（吃点击 + 推进 2 秒驻留）
+        // 【2026-12-25】小队战术 AI：主角状态每帧轮询（放水武装 / 残血喊话 / 绕侧翼喊话）。
+        // 不再挂在普通怪 CanEngage→EnsureTick 上：纯 Boss/精英波、普通怪全在攻击锁/前摇/后撤时也照常生效。
+        MonsterSquadAI.TickHeroState();
+        // 【2026-12-24 主人拍板】羁绊主动改佣兵自己释放：CD 好了由存活佣兵自动放（不再手点羁绊槽）。
+        SquadBondActive.TickAutoRelease();
+        // 【2026-12-24 主人拍板】点地集结先停用（BattleRally.FeatureEnabled=false，防与摇杆/技能多操作干扰），
+        // Tick 内部只做空场清理并立即返回，不吃点击、不驱动走位。
         BattleRally.Tick();
         // 升级三选一：可行动时消费升级队列
         RunDraftDirector.Instance?.Tick();

@@ -719,19 +719,6 @@ public partial class AdventureUI
             return;
         }
 
-        // 【2026-12-02 主人拍板】新章节列表：主线点「开始冒险」进格子地图；
-        // 战斗往返复用既有 GridMapBattleSession（B5 单一桥接，不另造第二套）。
-        // 无限裂隙 / 活动副本走下面的 TryEnterBattle；引导局依赖战斗场景，不进格子地图。
-        bool gridTutorialRun = !StoryProgress.TutorialDone
-            && !StoryProgress.TutorialBattleCleared
-            && StoryProgress.TutorialIntroDone;
-        if (IsMainMode(_selectedMode) && !gridTutorialRun)
-        {
-            if (GridMapBattleSession.CurrentRun != null) GridMapUI.Instance?.Hide();
-            GridMapBattleSession.EnterChapter(_selectedChapter, unchecked(Environment.TickCount));
-            return;
-        }
-
         // 无限裂隙不播剧情（2026-10-18 主人拍板）：大厅开场剧情只挂在主线冒险入口
         // 活动副本同样不播（2026-10-23 活动一拆二：金币/徽记都是单场战斗，不该被剧情拦一道）
         if (StoryProgress.TutorialDone && !StoryProgress.Chapter1IntroDone
@@ -753,6 +740,23 @@ public partial class AdventureUI
             return;
         }
 
+        // 【2026-12-20 主人「点击冒险弹个提示战力不足是否继续挑战」+ 12-27 扩展全模式】战力低于当前玩法推荐 → 先弹确认
+        //（复用体力确认框双按钮：继续挑战 / 取消，取消只关窗不进本；确认才走 TryEnterBattle）。
+        // 【2026-12-27 自检】文案按真实触发原因出（EnemyPowerCalc.InsufficientHint 唯一出口）：
+        // 战力闸 → 标题「战力不足」+「当前战力 X，低于…推荐战力 rec」；仅一击闸 → 标题「危险提示」+
+        // 「Boss 单发约 X，占你有效血量 Y%」——不再出现「我方战力高于推荐值却说低于推荐」的矛盾文案。
+        if (IsPowerBelowRecommended())
+        {
+            var ctx = SelectedEnemyPowerContext();
+            int my = PowerCalc.TownTeamPower();
+            bool lowPower = my > 0 && my < EnemyPowerCalc.EnemyPower(ctx);
+            string hint = EnemyPowerCalc.InsufficientHint(ctx, my);
+            if (string.IsNullOrEmpty(hint))
+                hint = $"当前战力 {my}，低于{ctx.DisplayName}推荐战力 {EnemyPowerCalc.RecommendedPower(ctx)}";
+            StaminaConfirmPopup.Show(lowPower ? "战力不足" : "危险提示",
+                $"{hint}\n是否继续挑战？", "继续挑战", TryEnterBattle);
+            return;
+        }
         TryEnterBattle();
     }
 
@@ -762,6 +766,38 @@ public partial class AdventureUI
         _selectedDiff = Mathf.Clamp(diff, 0, 2);
         _selectedMode = 0;
         RefreshAll();
+    }
+
+    /// <summary>
+    /// 【2026-12-12 引导改版 T2】新档首登直接进引导战：绕过「开始冒险」的 IntroDone 闸门、
+    /// 体力 / 活动 / 裂隙检查（引导局免费进本），进本序列与 TryEnterBattle 的 tutorialRun 分支完全相同。
+    /// </summary>
+    public void StartFirstTutorialBattle()
+    {
+        HidePage();   // 城镇里 实例方法先收冒险页；Boot 直进走静态入口（无实例、无页可收）
+        StartFirstTutorialBattleDirect();
+    }
+
+    /// <summary>
+    /// 【2026-12-13 主人拍板·方案A】新档从 Boot 直接进引导战：**不依赖 AdventureUI 实例**
+    /// （跳过 Town 时没有实例），进本序列与 StartFirstTutorialBattle 的 tutorialRun 分支完全一致。
+    /// 老档/城镇入口仍走实例方法（先 HidePage 再转这里）。
+    /// </summary>
+    public static void StartFirstTutorialBattleDirect()
+    {
+        StoryProgress.QueueTutorialBattle();
+        StoryProgress.ResetTutorialRunInventoryIfNeeded();
+        AdventureUI.PendingBattleChapter = 1;
+        AdventureUI.PendingBattleDifficulty = 0;
+        ChapterManager.Instance?.SetChapter(1);
+        TutorialHintUI.Instance?.Hide();   // Boot 里没有提示实例则跳过；城镇路径照常收起残留提示
+        var gsm = GameSceneManager.Instance;
+        if (gsm == null)
+        {
+            Debug.LogError("[AdventureUI] StartFirstTutorialBattleDirect：GameSceneManager 为空，进不了战斗场景");
+            return;
+        }
+        gsm.LoadBattleScene();
     }
 
     /// <summary>
