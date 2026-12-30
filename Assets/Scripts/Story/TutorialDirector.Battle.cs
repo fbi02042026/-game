@@ -11,12 +11,6 @@ public partial class TutorialDirector
 {
     /// <summary>P3 用：本段是否已经观察到玩家技能真的放出去了。</summary>
     bool _sawPlayerSkillCast;
-    public static bool ManualHealTutorialOpen;
-
-    /// <summary>【2026-12-17】开场剧情是否已启动过；防止重复启动。</summary>
-    bool _openingStoryPlayed;
-    /// <summary>开场剧情协程句柄：BattleRoutine 用它等剧情播完，保留「播完才开打」节奏。</summary>
-    Coroutine _openingStoryCo;
 
     /// <summary>引导战重进时重置运行时状态（背包另由 StoryProgress 清）。</summary>
     public void ResetBattleTutorialRuntime()
@@ -27,13 +21,12 @@ public partial class TutorialDirector
             _flow = null;
         }
         _battleTutorialFlowStarted = false;
-        // ShowMercHud 是只读推导（2026-12-12 起真源＝RunLoadout 里塔克在不在队），这里的赋值删掉。
+        // 2026-10-06 主人拍板：ShowMercHud 改成只读推导（SlotMachineSystem.TutorialMercDrawn），
+        // 这里的赋值删掉 —— 抽数每局归零，等于自动重置。
         WaitingEvacuate = false;
         SkillUsedThisStep = false;
         AllowBattleSkillClick = false;
         _sawPlayerSkillCast = false;
-        _openingStoryPlayed = false;
-        _openingStoryCo = null;
     }
 
     /// <summary>已废弃：引导改为打开冒险页再开战，不再从底栏直进战斗。</summary>
@@ -47,18 +40,6 @@ public partial class TutorialDirector
         if (_flow != null) StopCoroutine(_flow);
         _battleTutorialFlowStarted = true;
         _flow = StartCoroutine(BattleRoutine());
-    }
-
-    /// <summary>
-    /// 【2026-12-22 主人拍板·覆盖 12-17】由 BattleStartSequenceCoroutine 在队伍走进场、开战位停下后
-    /// （FinishBattleIntro 之后）调用，弹出引导开场剧情。只播剧情、不碰战斗流程；
-    /// 用独立协程跑（不占用 _flow，避免和引导主流程互相掐断），播一次即置位去重。
-    /// </summary>
-    public void PlayOpeningStoryEarly()
-    {
-        if (BattleManager.Instance == null || !BattleManager.Instance.IsTutorialRun) return;
-        if (_openingStoryPlayed) return;
-        _openingStoryCo = StartCoroutine(CoOpeningStoryLine());
     }
 
     public void NotifyPlayerSkillUsed()
@@ -77,49 +58,34 @@ public partial class TutorialDirector
         AllowBattleSkillClick = false;
         WaitingEvacuate = false;
 
-        // 【2026-12-13 主人拍板「引导局抽奖按钮全程显示」】从引导战第一帧起按钮就在画面上（置灰不可点）。
-        // Prewarm 时若 Rules.Active 还没置位，Build 的引导分支不会走 —— 这里补一次，幂等。
-        BattleEntryDraftPanel.KeepVisibleGrayed();
-
         // —— 0) 进关先明示启动金（2026-10-18 主人拍板；同日二次拍板：并入引导步骤播）——
-        // 玩家对账懵的根因：城镇金币不带入战斗，进关发启动金（引导局现为 200），
+        // 玩家对账懵的根因：城镇金币不带入战斗，进关发启动金（引导局 270，2026-10-23 起改 200），
         // HUD 从 500 跳启动金
-        // 像「被扣了 300」；三拍扣的 40/50/60 花的又全是启动金——其实城镇存款一分没动。
+        // 像「被扣了 230」；三拍扣的 80/88/97 花的又全是启动金——其实城镇存款一分没动。
         // 原来走 GlobalToastUI 飘过即逝，现在改成引导第 0 步气泡：先把第一波刷出来站好，
         // 启动金说明压 3 秒让玩家读完，再接「先打一波」——读字时不打架；怪的进场走位
-        // 仍由 CoTeachControls 的读字空档负责（最多 5 秒，玩家一推摇杆即提前结束）。
+        // 仍由 CoTeachControls 的 3.2 秒空档负责（「先打一波」到首波接战的相对时机不变）。
         // 停留 3 秒想调就调这一处。
         if (bm != null) bm.UnitsCanAct = false;
         HaltUnit(Hero.Instance);
         yield return EnsureTutorialStep(bm, 1);
-        // 【2026-12-16 主人拍板「局内取消抽奖、去掉抽奖币」】引导局特殊处理：不再有启动金 / 抽奖，
-        // 「本局启动金 200 抽奖币…」这一步整段跳过（下线保留代码；三拍抽奖已改为脚本掉落 CoTutorialDropBeat）。
-        if (SlotMachineDefs.RUN_DRAFT_ENABLED)
-        {
-            hint.Show(
-                "本局启动金 " + SlotMachineSystem.RunStarterGold(true) + " 抽奖币（自带金币不带入战斗）· 抽价每抽 +10，抽完还剩 50",
-                null, 3f);
-            yield return new WaitForSecondsRealtime(3f);
-        }
+        hint.Show(
+            "本局启动金 " + SlotMachineSystem.RunStarterGold(true) + " 抽奖币（自带金币不带入战斗）· 抽价每抽 +10，花完为止",
+            null, 3f);
+        yield return new WaitForSecondsRealtime(3f);
 
         // —— 0) 第一波进场 + 自动技能（选职已在冒险页完成）——
         // 【2026-10-09】摇杆已于 2026-10-05 整条链路停用（BattleJoystick 永不创建，见 BattleUI.Backpack.cs:386），
         //   这里只剩「借 3.2 秒读字时间让怪走进场」，不再有教走路这一步（第一波已在上一步刷）。
         //   冻结已提到上方「启动金说明」步骤开头，此处不再重复。
-        // 【2026-12-17 主人拍板·定稿 / 2026-12-22 时机改版】开场为「黑幕 → 剧情弹窗（赛琳介绍 + 玩家回应）」：
-        //   黑幕由开场章节卡承担（标题「暮影森林试炼场」，见 ChapterSplashOverlay.ShowBattleChapter）；
-        //   剧情弹窗在 BattleStartSequenceCoroutine 队伍走进场、开战位停下后播（主人「等玩家走到前面停下再出现」），
-        //   剧情前不再叠第二道短线黑幕（CoOpeningStoryLine 首拍 SkipReveal）。
-        //   这里若发现那次还在播就等它播完（保留「播完才开打」节奏、且不重复播）；两处都没走到才兜底播一次。
-        if (_openingStoryCo != null)
-        {
-            yield return _openingStoryCo;
-            _openingStoryCo = null;
-        }
-        else
-            yield return CoOpeningStoryLine();
+        // 【2026-10-12 主人拍板】「先打一波」这句**提到玩家一出场就播** ——
+        //   主人原话「先打一波那个引导在玩家一出来就播」。
+        //   原位置在 CoTeachControls 之后（刷怪 + 3.2 秒进场走完才弹），玩家已经在场上站了 3 秒多才看到，
+        //   现在移到刷怪之前，出场即见；怪照常在下面那 3.2 秒里走上来。
+        // 【2026-10-16 主人拍板】后半句去说明书腔（文案调性：有趣、流行、适合年轻人）
+        hint.Show("先打一波热热身。你负责逛街，打架的事交给系统——省心吧？", null, 8f);
         // 第一波已在上方「启动金说明」步骤里刷（EnsureTutorialStep 不看是否已刷过，
-        // 重复调用会多排一波），这里 preloadStep 传 0，只保留摇杆教学空档。
+        // 重复调用会多排一波），这里 preloadStep 传 0，只保留 3.2 秒进场空档。
         yield return CoTeachControls(bm, hint, ui, preloadStep: 0);
 
         // —— 1) 首波清场后进入宝箱剧情（不再刷第二小波）——
@@ -128,16 +94,15 @@ public partial class TutorialDirector
         // 借读字 + 3.2 秒空档走完进场，这里不再重复刷
         // （EnsureTutorialStep 不看是否已刷过，重复调用会多排一波）。
         TutorialBattleTable.EnsureLoaded();
-        // 【2026-12-17 口径收口】原「热身」气泡已下线，开场台词与铺垫的唯一源是上方 CoOpeningStoryLine，
-        //   想改措辞/顺序改那一处即可（旧注释指向已删除的 hint.Show，已失效）。
+        // 【2026-10-08 主人拍板】第一波那句「热身」引导已于 2026-10-12 上移到 BattleRoutine 开场
+        //   （玩家一出场就播，见上方 hint.Show）。文案唯一源仍是那一处，想改措辞改那里即可。
         if (bm != null) bm.UnitsCanAct = true;
         yield return WaitFieldClear();
 
         yield return WaitFieldClear(strict: true);
         if (bm != null && bm.GetAliveMonsterCount() > 0)
         {
-            // 【2026-12-24】主角不自动追怪：提示推摇杆凑近才能打到远处的漏网怪
-            hint.Show("还有几只漏网之鱼想溜！推摇杆追上去补刀，可别放跑它们～", null, 3f);
+            hint.Show("还有几只漏网之鱼。补个刀，别偷懒。", null, 3f); // 【2026-10-16 主人拍板】换更有味的说法
             yield return WaitFieldClear(strict: true);
         }
 
@@ -145,25 +110,24 @@ public partial class TutorialDirector
         // 抽奖是主玩法，不是引导脚本 —— 这里的节拍只是「什么时候弹」，规则在 SlotMachineSystem。
         // 【2026-10-07 主人拍板】文案不剧透类别（主人原话「不要说这次抽的是佣兵，要给玩家惊喜」），
         // 三拍统一用 TutorialDrawBeatText —— 类别按 SlotMachineDefs.TutorialDrawOrder 定序。
-        // 引导三拍的钱只有开局那 200（40+50+60=150，抽完剩 50 留本局钱包）；不再有任何中途补贴 ——
+        // 引导三拍的钱**只有开局那 240**（每拍一抽 80，正好三抽）；不再有任何中途补贴 ——
         // 2026-10-05 主人拍板「清零 + 不要总打补丁」，TUTORIAL_WAVE_BONUS_COINS 整条链路已删。
         //
         // 【2026-10-08 主人拍板】这一拍的<b>位置</b>：原来排在「打完两波（order=1 + order=2）」之后，
         //   玩家还没拿过装备、也还没体会过换装前后的差别就抽了 —— 看不出「换了装备」。
         //   现在<b>前移到第一波（order=1）清场之后</b>：先用初始武器打完一波 → 抽到装备换上 →
-        //   紧接着压场波，换装带来的变强立刻看得见。【2026-12-13】总计三抽，全装备（技能默认自带，不抽）。
-        // 【2026-12-16 主人拍板】局内取消抽奖后：第一件装备改成「打第 2 个怪当场掉落」（BattleManager.EquipDrop
-        //   TryDropTutorialOnKill，首波 order=1 正好 2 只怪）；这里这一拍只等那件掉落链走完再放行压场波
-        //   （CoTutorialDropBeat 不再重复掉）；第二、三拍照旧各掉一件。
+        //   紧接着 order=2 混编波，换装带来的变强立刻看得见。拍数不变（仍是三抽）。
         if (bm != null)
             yield return bm.CoMidBattleDraft(TutorialDrawBeatText);
-        // 抽后刷一次头像栏（塔克在救场戏后由 EnlistTutorialMerc 入队，那里也会刷；此行保底）。
+        // 2026-10-06 主人拍板：招募完立刻刷一次头像栏，否则要等下一次全量刷新才亮出来
+        // （ShowMercHud 由本局抽数推导，抽数已在 CoInstantPick 里 +1）。
         ui?.UpdateCharacterSlots();
 
-        // —— 1c+) 【2026-12-13 主人拍板「装备是保留的」】原来这里那句
-        //   「装备是本局构筑，出战斗就清空……伙伴我给你留着，下次的你会更强。」
-        //   与现在的保留口径不符，已删掉，不再弹这条提示。
-        //   ⚠ 要补新台词就由主人给内容，别自己编设定。
+        // —— 1c+) 肉鸽口径说明（2026-10-18 主人拍板：「肉鸽玩法每次进都是从头获取」）——
+        // 放在第一抽刚开完这里趁热讲：玩家刚体验过「抽 → 穿上」，构筑概念最具体的一刻。
+        // 不硬等流程（下一拍就是压场波，要保住「大展身手 → 被围」的节奏），气泡 6 秒自动消失。
+        hint.Show("抽到的技能、伙伴都是本局构筑，出了战斗会清空……装备我可给你留着，下次的你，说不定更强。",
+            null, 6f);
 
         // —— 1d) 【2026-10-08 主人拍板】抽中武器以为能大展身手，结果十几只小怪压上来 ——
         // 主人原话：「抽中一个武器 以为大展身手的时候到了 结果来了十几个小怪
@@ -175,10 +139,7 @@ public partial class TutorialDirector
         // 主人要的节奏是「十几只压上来 → 玩家觉得要死了 → 这时候塔克才登场」，
         // 真等玩家把 12 只都打完（WaitFieldClear），塔克就变成「清完场才姗姗来迟」，整段演出废掉。
         // ① 先等 12 只全部进场站定（波次是异步进场的，不能怪还没露面就开始吐槽）；
-        // 【2026-12-16 主人先拍板「引导第二波剧情时间提前点」→ 再报「第二波有点太提前了，还没打就开始说了」】
-        //   1.2 秒上限太短：第一只怪约 1.7 秒才走到玩家身边，所以空场就开说了。
-        //   改为「至少 3 只怪已进场开打」就放行（上限 3 秒）：仍比原来等 18 只全员站定早，又不会没打就吐槽。
-        yield return WaitMonstersFinishedEnter(bm, 3.0f, 3);
+        yield return WaitMonstersFinishedEnter(bm);
         // ② 【2026-10-14 主人拍板·恢复压力等待】「让玩家的血再掉少点再出现剧情」（主人原话
         //    「不是打的太狠 是打的再狠点」）—— 怪围殴把玩家血打到阈值才进躺尸剧情，
         //    「要死了」的感觉才够。10-12 曾拍板「不用打直接弹剧情」作废；
@@ -198,10 +159,8 @@ public partial class TutorialDirector
             bm.UnitsCanAct = false;
             HaltUnit(Hero.Instance);
         }
-        // 第 4 步：吐槽一句（搞笑档：下面这三句是唯一文案源，想改措辞改这里即可）
-        // 【2026-12-18 主人拍板】最前面加一句「不是说没有那么多怪吗？」（吐槽压场波才几只）。
+        // 第 4 步：吐槽一句（搞笑档：下面这两句是唯一文案源，想改措辞改这里即可）
         yield return TalkBlock(bm, headTalk, restoreAct: false,
-            new TalkLine(Hero.Instance, "不是说没有那么多怪吗？", 2.4f),
             new TalkLine(Hero.Instance, "我才刚握上新装备……这就结束了？", 2.4f),
             // 第 5 步：躺尸 —— Hero 没有倒地 / 躺下动画（只有死亡动画，不能用），
             // 所以这一步只用「冻结 + 自暴自弃的台词 + 停顿」表达放弃挣扎，不变动画、不碰 transform。
@@ -231,31 +190,34 @@ public partial class TutorialDirector
             new TalkLine(Hero.Instance, "我勒个豆？！", 2.4f));
         headTalk?.HideNow();
 
-        // —— 3b)【2026-12-12 主人拍板】塔克不再抽奖：救场剧情演完直接上阵 ——
-        // 天降那位替身由 RunDraftDirector.EnlistTutorialMerc 走 SpawnRunMerc 原地转正，
-        // 塔克全程不消失、也不会出现两个。佣兵抽整拍删除（2026-12-13 起定序三拍全装备）。
-        // 冻结的战斗在这里恢复：原来「第二抽 CoMidBattleDraft 结束」那一行的职责由本行接手，
-        // 否则玩家和佣兵会一直不动、干等 WaitMonstersFinishedEnter 超时。
+        // —— 3b) 第二抽：抽中的就是刚才救场那位（塔克·重盾，稀有） ——
+        // 【2026-10-07 主人拍板】天降那位 = 这一抽开出来的佣兵，抽完他正式入队。
+        // ① 两波后（装备）→ ② 这里（按定序出佣兵）→ ③ 精英波清完（技能）。
+        // 保底卡在 SlotMachineSystem.BuildGuaranteedMercCard（碎片那条口径已作废）。
         hint.Hide();
+        // 【2026-10-10 主人拍板】天降替身**不再收掉** —— 主人原话口径「第二次抽奖时塔克消失了但名字还在，
+        // 不要让塔克消失」。现在替身原地保留，第二抽招募时由 RunDraftDirector.SpawnRunMerc 把他**直接转正**
+        //（复用同一个实例重绑属性），全程塔克不消失、也不会出现两个塔克。
+        // if (rescuer != null) MercenaryManager.Instance?.DespawnMercenary(rescuer);
+        if (bm != null)
+            yield return bm.CoMidBattleDraft(TutorialDrawBeatText);
+        // 【2026-10-14 主人报「第二次抽奖继续后玩家和佣兵都不动，按说应该继续往前走才对」】
+        // 根因：救援戏（本方法上方 :538-542）把 UnitsCanAct 冻在 false 后再没恢复；第二抽的
+        // CoMidBattleDraft finally 还原的是它进入时的 false → 点完「继续」人/佣兵/怪全冻着，
+        // 只能干等 WaitMonstersFinishedEnter 10s 超时（Editor.log:73601「等待怪进场超时」实锤）。
+        // 与第三抽后的既有处理（本方法下方 CoMidBattleDraft 之后的同款一行）一致：抽完立刻恢复战斗。
         if (bm != null) bm.UnitsCanAct = true;
-        RunDraftDirector.Instance?.EnlistTutorialMerc();
-        ui?.UpdateCharacterSlots();   // 入队当拍就亮头像（不留到下次刷新）
-
-        // 【2026-12-13 主人拍板】剧情明说「塔克临时加入队伍」——引导期口径：只入队本局、不写永久解锁。
-        // 必须停留在点头像步之前：下一步 CoWaitMercAvatarTap 的 ShowHard 会立刻盖掉这句。
-        hint.Show("塔克临时加入队伍啦，这下热闹了！", null, 2.4f);
-        yield return new WaitForSecondsRealtime(2.4f);
+        ui?.UpdateCharacterSlots();
 
         // —— 3c)【2026-10-15 主人拍板】引导新一步：点佣兵头像看新伙伴 ——
         // 获得佣兵弹窗已不随抽奖默认弹出（改点头像弹，见 BattleUI.OnMercAvatarClicked），
-        // 这里高亮佣兵头像教玩家点一次：点了弹详情，关掉后继续；
-        // 【2026-12-27】不再 60s 超时放行——没点中就重弹/继续等，必须亲手点（与天赋步同口径）。
+        // 这里高亮佣兵头像教玩家点一次：点了弹详情，关掉后继续；60s 没点也放行不卡流程。
         yield return CoWaitMercAvatarTap(hint, ui);
         hint.Hide();
-        // 【2026-12-24 主人拍板】原「组队之后…不用你动手」去掉，换成贴合现在设定的组队说明
-        // （佣兵自动打，主角摇杆手动走 + 靠近自动普攻）。补 3 秒停留，避免被紧跟的 hint.Hide() 同帧收掉。
-        hint.Show("塔克会自动打怪放技能～你尽管用摇杆走位，靠近怪自动普攻！", null, 3f);
-        yield return new WaitForSecondsRealtime(3f);
+        // 【2026-10-16 主人拍板】「组队后佣兵会自动战斗」这句从精英波开头**提前到塔克入队后**——
+        // 主人原话「佣兵进度后会自动那句有点靠后了 应该在塔克入队后就说」。点完头像这一步
+        // （入队教学拍）收尾即说，别再压到精英波预告之后。
+        hint.Show("组队之后，佣兵会自动帮你打架。看好了，不用你动手。", null, 3f);
 
         // —— 4) 第三波：塔克已在队，跟着一起打 ——
         // 2026-10-07 主人拍板：塔克第 2 抽就招募入队了，原来这段
@@ -311,8 +273,7 @@ public partial class TutorialDirector
         // 波刷出时已带 hero 锁（flank 波自动 target=hero），战斗恢复前解锁，塔克也会被怪打。
         bm.ClearMonsterForcedTargets();
         // 【2026-10-16 主人拍板】删与开场重复的「自动攻击」教学，顺接塔克「跟紧我」（第三波已组队）
-        // 【2026-12-24 主人拍板】贴合新设定：摇杆手动走位靠近后自动普攻，塔克自动搭把手
-        hint.Show("又来一波啦！推摇杆凑近就开打，塔克会给你搭把手的～", null, 5f);
+        hint.Show("又来一波。这回有塔克搭把手——凑近就开打，别掉队。", null, 5f);
         yield return WaitFieldClear(strict: true);
         // 清场兜底：WaitFieldClear 靠「存活数 + 未刷出波次」连读 0.45s 判定已清，
         // 遇到刷怪空窗 / 存活数同帧缓存会提前返回。
@@ -326,11 +287,6 @@ public partial class TutorialDirector
         }
         bm.ClearMonsterForcedTargets();
 
-        // —— 3b+)【2026-12-18 主人拍板】原「普通波清完再送一件」整块已删除：
-        // 第二件装备改到精英波对白说完、放手开打时掉落（见下方精英段末尾）。
-        // 原来的引导句「打出感觉了吧？再送一件趁手的。」与 2.5s 等 toast 一并删掉。
-        ui?.UpdateCharacterSlots();
-
         AllowBattleSkillClick = false;
 
         // 【2026-10-14 主人拍板·方案 A】「跟紧我，别走散。」已提到上面 WaitMonstersFinishedEnter 之后，
@@ -338,13 +294,20 @@ public partial class TutorialDirector
         headTalk?.HideNow();
         hint.Hide();
 
-        // —— 第三次抽（技能）【2026-12-13 主人拍板·已下线】——
-        // 主人原话「不是说了只能抽到装备」：引导局抽奖只出装备，技能默认出战自带（CarriedSkills 默认 heal_spring），
-        // 不再从抽奖出。TutorialDrawOrder 同步改为 3 拍全装备，启动金 220 → 150（40+50+60）。
-        // 原固定发「治愈之泉」的 DraftPool.CollectNewSkills 引导分支保留不删（正式关随机池不受影响，勿再启用这一拍）。
-        // if (bm != null)
-        //     yield return bm.CoMidBattleDraft(TutorialDrawBeatText);
-        // if (bm != null) bm.UnitsCanAct = true;
+        // —— 第三次抽（技能）：走正式入口 CoMidBattleDraft ——
+        // 2026-10-05 主人拍板「技能就是初始带的那个，只不过这回是抽奖给的」。
+        // 【2026-10-11 主人拍板·口径已改】不再有「本局第一次抽到技能 = 白送职业初始技能」的保底
+        //（原 SlotMachineSystem.BuildGuaranteedSkillCard 已删）—— 引导这一抽同样是**随机池**，
+        // 抽到什么就是什么，全职业一个概率。
+        // ⚠ 原来这里的「固定三选一 + 拖拽定释放顺序」教学拍（CoTutorialSkillDraft）已被这一抽顶掉并删除。
+        //   拖拽教学改由 SkillOrderGuide 做软引导：玩家凑够 2 个技能时弹一条会自己消失的气泡，不挡操作。
+        // 【2026-10-12 主人拍板「每次引导战力一样」】引导局这一抽**固定发「治愈之泉」**
+        //   （SlotMachineDefs.TutorialFixedSkillId，见 DraftPool.CollectNewSkills 引导分支）；
+        //   正式关仍是随机池，全职业一个概率。
+        // 第三抽的钱来自开局 240 的最后 80（240 − 80×3 = 0），中途没有任何补贴。
+        if (bm != null)
+            yield return bm.CoMidBattleDraft(TutorialDrawBeatText);
+        if (bm != null) bm.UnitsCanAct = true;
 
         // —— 5) 精英宿敌：认出塔克 → 放狠话 → 打到残血留遗言 ——
         // 【2026-10-07 主人拍板】精英和塔克有过节：出场点名挑衅，被塔克打死前留一句
@@ -396,10 +359,6 @@ public partial class TutorialDirector
 
         if (rival != null && !rival.isDead)
         {
-            // 【2026-12-13 主人拍板「精英入场就是放砸地技能，放完后再弹对话」】
-            // 放在对白之前：进场站定 → 原地砸一发（跳过来砸）→ 砸完冻回 → 再走下面的宿敌对白。
-            yield return CoEliteEntrySlam(bm, rival);
-
             // 【2026-10-07 / 2026-11-23】气泡停留一律往 2 秒以上给。
             // 【2026-11-23 主人定稿·本版】玩家吐槽 → 精英点名（老大交代/使盾的）→ 塔克反问「你认识我？」→
             // 精英「我看你也没什么特别的。」→「让我来试试你的实力吧。」（后两句是以前那版的原话）。
@@ -458,14 +417,6 @@ public partial class TutorialDirector
 
         yield return WaitFieldClear(strict: true);
 
-        // —— 第 5 拍【2026-12-12 新增·第 3 次装备抽】：精英清完、回城前的战利品 ——
-        hint.Show("漂亮，打赢啦！战利品挑一件带走～", null, 3f);
-        if (bm != null)
-        {
-            yield return bm.CoMidBattleDraft(TutorialDrawBeatText);
-            bm.UnitsCanAct = true;
-        }
-
         // 【2026-11-23 主人拍板·一个气泡一句】原「……」+「走吧。」两个气泡合并成一句，塔克不说话直接走。
         yield return TalkBlock(bm, headTalk,
             new TalkLine(merc, "走吧。", 2.4f)); // 2026-11-23 统一：2.0→2.4 防没看清
@@ -490,32 +441,28 @@ public partial class TutorialDirector
     // 获得佣兵弹窗改为点头像弹出（不再抽中默认弹，见 BattleUI.OnMercAvatarClicked /
     // MercObtainPopupUI.ShowFromEntry）。引导局在二抽（塔克入队）后高亮佣兵头像，
     // 等玩家点一次；BattleUI.OnMercAvatarClicked 点到人后回调 NotifyMercAvatarTapped()。
-    // 【2026-12-27】不再设 60s 超时放行：没点中就一直等并重新弹指引，必须亲手点中（与天赋步同口径）。
+    // 60s 没点也放行（与引导既有超时口径一致），绝不卡死流程。
     // ============================================================
     bool _mercAvatarTapped;
 
     /// <summary>BattleUI.OnMercAvatarClicked 点佣兵头像后回调（引导这一步等的就是这一下）。</summary>
     public void NotifyMercAvatarTapped() => _mercAvatarTapped = true;
 
-    IEnumerator CoWaitMercAvatarTap(TutorialHintUI hint, BattleUI ui)
+    IEnumerator CoWaitMercAvatarTap(TutorialHintUI hint, BattleUI ui, float timeoutSec = 60f)
     {
         _mercAvatarTapped = false;
         WaitingMercAvatarTap = true;   // 【2026-11-20】开闸：仅这一步允许点头像
         var slotRt = (ui != null && ui.mercSlot1 != null && ui.mercSlot1.root != null)
             ? ui.mercSlot1.root.transform as RectTransform : null;
-        // 2026-12-13 字数统一：压到 23 字，气泡两行收尾，末行不留孤字。
-        hint.ShowHard("快点点新伙伴的头像！底细如何，本小姐全打听好啦～", slotRt);
-        float retryAt = Time.unscaledTime;
-        while (!_mercAvatarTapped)
+        hint.ShowHard("点一点新伙伴的头像。什么底细，本小姐可都替你打听好了。", slotRt);
+        float t = 0f;
+        while (!_mercAvatarTapped && t < timeoutSec)
         {
-            // 【2026-12-27】气泡被同屏其它提示收掉时重弹（1.5s 节流），直到玩家真的点中头像
-            if (hint != null && !hint.IsVisible && Time.unscaledTime - retryAt >= 1.5f)
-            {
-                retryAt = Time.unscaledTime;
-                hint.ShowHard("快点点新伙伴的头像！底细如何，本小姐全打听好啦～", slotRt);
-            }
+            t += Time.unscaledDeltaTime;
             yield return null;
         }
+        if (!_mercAvatarTapped)
+            Debug.LogWarning("[Tutorial] 等玩家点佣兵头像超时（60s），放行继续流程");
         WaitingMercAvatarTap = false;  // 【2026-11-20】关闸：引导其它时刻点头像一律吞掉
     }
 
@@ -525,44 +472,16 @@ public partial class TutorialDirector
         u.rb.velocity = Vector2.zero;
     }
 
-    /// <summary>放技能的点击目标：锚技能栏里「治愈之泉」那一格（找不到则整条技能栏）。</summary>
+    /// <summary>放技能的点击目标：优先玩家头像槽，退回技能头像按钮。</summary>
     static RectTransform ResolvePlayerSkillTarget(BattleUI ui)
     {
         if (ui == null) return null;
-
-        // 【2026-12-14 主人报「引导让点技能却指着头像」】文案说「点右下角的技能图标」，
-        // 手指必须落在技能栏槽上，不再锚玩家头像（旧「点头像放技能」设计已废）。
-        if (ui.runSkillSlots != null && ui.runSkillSlots.Count > 0)
-        {
-            // 2026-12-24：槽 0 是职业技能，携带技能从槽 1 起 —— 必须按底部槽位表取下标。
-            var ids = RunLoadout.IsActive ? RunLoadout.SkillBarIds() : null;
-            int idx = -1;
-            if (ids != null)
-            {
-                for (int i = 0; i < ids.Count && i < ui.runSkillSlots.Count; i++)
-                {
-                    if (string.IsNullOrEmpty(ids[i])) continue;
-                    if (PlayerSkillDefs.ResolveRealSkillId(ids[i]) == "heal_spring") { idx = i; break; }
-                }
-            }
-            if (idx >= 0)
-            {
-                var slot = ui.runSkillSlots[idx];
-                if (slot != null && slot.root != null && slot.root.activeInHierarchy)
-                {
-                    // 【2026-12-19 主人报「引导点技能没反应」】硬遮罩挖洞点击由 TutorialHintUI.OnHoleClicked
-                    // 转发：它只在 highlight 自身/父链找 Button。技槽 Button 挂在子节点 SkillSlotClick 上，
-                    // 旧代码返回 slot.root（自身/父链都无 Button）→ 转发落空 → 点了没反应。
-                    // 改指到真正挂 Button 的 SkillSlotClick；找不到再回退 root（不破坏兜底）。
-                    var clickRt = slot.root.transform.Find("SkillSlotClick");
-                    return (clickRt != null ? clickRt : slot.root.transform) as RectTransform;
-                }
-            }
-        }
-
-        // 兜底：整条技能栏（仍指向底部技能区，绝不回退到头像）。
-        if (ui.skillSlotRoot != null && ui.skillSlotRoot.gameObject.activeInHierarchy)
-            return ui.skillSlotRoot as RectTransform;
+        if (ui.playerSlot != null && ui.playerSlot.root != null
+            && ui.playerSlot.root.activeInHierarchy)
+            return ui.playerSlot.root.GetComponent<RectTransform>();
+        if (ui.playerSkillAvatar != null && ui.playerSkillAvatar.root != null
+            && ui.playerSkillAvatar.root.activeInHierarchy)
+            return ui.playerSkillAvatar.root.GetComponent<RectTransform>();
         return null;
     }
 
@@ -623,112 +542,50 @@ public partial class TutorialDirector
     }
 
     /// <summary>
-    /// 【2026-12-17 主人拍板·定稿】引导开场：黑幕字幕（场景）→ 剧情弹窗（前台赛琳介绍 + 玩家回应），
-    /// 说完关窗再放行首波。单一职责：只负责「播这段 + 等关窗」，不碰刷怪 / 冻场（仍留在 BattleRoutine 原流程）。
-    /// 异常 / 超时一律放行，绝不能把引导卡在剧情窗里（沿用 BattleManager.StageStory.cs 的成熟兜底口径）。
-    /// </summary>
-    IEnumerator CoOpeningStoryLine()
-    {
-        // 已播过就不再重播（进场站定后 BattleStartSequenceCoroutine 会先调一次 PlayOpeningStoryEarly）。
-        if (_openingStoryPlayed) yield break;
-        _openingStoryPlayed = true;
-
-        bool done = false;
-        bool playing = false;
-        // 引导战从 Boot 直进、跳过 Town，玩家 / 前台立绘未必预热过；播前预热，避免首帧同步加载卡顿。
-        StoryPortraits.Warmup(StoryPortraits.Player, StoryPortraits.Receptionist);
-        try
-        {
-            // 【2026-12-17 主人拍板·定稿】黑幕已由开场章节卡承担（标题「暮影森林试炼场」，见 ChapterSplashOverlay），
-            // 剧情前不再叠第二道短线黑幕（首拍 SkipReveal 让 PlayRoutine 跳过 PlayIntroVeil，避免连出两次黑幕）。
-            // 文案形态改为主持人（前台赛琳）介绍 + 玩家回应两句，替换原先那批「氛围铺垫」：
-            //   主人拍板删掉原先那两句前后不搭的氛围描述，
-            //   改为赛琳介绍训练场「简单、怪不多」→ 玩家「昨天申请今天就通过，太顺利了吧……只好上了」，
-            //   收尾点名「等着我，艾丽娅，我会找到你的」（原来不点名，本次主人定稿点名）。
-            var beats = new List<StoryBeat>
-            {
-                StoryDirector.Solo("赛琳", "这里是为新手准备的训练场。放心，很简单，不会有很多怪的。", StoryPortraits.Receptionist).SkipReveal(),
-                StoryDirector.Solo("你", "昨天刚申请今天就通过了，这也太顺利了吧。算了，只好上了。等着我，艾丽娅，我会找到你的。", StoryPortraits.Player),
-            };
-            StoryDirector.Ensure().Play(beats, () => done = true);
-            playing = true;
-        }
-        catch (System.Exception e)
-        {
-            Debug.LogWarning("[Tutorial] 开场剧情播放异常，直接放行首波: " + e.Message);
-            // 剧情可能已开播（timeScale 被压 0）：强制收干净再放行，别把引导定格在黑屏。
-            StoryDirector.Ensure().StopPlaying();
-            var dlg = DialogueUI.Instance;
-            if (dlg != null) dlg.Hide();
-        }
-        if (!playing) yield break;
-
-        float watchdog = 0f;
-        while (!done)
-        {
-            watchdog += Time.unscaledDeltaTime;
-            if (watchdog >= 60f)
-            {
-                Debug.LogWarning("[Tutorial] 开场剧情回调 60 秒未完成，强制放行首波");
-                StoryDirector.Ensure().StopPlaying();
-                break;
-            }
-            yield return null;
-        }
-    }
-
-    /// <summary>
-    /// 进战后的开场：借读字空档教「在下面板滑动走位 + 自动普攻」，同时让第一波怪走进场。
-    /// 【2026-12-25 主人拍板】引导第一步：复用下面板已有 zhezhao 压暗面板 → 面板中央显示摇杆 →
-    /// 手指贴着摇杆球画圈演示；软提示不锁点击，玩家真滑动面板即提前收尾，超时兜底放行。
+    /// 进战后的开场：刷第一波并借技能提示的空档让怪走进场。
+    /// 【2026-10-09】原本这里还有一步「教摇杆」，摇杆已于 2026-10-05 停用，那一步不再存在。
     /// </summary>
     /// <param name="preloadStep">&gt;0 时在技能提示之前先把这一波刷出来（让怪借读字时间进场）。</param>
     static IEnumerator CoTeachControls(BattleManager bm, TutorialHintUI hint, BattleUI ui, int preloadStep = 0)
     {
-        // 【2026-12-22 主人拍板】等黑幕（章节卡）收完再继续，避免引导框抢在黑幕前面。
-        while (ChapterSplashOverlay.Current != null && !ChapterSplashOverlay.Current.IsFinished)
-            yield return null;
-
         if (bm != null) bm.UnitsCanAct = true;
+        // 【2026-10-05 主人拍板「不要摇杆了」→ 整条链路停用，先注释不删】
+        // 原来这一段是「教摇杆」：建摇杆 → 显示「下方滑动移动，松手自动锁敌。」
+        // → 死等玩家真的推一下（最多 15 秒）。摇杆没了，这一步绝不能留 —— 留着就是白等 15 秒。
+        // var joyRoot = ui != null ? ui.transform
+        //     : (BattleUI.Instance != null ? BattleUI.Instance.transform : null);
+        // BattleJoystick.EnsureOn(joyRoot);
+        // BattleJoystick.Instance?.SetVisible(true);
+        // RectTransform stickRt = BattleJoystick.Instance != null
+        //     ? BattleJoystick.Instance.StickHighlight
+        //     : null;
+        // hint.Show("下方滑动移动，松手自动锁敌。", stickRt, -1f);
+        // float waitJoy = 0f;
+        // while (BattleJoystick.Instance == null || !BattleJoystick.Instance.IsHeld)
+        // {
+        //     waitJoy += Time.unscaledDeltaTime;
+        //     if (waitJoy > 15f) break;
+        //     yield return null;
+        // }
+        // hint.Hide();
 
-        yield return null;   // 等一帧让下面板布局 / 演示区量好再指过去
-        const float TeachMaxWait = 5f;
-        // 【2026-12-27】与每关开战提醒共用同一套演示视觉 / 文案（turns<=0 保持引导原有超时或玩家接管收尾）
-        BattleJoystick.BeginDemoVisual(-1f, TeachMaxWait);
+        // 2026-09-28 主人反馈「第一波的敌人出来的还是晚，再早点」：
+        // 把第 1 波的刷怪提到技能提示之前，利用这 3.2 秒读字时间让怪走进场，
+        // 等下面开场那句提示（BattleRoutine 开头 hint.Show）出来时，怪已经站在脸上了。
+        if (preloadStep > 0)
+            yield return EnsureTutorialStep(bm, preloadStep);
 
-        try
-        {
-            // 2026-09-28 主人反馈「第一波的敌人出来的还是晚，再早点」：
-            // 把第 1 波的刷怪提到技能提示之前，利用读字空档让怪走进场。
-            if (preloadStep > 0)
-                yield return EnsureTutorialStep(bm, preloadStep);
+        // 【2026-10-07 主人拍板】这句「技能自动释放 + 顺序」的提示**不再开局就弹** ——
+        // 它属于「抽中技能、能调整顺序」的那一拍，出口收敛到 SkillOrderGuide.Text（唯一文案源），
+        // 由 RunSkillBarUI.Refresh 在技能数凑够 2 个时弹。这里只保留原来的 3.2 秒空档：
+        // 这段时间是给上面 preloadStep 刷出来的第一波怪走进场用的（主人口径「第一波要早点」），
+        // 别把 yield 一起删掉，删了怪会站得更远。
+        yield return new WaitForSecondsRealtime(3.2f);
+        // 【2026-10-05 「不要摇杆了」→ 停用，先注释不删】
+        // BattleJoystick.Instance?.ResetStickIdle();
 
-            // 玩家真推摇杆就提前结束演示（再留 0.4 秒让他走两步），没推满 TeachMaxWait 兜底放行。
-            bool tried = false;
-            float waited = 0f;
-            while (waited < TeachMaxWait)
-            {
-                if (BattleJoystick.Instance != null && BattleJoystick.Instance.IsHeld)
-                {
-                    tried = true;
-                    break;
-                }
-                waited += Time.unscaledDeltaTime;
-                yield return null;
-            }
-            if (tried)
-                yield return new WaitForSecondsRealtime(0.4f);
-        }
-        finally
-        {
-            BattleJoystick.EndDemoVisual();
-        }
-
-        // 【2026-12-24 修「摇杆只能滑一下就消失」】这里绝不写 UnitsCanAct=false + HaltUnit：
-        // 下方 BattleRoutine 紧接着就把 UnitsCanAct 改回 true，那两行只会把正在按住推摇杆的玩家
-        // 触发 BattleJoystick.TickAutoVisibility → ForceRelease 收掉摇杆并停住主角。
-        // 收掉演示气泡即可，玩家手指不松摇杆继续跟手，接下来清场阶段保持可操作。
-        if (bm != null) bm.UnitsCanAct = true;
+        if (bm != null) bm.UnitsCanAct = false;
+        HaltUnit(Hero.Instance);
     }
 
     /// <summary>清场后：教程内直接刷下一波，不播正式关的波次预告（避免剩最后一只怪时卡住感）。</summary>
@@ -762,7 +619,7 @@ public partial class TutorialDirector
     }
 
     /// <summary>
-    /// 引导三拍抽奖的统一文案（2026-10-07 立；2026-12-13 收敛为三拍全装备，文案口径不变）。
+    /// 引导三拍抽奖的统一文案（2026-10-07 主人拍板）。
     ///
     /// <para>① <b>不剧透类别</b>：原来写的是「这次是伙伴 / 这次是本命技能」，
     /// 主人原话「不是说过不要说这次抽的是佣兵吗，要给玩家惊喜」——抽到什么自己开出来才有惊喜感。</para>
@@ -770,7 +627,5 @@ public partial class TutorialDirector
     /// </summary>
     // 【2026-10-16 主人拍板】「奖励你抽一次」→「奖励一抽」，前半加一句夸（三拍仍同一句出口）
     // 【2026-10-18 主人拍板】引导全程换前台小姐口吻；同日人设定稿＝御姐傲娇（原可爱版口径作废）
-    // 2026-12-13 字数优化：原句「清得漂亮。奖励一抽——开出什么全看手气。」换行后第二行只剩「气。」
-    // → 删破折号与「开出什么」，缩到 14 字，弹窗一行放得下；不剧透类别 / 三拍同一出口的口径不变。
-    const string TutorialDrawBeatText = "清得漂亮！奖励一抽，全看手气。";
+    const string TutorialDrawBeatText = "清得漂亮。奖励一抽——开出什么全看手气。";
 }

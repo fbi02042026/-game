@@ -250,7 +250,7 @@ public static class GridMapBattleSession
         // 【2026-12-05 钥匙制】遭遇战胜 → 发钥匙（15% 掉 1），刷新 HUD 钥匙计数
         if (won) GridMapUI.Instance?.NotifyGridBattleWon();
 
-        // 【2026-12-06 主人拍板】战斗产出探索币：普通 +1、精英 +3、Boss +5（2026-12-10 起入 ResourceType.Mileage）。
+        // 【2026-12-06 主人拍板】战斗产出抽奖币：普通 +1、精英 +3、Boss +5。
         // 赌坊唯一产出口 = 战斗结算，商店买不到，形成「打→赚币→抽」闭环。
         if (won)
         {
@@ -267,8 +267,6 @@ public static class GridMapBattleSession
             {
                 GridMapRetryWindow.Clear();
                 _pendingArenaEquip = BuildArenaReward(_arenaIsBoss);
-                // 【2026-12-09 探索任务】精英/Boss 战胜 → 探索任务 explore_kill_elite 进度 +1
-                ExploreQuestSystem.NotifyExploreKill(_chapterId);
             }
             else
                 GridMapRetryWindow.OnFailed(cell);

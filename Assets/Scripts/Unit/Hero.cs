@@ -25,21 +25,6 @@ public class Hero : UnitBase
     private Button _dodgeBtn;
     private Image _dodgeBtnImg;
 
-    // 装备掉落演出期间定身（2026-12-16）：杀怪掉装备 → 落地 → 替换确认 → 装备生效之前，
-    // 玩家不许继续走位（否则怪的掉落点与玩家站位错开）。计数式：多件掉落并行也不提前放行。
-    int _equipDropHoldCount;
-    public bool EquipDropHold => _equipDropHoldCount > 0;
-    public void PushEquipDropHold()
-    {
-        _equipDropHoldCount++;
-        if (rb != null) rb.velocity = Vector2.zero;
-        if (unitAnim != null) unitAnim.SetMove(false, facingDir);
-    }
-    public void PopEquipDropHold()
-    {
-        if (_equipDropHoldCount > 0) _equipDropHoldCount--;
-    }
-
     [Header("SPUM换装")]
     public HeroCostumeManager costumeManager;
 
@@ -68,10 +53,6 @@ public class Hero : UnitBase
         // 2026-09-26 主人拍板：挂载毒 DOT 运行器（游侠武器「中毒」词缀结算点），照抄 Mercenary 挂 PassiveRunner
         if (GetComponent<PoisonDotRunner>() == null)
             gameObject.AddComponent<PoisonDotRunner>();
-
-        // 【2026-12-15 修「走路滑步，攻击瞬间尤其明显」】脚步频率跟实际位移联动，
-        // 落点见 TickMoveAnimSpeed（由 Update 每帧驱动，不放协程：死亡回收 SetActive(false) 会停协程，
-        // 而 Hero 复活是原地复用同一实例、不会重新 Awake，协程一断复活后就再也不联动）。
     }
 
     void OnDestroy()
@@ -117,7 +98,8 @@ public class Hero : UnitBase
             if (BattleManager.Instance.spawnPoint != null)
             {
                 var sp = BattleManager.Instance.spawnPoint.position;
-                spawnPos = new Vector3(sp.x, GROUND_Y, z);
+                // 【2026-12-03 俯视竞技场】精英模式出生点已是（lane 原点，前进轴 Y）
+                spawnPos = GridArena.Active ? new Vector3(sp.x, sp.y, z) : new Vector3(sp.x, GROUND_Y, z);
             }
             else
             {
@@ -263,11 +245,12 @@ public class Hero : UnitBase
             allBonus.AddRange(BattleManager.Instance.tempBuffs);
         attr.RecalcAllAttr(allBonus);
 
-        // 【2026-12-27 主人拍板「攻击距离按职业的来定」】玩家射程只读职业档（attack_range 表 job_*），
-        // 不再被主手武器档覆盖（旧实现：杖取 max(职业, 武器)、其余直接取武器档 → 法师 1.56、剑盾 0.96）。
-        // 武器档只留给佣兵 / 怪物用；换武器不改玩家射程。
+        // 主手优先，无主手则读副手（教程默认左手剑）
+        float weaponRange = AttackRangeTable.GetJobWorld(PlayerJobDefs.GetSelected());
         EquipInstance weaponInst = TryGetEquippedWeaponInstance(bag);
-        attr.SetAttr(AttrType.AttackRange, AttackRangeTable.GetJobWorld(PlayerJobDefs.GetSelected()));
+        if (weaponInst?.template != null)
+            weaponRange = WeaponCombatTable.GetAttackRangeWorld(WeaponCombatTable.ResolveKind(weaponInst));
+        attr.SetAttr(AttrType.AttackRange, weaponRange);
         if (weaponInst?.template != null)
         {
             float swordSpd = WeaponCombatTable.GetBaseAttackSpeed(WeaponCombatTable.WeaponKind.Sword);
@@ -299,38 +282,8 @@ public class Hero : UnitBase
     protected override void Update()
     {
         base.Update();
-        TickMoveAnimSpeed();
         TickLowHpWarn();
         // 通关只由 BattleManager 在「传送门已激活」后检测，避免未清怪就结算、每帧刷爆 OnStageClear
-    }
-
-    /// <summary>
-    /// 【2026-12-15 修「走路滑步，攻击瞬间尤其明显」】每帧按 |水平速度| / 移速基准 调 moveAnimSpeedScale。
-    /// <para>原因：MOVE 动画速率是固定常量 MOVE_ANIM_SPEED_SCALE(0.4853，按基础移速 0.96 标定)，
-    /// 但玩家移速随职业(0.768~1.152)/连杀加速变化，脚频不跟着走 → 身体滑；攻击收招起步那一下最明显。</para>
-    /// <para>复用 Pet.CoPetMoveAnimSpeed 同一范式：只写 unitAnim 的 public 字段，借 UnitAnimation 每帧现成通道生效，
-    /// 不新开第二套 anim.speed 写入；攻击/受击锁期间跳过，那两段由 UnitAnimation 专用倍率接管。</para>
-    /// <para>放 Update（不是协程）：Hero 死亡回收 SetActive(false) →复活原地复用同一实例，Update 随 active 自动停/恢复；
-    /// 且 Update 必然早于 UnitAnimation.LateUpdate，本帧写入当帧就生效。</para>
-    /// <para>基准取 <see cref="GameConfig.BASE_MOVE_SPEED"/>（动画速率当初就是按它标定的），
-    /// 基础移速下倍率恒等于 MOVE_ANIM_SPEED_SCALE，与改动前逐帧一致；快/慢职业按比例缩放。</para>
-    /// </summary>
-    const float MOVE_ANIM_SPEED_MIN = 0.6f;
-    const float MOVE_ANIM_SPEED_MAX = 3f;
-    void TickMoveAnimSpeed()
-    {
-        if (isDead || unitAnim == null) return;
-        // 攻击 / 受击锁期间不覆盖：那两段由 UnitAnimation 用自己的攻击倍率 / DAMAGED 速率接管
-        if (unitAnim.InAttackLock || unitAnim.InDamagedRecovery()) return;
-
-        float vx = rb != null ? Mathf.Abs(rb.velocity.x) : 0f;
-        float refSpeed = Mathf.Max(0.01f, GameConfig.BASE_MOVE_SPEED);
-        bool moving = vx >= refSpeed * 0.05f;
-        float ratio = Mathf.Clamp(vx / refSpeed, MOVE_ANIM_SPEED_MIN, MOVE_ANIM_SPEED_MAX);
-        // 移动中按比例联动；静止/近静止回基准倍率，避免站立态倍率漂移（改回移动时突变）。
-        unitAnim.moveAnimSpeedScale = moving
-            ? GameConfig.MOVE_ANIM_SPEED_SCALE * ratio
-            : GameConfig.MOVE_ANIM_SPEED_SCALE;
     }
 
     void TickLowHpWarn()
@@ -433,8 +386,6 @@ public class Hero : UnitBase
     protected override bool UseLaneAlignTolerance => true;
 
     public bool IsManualMove => _manualMove;
-    /// <summary>摇杆手动方向 X（供佣兵无怪跟队时判断玩家是否正在向右推进，见 FollowHeroOrIdle）。</summary>
-    public float ManualDirX => _manualDir.x;
 
     public void SetManualMove(Vector2 dir)
     {
@@ -483,26 +434,6 @@ public class Hero : UnitBase
             return;
         }
 
-        // 装备掉落 / 替换期间定身：放在冲锋之后（冲锋协程独占行动权），
-        // 自动追敌与手动位移都从这里返回，替换完由 PopEquipDropHold 放行。
-        // 【2026-12-24 修「玩家移动了一下不自动打身边的怪」】定身只禁移动，不冻结射程内自动普攻：
-        // 引导局推摇杆靠近怪自动普攻、打死第 2 只怪当场掉装备时，EquipDropHold 若连出手一起停，
-        // 主角就会站着挨打、看着身边的怪不打。这里补一次站立普攻判定（不追击、不改坐标）。
-        if (EquipDropHold)
-        {
-            if (rb != null) rb.velocity = Vector2.zero;
-            if (unitAnim != null) unitAnim.SetMove(false, facingDir);
-            var nearHold = FindNearestEnemyInDetectRange();
-            if (nearHold != null && IsInBasicAttackRange(nearHold)
-                && attackCd <= 0f && (unitAnim == null || !unitAnim.InAttackLock))
-            {
-                FaceToward(nearHold);
-                Attack(nearHold);
-                attackCd = GetAttackCooldown();
-            }
-            return;
-        }
-
         if (BattleManager.Instance != null && !BattleManager.Instance.UnitsCanAct)
         {
             base.AIUpdate();
@@ -521,6 +452,28 @@ public class Hero : UnitBase
 
         // 2026-10-09 主人拍板：钳制单帧步长，防恢复瞬间 dt 暴涨导致瞬移（见 HERO_MAX_FRAME_DT）。
         float dt = Mathf.Min(Time.deltaTime, HERO_MAX_FRAME_DT);
+
+        // 【2026-12-30 俯视四向走位与接触开战】俯视下点地移动由主角带头执行；未接触前原地待命，不自动追怪/前压
+        if (GridArena.Active)
+        {
+            if (GridArenaCommand.MoveTarget.HasValue && GridArenaCommand.MoveOrderGen != _gridMoveOrderDone)
+            {
+                target = null;
+                if (StepGridArenaMoveOrder())
+                {
+                    ClampToScreen();
+                    return;
+                }
+            }
+            if (GridArena.ContactPending)
+            {
+                target = null;
+                if (rb != null) rb.velocity = Vector2.zero;
+                if (unitAnim != null) unitAnim.SetMove(false, facingDir);
+                ClampToScreen();
+                return;
+            }
+        }
 
         // 摇杆优先：手动位移，期间不跑自动追敌（直接改坐标，避免 velocity 被 ApplyLaneY/SetWorldPosition 清掉）
         if (_manualMove)
@@ -546,9 +499,16 @@ public class Hero : UnitBase
                 }
             }
             float spd = GetCombatMoveSpeed();
-            // 【2026-12-24 恢复虚拟摇杆】HERO_MANUAL_MOVE_X_MUL(1.8) 只给摇杆手动左右用；
-            // 集结（BattleRally.Active）借道手动通道时仍用 1 倍，保住 11-12「集结不滑步」的修复。
-            float vx = _manualDir.x * spd * (BattleRally.Active ? 1f : GameConfig.HERO_MANUAL_MOVE_X_MUL);
+            // 【2026-11-12 修滑步 · 根因】HERO_MANUAL_MOVE_X_MUL(1.8) 是「摇杆左右手感」专用倍率，
+            // 集结借道手动通道时误吃了这个倍率：位移 1.8 倍，而 MOVE 动画播放速率是固定常量
+            // （UnitAnimation.MOVE_ANIM_SPEED_SCALE，按基础移速 0.96 标定，全工程无第二处按速度联动）
+            // → 脚频只有位移的 1/1.8，看起来就是滑步。
+            // 【2026-11-12 主人拍板「摇杆先注释，不要删」】摇杆自 2026-10-05 起整条链路停用
+            // （BattleUI.Backpack.EnsureBattleControls 里 BattleJoystick.EnsureOn 已注释，Instance 恒 null），
+            // 这条 manual 通道现在只剩「集结」一个使用者，1.8 倍已无任何合法入口 → 原式注释留档、不删：
+            // float vx = _manualDir.x * spd * GameConfig.HERO_MANUAL_MOVE_X_MUL;
+            // 恢复摇杆那天：放开上面那行、删掉下面这行，本文件其它不用动。
+            float vx = _manualDir.x * spd;
 
             if (Mathf.Abs(_manualDir.x) > 0.05f)
             {
@@ -612,49 +572,16 @@ public class Hero : UnitBase
             return;
         }
 
-        // 【2026-12-24 主人拍板 / 2026-12-25 收口】「自动」未勾选 / 未通关第 5 关 / 引导局：
-        // 主角不自动推图、不自动放技能、不自动追怪——玩家没操作就原地等，让怪自己走过来；
-        // 只保留「原地站定 + 射程内自动普攻」。摇杆方向始终优先（_manualMove 分支在上方直接 return）。
-        // 勾选自动后松摇杆的 0.25s 短冷却仅站定 + 射程内普攻，冷却完恢复自动打怪/行走。
-        // PortalWalkMode 过场走位不拦截，放行原逻辑。
-        bool autoWalk = PlayerSkillCastMode.IsAutoEnabled(BattleManager.InstanceQuiet);
-        bool portalWalk = BattleManager.Instance != null && BattleManager.Instance.PortalWalkMode;
-        if (autoWalk && Time.time < _manualReleaseUntil)
+        // 松摇杆短冷却：不追怪，避免与手动抢方向；进距仍可普攻
+        if (Time.time < _manualReleaseUntil)
         {
-            if (rb != null) rb.velocity = new Vector2(0f, rb.velocity.y);
-            var nearGrace = FindNearestEnemyInDetectRange();
-            target = nearGrace;
-            if (nearGrace != null && IsInBasicAttackRange(nearGrace)
-                && attackCd <= 0f
-                && (unitAnim == null || !unitAnim.InAttackLock))
-            {
-                FaceToward(nearGrace);
-                Attack(nearGrace);
-                attackCd = GetAttackCooldown();
-            }
-            if (unitAnim != null) unitAnim.SetMove(false, facingDir);
-            if (BattleManager.Instance == null || !BattleManager.Instance.PortalWalkMode)
-                ClampToScreen();
-            ApplyLaneY(dt);
-            return;
-        }
-        if (!autoWalk && !portalWalk)
-        {
-            // 【2026-12-25 主人拍板】玩家没操作就原地等、让怪自己走过来：
-            // 不再自动走向屏幕内的怪、也不自动并道；只保留「原地站定 + 射程内自动普攻」。
             if (rb != null) rb.velocity = new Vector2(0f, rb.velocity.y);
             var nearHold = FindNearestEnemyInDetectRange();
-            // 无合法候选时也要清掉旧目标；有怪且已在普攻射程内才转身出手
+            // 松手冷却只禁止追怪，不冻结索敌；无合法候选时也要清掉旧目标
             target = nearHold;
-            // 【2026-12-26 主人「移动才会攻击、不移动打一下就停」】原地等时补一次并道：
-            // 怪压到贴身后若在不同车道，近战 IsMeleeLaneAligned 不满足就打不到 → 玩家以为「不移动就不打」。
-            // 只在「水平已进射程 + 近战 + 车道未对齐」时原地并 Y（仍不写 X 速度、不自动追怪/推图）。
-            if (nearHold != null && UsesMeleeBasicAttack()
-                && Mathf.Abs(GetCombatX(this) - GetCombatX(nearHold)) <= GetEffectiveAttackRange() + 0.12f
-                && !IsMeleeLaneAligned(nearHold))
-                AdjustLaneTowardTarget(nearHold, dt);
             if (nearHold != null && IsInBasicAttackRange(nearHold)
-                && attackCd <= 0f && (unitAnim == null || !unitAnim.InAttackLock))
+                && attackCd <= 0f
+                && (unitAnim == null || !unitAnim.InAttackLock))
             {
                 FaceToward(nearHold);
                 Attack(nearHold);
@@ -724,7 +651,7 @@ public class Hero : UnitBase
             else
             {
                 if (rb != null)
-                    rb.velocity = new Vector2(facingDir * GetCombatMoveSpeed(), rb.velocity.y);
+                    rb.velocity = GridArena.Vel(facingDir * GetCombatMoveSpeed(), rb.velocity);
                 isMoving = true;
             }
         }
@@ -755,7 +682,7 @@ public class Hero : UnitBase
                     facingDir = GetCombatX(back) >= GetCombatX(this) ? 1 : -1;
                     ApplyFacing(facingDir);
                     if (rb != null)
-                        rb.velocity = new Vector2(facingDir * GetCombatMoveSpeed(), rb.velocity.y);
+                        rb.velocity = GridArena.Vel(facingDir * GetCombatMoveSpeed(), rb.velocity);
                     isMoving = true;
                 }
                 else
@@ -773,9 +700,18 @@ public class Hero : UnitBase
                 // 2026-10-10 主人拍板：清场后不再换道归队（原 AdjustFormationLane 会把玩家
                 // 立刻搬回队形车道，看着像「打完敌人又往上走一步」）。保持击杀时的车道继续推图，
                 // 下一波索敌时由 AdjustLaneTowardTarget 自然并回。
-                if (rb != null)
-                    rb.velocity = new Vector2(GetCombatMoveSpeed(), rb.velocity.y);
-                isMoving = true;
+                if (GridArena.Active)
+                {
+                    // 俯视清场后留在原地等玩家点地走向下一波，不自动往上跑
+                    if (rb != null) rb.velocity = Vector2.zero;
+                    isMoving = false;
+                }
+                else
+                {
+                    if (rb != null)
+                        rb.velocity = new Vector2(GetCombatMoveSpeed(), rb.velocity.y);
+                    isMoving = true;
+                }
             }
         }
 

@@ -24,6 +24,12 @@ public partial class UnitBase
     public virtual void TakeDamage(float damage, bool isCrit, bool ignoreDefense = false, bool showHitVfx = true, int hitVfxFacing = 0, UnitBase source = null, bool suppressDamageText = false, float knockbackDistanceOverride = -1f)
     {
         if (_isDying) return;
+        // 俯视待命期：怪一旦受到玩家方伤害立刻解除待命开打（技能先手等也兼容）
+        if (GridArena.Active && GridArena.ContactPending && !isAlly && damage > 0f)
+        {
+            GridArena.ContactPending = false;
+            GridArenaCommand.MoveTarget = null;
+        }
         // 闪避无敌帧：仅免疫敌方伤害，关卡机制（source 为 null 或友方）仍生效
         if (IsInvincibleNow() && source != null && !source.isAlly)
             return;

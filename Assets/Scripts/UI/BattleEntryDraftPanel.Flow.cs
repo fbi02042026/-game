@@ -95,58 +95,6 @@ public partial class BattleEntryDraftPanel
     }
 
     /// <summary>
-    /// 【2026-12-13 主人拍板「引导局抽奖按钮全程显示」】引导战的常驻出口：
-    /// 面板一步落到展开态、四个按钮保持显示但统一置灰、「继续」按钮收回。
-    /// <para>调用点只有两个：① 引导 BattleRoutine 开场（按钮从第一帧起就在画面上）；
-    /// ② <c>CoMidBattleDraft</c> 的 finally（每拍抽完点继续后，按钮留着、不收起）。</para>
-    /// <para>幂等：重复调只是把同一组值再写一遍，不新增状态机。
-    /// 结算 / 撤离 / 剧情入口仍走 <see cref="Hide"/>，一次全收。</para>
-    /// </summary>
-    public static void KeepVisibleGrayed()
-    {
-        var ui = Instance;
-        if (ui == null) return;
-        ui.KeepVisibleGrayedInternal();
-    }
-
-    /// <summary>
-    /// 引导局常驻标记：为 true 时 <see cref="Begin"/> 不再把「已展开」当成「玩家手动开背包」去收起-再展开，
-    /// 否则每拍弹抽奖都会先落回收起态再滑上来，闪一下。只由 <see cref="KeepVisibleGrayedInternal"/> 置位、
-    /// <see cref="Finish"/> 复位。
-    /// </summary>
-    bool _holdVisible;
-
-    void KeepVisibleGrayedInternal()
-    {
-        Build();   // 幂等：引导开局可能比首拍抽奖更早调到这里
-
-        _holdVisible = true;
-        // 面板一步落到展开态（不走动画，与 Build 的 defaultOpen 落位同口径；
-        // 主人 2026-11-13「抽奖面板默认是打开的」= 不要玩家先看见收起态的四个按钮）
-        if (_animCo != null) { StopCoroutine(_animCo); _animCo = null; }
-        _expanded = true;
-        _animK = 1f;
-        ApplyPanelState(1f);
-
-        // 本拍收尾：与 Finish 同口径清掉回调/引导，但<b>不</b>收容器、不动面板高度
-        StopContinueCountdown();
-        StopIdleGuide();
-        if (_liveDrawHintShown)
-        {
-            _liveDrawHintShown = false;
-            TutorialHintUI.Instance?.Hide();
-        }
-        _onPick = null;
-        _onFight = null;
-        _draftActive = false;
-        _drawLocked = true;
-        SetDraftVisible(true);            // 保持抽奖容器可见（会连带点亮「继续」）
-        if (_continueBtn != null) _continueBtn.gameObject.SetActive(false);   // 立刻收回
-        SetSlotsGray(true);               // 四按钮统一置灰：看得见、点不动
-        LogState("KeepVisibleGrayed");
-    }
-
-    /// <summary>
     /// 清场后保留的抽奖按钮必须压在「战斗结果」界面(<see cref="GameConfig.UiSort.BattleResult"/>=985)之上，
     /// 否则两件事都会坏：① 结果界面全屏 Dim(0.55 黑) 把按钮压暗；② Dim 上挂着「点任意处跳过」的 Button，
     /// 会抢走底部点击 —— 玩家点抽奖按钮变成跳过结算回城。
@@ -626,25 +574,9 @@ public partial class BattleEntryDraftPanel
         inst.ApplyMapState(1f);
     }
 
-    /// <summary>
-    /// 【2026-12-14】分辨率变化后重算 map 落点。
-    /// <para>为什么需要：map「抬到背包面板上方」的量随屏高变 —— 1080×1920 实测 164 逻辑px
-    /// （面板挡住 walk 下缘 152 + 12 间隙），1080×2340 只有 24（画布更高，遮挡只剩 12）。
-    /// 而 map 位置的唯一出口在本类，ViewportFitDriver 切分辨率后必须喊这里重算，
-    /// 否则 map 会停在旧抬升量上，高屏被抬过头 140px。</para>
-    /// <para>让路规则与 <see cref="SetFormationMapScale"/> 一致：入场归位动画在跑时不插队，
-    /// 保证「同一时刻只有一处写 map」。面板还没建 / 已经销毁时静默跳过。</para>
-    /// </summary>
-    public static void RefreshMapPlacement()
-    {
-        var inst = Instance;
-        if (inst == null || inst._mapRt == null) return;
-        if (inst._animCo != null || inst._settleCo != null) return;
-        inst.ApplyMapState(1f);
-    }
-
     /// <summary>动态视野倍率规整（1 = 现状；非法值一律当 1，绝不把地图缩没）。</summary>
-    static float MapFormationFactor()    {
+    static float MapFormationFactor()
+    {
         float f = FormationMapScale;
         return (float.IsNaN(f) || f < 0.01f) ? 1f : f;
     }
@@ -653,7 +585,7 @@ public partial class BattleEntryDraftPanel
     float MapScaleAt(float mul) => CaptureMapBaseScale() * mul * MapFormationFactor();
 
     /// <summary>
-    /// map 的两态：<b>中心 Y = 220 → 255</b>（主人给的绝对值），缩放 = <b>预制体原值 × 倍率</b>
+    /// map 的两态：<b>中心 Y = 220 → 315</b>（主人给的绝对值），缩放 = <b>预制体原值 × 倍率</b>
     /// （原 2026-10-27 拍板恒 1.4；2026-11-11 改为基准派生，见 <c>MapScaleMulCollapsed</c>）。
     ///
     /// <para>读位置恒用 <c>anchoredPosition.y</c> —— 点锚点与拉伸锚点下它都是「中心相对父级中心的偏移」，
@@ -671,18 +603,13 @@ public partial class BattleEntryDraftPanel
     {
         // 【2026-11-24 主人拍板「战场单位要和地图一起放大缩小，相对位置不要变」】
         // 缩放基准必须是【屏幕中心】，不是 map 自己的中心：map 铺满 BattleUI、pivot 0.5，
-        // 它的中心离屏幕中心有 MapExpandedPosY（255px）那么远。只乘 scale 不搬位置的话，
+        // 它的中心离屏幕中心有 MapExpandedPosY（315px）那么远。只乘 scale 不搬位置的话，
         // 地图会以自己中心为轴缩，和以屏幕中心为轴缩的世界单位必然错位。
         // 让 Y 也乘同一个倍率，等于把 map 中心搬到 Y0*f → 屏幕中心那颗像素原地不动，
         // 与摄像机 ortho 的世界缩放严格同基准。
         float f = MapFormationFactor();
-        // 【2026-12-14 主人拍板「面板不动，按分辨率把 map 上下调整，让 walk 落在面板上方」】
-        // 抬升量必须加在【这里】：WriteMapTransform 是 map 位置的唯一出口，每帧「目标 − 当前」拉回，
-        // 在 UiLayoutStretch.ApplyBattleMapWidth 里改会被它下一帧拽回 255（实测 offset 写进去又变回来）。
-        // × k：收起态（k=0）不加，免得 map 藏进面板时又被顶出去；展开态（战斗中 k=1）加满。
-        float liftY = UiLayoutStretch.ResolveMapLiftAboveBackpack(_mapRt);
         WriteMapTransform(
-            Mathf.Lerp(MapCollapsedPosY, MapExpandedPosY, k) * f + liftY * k,
+            Mathf.Lerp(MapCollapsedPosY, MapExpandedPosY, k) * f,
             MapScaleAt(Mathf.Lerp(MapScaleMulCollapsed, MapScaleMulExpanded, k)));
     }
 
@@ -715,7 +642,7 @@ public partial class BattleEntryDraftPanel
         // 【2026-11-11 主人拍板「进场场景在抽奖时又变动位置」】恒终态下每帧写回必须幂等：
         // 位置上面已有差值闸门，scale 原来却无条件写。面板常驻后 LateUpdate 每帧
         // ApplyMapState(1f) 会把 map 一直标脏 → 每帧触发 Canvas 重建，揭幕后头一帧
-        // 就是主人看到的「背景卡一下」。只在真值变化时落笔：255/1.4 终态、
+        // 就是主人看到的「背景卡一下」。只在真值变化时落笔：315/1.4 终态、
         // WriteMapTransform 单一出口、11-09「map 恒终态」口径一个字不动。
         var want = Vector3.one * scale;
         if ((_mapRt.localScale - want).sqrMagnitude > 1e-8f)
@@ -911,7 +838,7 @@ public partial class BattleEntryDraftPanel
         // 【2026-10-08 主人拍板】玩家手动点开的「看背包」态：抽奖一开始先收回去，
         // 再由下面 SetExpanded(true) 从收起态平滑展开显示抽奖 —— 不让背包和抽奖叠在一起。
         // ⚠ 判据必须放在 _draftActive = true 之前：否则连抽中途回面板也会被当成「玩家开的」。
-        if (_expanded && !_draftActive && !_holdVisible)
+        if (_expanded && !_draftActive)
         {
             SetExpanded(false);
             ApplyState(0f);   // 立刻归位到收起态（不等动画走完），下面展开才有「收 → 展」的观感
@@ -950,9 +877,6 @@ public partial class BattleEntryDraftPanel
         _onPick = null;
         _onFight = null;
         _draftActive = false;
-        // 【2026-12-13】引导局常驻标记一并复位：结算 / 撤离 / 剧情入口走 Hide → Finish 就是彻底收起，
-        // 下次进战斗由 Build / KeepVisibleGrayed 重新判定。
-        _holdVisible = false;
         // 【2026-10-29 实时抽改版】常显态一并收：通关链/剧情入口的 Hide() 会走到这里，
         // 抽奖按钮与「开始战斗」整组消失；CD 状态同步清。
         _liveMode = false;

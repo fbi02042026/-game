@@ -38,6 +38,8 @@ public static class GridArena
 
     /// <summary>车道轴原点：场地中心世界 X（进本时由 presenter 设为镜头 X，队伍围绕镜头中线散布）。</summary>
     public static float CenterX;
+    /// <summary>场地中心世界 Y（俯视前进轴中点），镜头对准与场地钳制用。</summary>
+    public static float CenterY;
 
     // —— 前进轴世界范围（进本时由 presenter 设，游走型冲锋目标点取用；Restore 清零）——
     /// <summary>前进轴下界：玩家出生线（世界 Y）。</summary>
@@ -46,6 +48,12 @@ public static class GridArena
     public static float MaxForward;
     /// <summary>车道半宽（世界 X），冲锋横向随机走廊取用。</summary>
     public static float LaneHalf;
+
+    // —— 接触开战（2026-12-30 主人拍板：一进地图怪已出现站好，玩家移动上去才开始战斗）——
+    /// <summary>当前场上有一波怪处于待命状态（未与玩家接触）。true 期间怪站桩不索敌、我方不自动冲锋。</summary>
+    public static bool ContactPending;
+    /// <summary>接触触发半径（世界单位，二维距离）：己方任一成员与任一活怪小于等于该距离即正式开打。</summary>
+    public const float ContactTriggerRange = 6.0f;
 
     /// <summary>
     /// 前进速度写入：横版前进速度走 velocity.x；精英走 velocity.y（lane 归位由 ApplyLaneY 清另一轴）。

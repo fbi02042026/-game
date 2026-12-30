@@ -111,16 +111,13 @@ public partial class Monster
     /// </summary>
     /// <param name="scaleMultiplier">????????.0 / ??1.5 / Boss2.0</param>
     /// <param name="spriteIndexOverride">???????1-12?????????????????spriteIndex</param>
-    public void Init(MonsterConfig template, int waveNum, int chapter = 1, float scaleMultiplier = 1f, int spriteIndexOverride = 0, string bountySkin = null)
+    public void Init(MonsterConfig template, int waveNum, int chapter = 1, float scaleMultiplier = 1f, int spriteIndexOverride = 0)
     {
         _chapter = chapter;
         config = template;
         gameObject.name = "Visual";
 
         ResetForReuse();
-        // 【2026-12-18 悬赏狂潮】ResetForReuse 会清掉悬赏皮肤字段，必须在 Reset 之后、LoadSprite 之前
-        // 把本次客串皮肤（金币小怪/金币精英/金币boss）灌进去；普通刷怪该参数为 null，行为不变。
-        BountySkinOverride = bountySkin;
         EnsureBodyRoot();
         MoveRoot.name = template.id;
 
@@ -194,7 +191,7 @@ public partial class Monster
         // 不用循环映射章的曲线 —— 映射章会 1→8 循环，直接套会出现「第 40 层比第 36 层弱」的跳水。
         bool endlessRift = BattleManager.Instance != null && BattleManager.Instance.IsEndlessRift;
         float statScale = endlessRift
-            ? GameConfig.EndlessDifficultyMul(BattleManager.Instance.EndlessRiftStage)
+            ? GameConfig.EndlessFinalMul(BattleManager.Instance.EndlessRiftStage)
             : GameConfig.GetStatScale(chapter, GrandIndexForStatScale(), stageIdx0);
         // 【2026-11-26 主人拍板「第一章难度还原、只稍微提高精英和 Boss，第二章再整体提高」】
         // 第一章主线正式关的「普通怪」走回 11-24 章内曲线（含旧关5墙 1.10），血/攻同时还原到
@@ -286,7 +283,7 @@ public partial class Monster
         float ttkMul;
         if (endlessRift)
         {
-            ttkMul = GameConfig.EndlessDifficultyMul(BattleManager.Instance.EndlessRiftStage);
+            ttkMul = GameConfig.EndlessFinalMul(BattleManager.Instance.EndlessRiftStage);
             // 【2026-10-19 主人拍板】大 BOSS（10 的倍数层）在小 BOSS 基础上再叠一档血量系数
             if (bossUnit && GameConfig.IsEndlessBigBossStage(BattleManager.Instance.EndlessRiftStage))
                 ttkMul *= GameConfig.ENDLESS_BIGBOSS_HP_MUL;
@@ -299,7 +296,7 @@ public partial class Monster
         float hpScale = (bossUnit || eliteWave) ? (guildScale * diffScale * ttkMul) : (mobScale);
         // 【2026-10-22 主人拍板「无限裂隙先排除了 分成两条线」】血量分两条线：
         // 主线吃全局砍半（MONSTER_HP_GLOBAL_MUL=0.5）；无尽裂隙不吃全局砍半，
-        // 强度只随层数走（EndlessDifficultyMul）。
+        // 强度只随层数走（EndlessFinalMul）。
         // 【2026-11-23 主人拍板「引导和正式关卡数值一致」，覆盖 10-23「引导的不要动」】
         // 引导普通小怪走正式关同一套乘区，只是不吃这记全局砍半 ⇒ 最终血 = 正式关同型怪 ×2，
         // 这就是 11-23「引导怪血量×2、打起来更费劲」的实现点，不要再在别处另加血量倍率。
@@ -315,10 +312,6 @@ public partial class Monster
         // 全部由 AdaptiveDifficulty.GetScale 合成（内部自行取关卡上下文），三处最终 attr 写入统一乘它。
         // 引导局恒 1、竞技场不走本生成链，均零影响。
         float adaptiveScale = AdaptiveDifficulty.GetScale();
-        // 【2026-12-27 主人「不要只是改数 把关卡按这个数的难度对齐」】关卡难度对齐系数：
-        // 与 EnemyPowerCalc 同一套换算模型，把本关全部怪物血/攻统一 ×s，使真实战力 = 对外显示的整十整百 EnemyPower；
-        // 引导 / 竞技场 / 未覆盖模式恒 1；只缩放血与攻，不动防御、攻速与其它乘区。
-        float stageAlignScale = EnemyPowerCalc.StageAlignScaleForBattle(BattleManager.Instance, stageIdx0);
         float hpGlobalMul = endlessRift || isTutorialRun ? 1f : GameConfig.MONSTER_HP_GLOBAL_MUL;
         // 【2026-11-25 主人拍板】普通小怪按章血量补偿（第1~8章 4.0/3.0/3.2/2.0/1.5/1.2/1.1/1.0）：
         // 只乘普通怪 —— 精英/Boss 血量另走 chapterFirstHpRule + 专属系数，不在这里叠加（注释与代码对齐）。
@@ -452,7 +445,7 @@ public partial class Monster
         // 真源 = GameConfig.NON_TUTORIAL_PLAIN_MOB_HP_MUL；只接在唯一 MaxHp 写入点，不动既有乘区链。
         bool plainMobHalve = !isTutorialRun && !eliteWave && !_isBossUnit && !hasFixedAffix;
         float plainMobHpMul = plainMobHalve ? GameConfig.NON_TUTORIAL_PLAIN_MOB_HP_MUL : 1f;
-        attr.SetAttr(AttrType.MaxHp, baseHp * hpScale * waveMul * hpGlobalMul * bossHpMul * devHp * endlessEliteHpMul * ch1FinalBossHpMul * lateHpMul * stage3EliteHpMul * adaptiveScale * plainMobHpMul * affixEliteBossHpMul * stageAlignScale);
+        attr.SetAttr(AttrType.MaxHp, baseHp * hpScale * waveMul * hpGlobalMul * bossHpMul * devHp * endlessEliteHpMul * ch1FinalBossHpMul * lateHpMul * stage3EliteHpMul * adaptiveScale * plainMobHpMul * affixEliteBossHpMul);
         // 【2026-10-25 主人拍板「断崖调缓 不要让玩家察觉」】按章攻击减免改 8 章缓坡表
         //（0.35/0.36/0.40/0.42/0.45/0.52/0.62/0.75，旧三档阶梯 0.35/0.6/0.8 废除——
         // 原第2→第5章入口跳档是全曲线唯一断崖）。真源 = GameConfig.ChapterAtkMul(chapter)；
@@ -494,12 +487,12 @@ public partial class Monster
             float baseMagDef = (template != null && template.baseMagicDefense > 0f)
                 ? template.baseMagicDefense
                 : baseDef * GameConfig.MONSTER_MAGIC_DEF_RATIO;
-            attr.SetAttr(AttrType.MagicAttack, baseMagAtk * atkScale * waveMul * GameConfig.MONSTER_DAMAGE_MULTIPLIER * atkTtkMul * earlyAtkMul * bossAtkMul * devAtk * lateAtkMul * adaptiveScale * affixEliteBossAtkMul * stageAlignScale);
+            attr.SetAttr(AttrType.MagicAttack, baseMagAtk * atkScale * waveMul * GameConfig.MONSTER_DAMAGE_MULTIPLIER * atkTtkMul * earlyAtkMul * bossAtkMul * devAtk * lateAtkMul * adaptiveScale * affixEliteBossAtkMul);
             attr.SetAttr(AttrType.MagicDefense, baseMagDef * mobScale * devDef);
         }
         else
         {
-            attr.SetAttr(AttrType.Attack, baseAtk * atkScale * waveMul * GameConfig.MONSTER_DAMAGE_MULTIPLIER * atkTtkMul * earlyAtkMul * bossAtkMul * devAtk * lateAtkMul * adaptiveScale * affixEliteBossAtkMul * stageAlignScale);
+            attr.SetAttr(AttrType.Attack, baseAtk * atkScale * waveMul * GameConfig.MONSTER_DAMAGE_MULTIPLIER * atkTtkMul * earlyAtkMul * bossAtkMul * devAtk * lateAtkMul * adaptiveScale * affixEliteBossAtkMul);
             attr.SetAttr(AttrType.Defense, baseDef * mobScale * devDef);
             attr.SetAttr(AttrType.MagicAttack, 0f);
             attr.SetAttr(AttrType.MagicDefense, 0f);
@@ -527,8 +520,6 @@ public partial class Monster
             ? template.baseMoveSpeed * GameConfig.MONSTER_MOVE_SPEED_TO_WORLD
             : GameConfig.MONSTER_DEFAULT_MOVE_SPEED)
             * (eliteWave ? 1f : GameConfig.MONSTER_GLOBAL_MOVE_SPEED_MUL);
-        // 【2026-12-20 主人「整体战斗节奏加快 50%」】怪物移速统一 ×BATTLE_PACE_MUL（入场走速同吃 attr 值）。
-        moveSpd *= GameConfig.BATTLE_PACE_MUL;
         float atkRange;
         if (_isBossUnit)
         {
@@ -719,18 +710,10 @@ public partial class Monster
         int monsterChapter = GameConfig.GetMonsterChapter(chapter);
         Sprite monsterSprite = null;
 
-        // 【2026-12-18 悬赏狂潮】主线悬赏客串怪优先用指定金币皮肤（与金币副本共用同一批图，但来源是
-        // 主线额外刷出的悬赏目标，不是金币副本）。加载失败打 Error 后继续走下面的章节图回落，不静默。
-        if (!string.IsNullOrEmpty(BountySkinOverride))
-        {
-            monsterSprite = Resources.Load<Sprite>($"Config/MonsterSpriteRegistry/金币/{BountySkinOverride}");
-            if (monsterSprite == null)
-                Debug.LogError($"[Monster] 悬赏客串精灵加载失败：{BountySkinOverride}（已回落章节图，请检查 Resources/Config/MonsterSpriteRegistry/金币/）");
-        }
         // 【2026-10-23 主人拍板】金币副本三种怪统一用「金币」文件夹专属图：小怪/精英/Boss。
         // 按路径 Resources.Load（不走 guid 引用，meta 的 56 字符标识不影响加载）；
         // 加载失败打 Error 回落章节图 —— 不静默吞，主人能在 Console 看见。
-        else if (BattleManager.Instance != null && BattleManager.Instance.IsGoldDungeon)
+        if (BattleManager.Instance != null && BattleManager.Instance.IsGoldDungeon)
         {
             string goldName = bossUnit ? "金币boss" : eliteWave ? "金币精英" : "金币小怪";
             monsterSprite = Resources.Load<Sprite>($"Config/MonsterSpriteRegistry/金币/{goldName}");
@@ -893,26 +876,12 @@ public partial class Monster
             if (tex != null)
             {
                 sprite = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height),
-                    new Vector2(0.5f, 0f), 200f); // 怪物图 2026-12-25 重置为 64×64，PPU 同步 200 保持世界尺寸不变
+                    new Vector2(0.5f, 0f), 100f);
             }
         }
 
         if (sprite != null)
             Debug.Log($"[Monster] ?Resources????: {path}");
         return sprite;
-    }
-
-    /// <summary>
-    /// 【2026-12-15 主人拍板】按波次抬攻击（关内第二波专用，真源 <see cref="GameConfig.WAVE2_ATTACK_MUL"/>）。
-    /// <para>只乘物理 Attack / 魔法 MagicAttack 两条写入线，不动血量 / 防御 / 攻速。
-    /// 放在 <see cref="Init"/> 全部乘区算完之后调用，不塞进 Init 以免多一处口径。</para>
-    /// </summary>
-    public void ApplyWaveAttackBoost(float mul)
-    {
-        if (mul <= 1f || attr == null) return;
-        float atk = attr.GetAttr(AttrType.Attack);
-        if (atk > 0f) attr.SetAttr(AttrType.Attack, atk * mul);
-        float magic = attr.GetAttr(AttrType.MagicAttack);
-        if (magic > 0f) attr.SetAttr(AttrType.MagicAttack, magic * mul);
     }
 }

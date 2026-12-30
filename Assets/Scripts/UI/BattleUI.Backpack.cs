@@ -14,22 +14,6 @@ public partial class BattleUI : MonoBehaviour
         if (grid == null) return;
         if (gridLayout == null) gridLayout = grid.GetComponent<GridLayoutGroup>();
 
-        // 【2026-12-18 主人报「背包层级被头像框挡住」】确保 GridContainer 排在 zhuangshi（角色栏/头像框）之后，
-        // 否则头像框会盖住背包格子。预制体里 zhuangshi 是第一个子节点、GridContainer 是第二个，
-        // 正常情况下已满足；这里只做运行时守卫，防止别处代码挪动兄弟顺序后头像框跑到格子上面。
-        if (grid.parent != null)
-        {
-            Transform zhuangshi = null;
-            for (int i = 0; i < grid.parent.childCount; i++)
-            {
-                if (grid.parent.GetChild(i) == grid) break;
-                if (grid.parent.GetChild(i).name.Equals("zhuangshi", System.StringComparison.OrdinalIgnoreCase))
-                    zhuangshi = grid.parent.GetChild(i);
-            }
-            if (zhuangshi != null && grid.GetSiblingIndex() < zhuangshi.GetSiblingIndex())
-                grid.SetSiblingIndex(zhuangshi.GetSiblingIndex() + 1);
-        }
-
         // 用户已在 GridContainer 下放了底行锁图案 LockedOverlay，不要再造黑色遮罩
         if (_backpackRowLock == null)
         {
@@ -101,18 +85,6 @@ public partial class BattleUI : MonoBehaviour
                 gridX = gx,
                 gridY = gy
             };
-            // 【2026-12-27 主人口径】战斗背包格底图统一换默认道具图标框（弃用预制体 装备格.png + 0.482 灰染）；
-            // 先换图再 CaptureDefaultVisual，SetEmptyVisual 还原的就是新框原色。
-            if (ui.cellBg != null)
-            {
-                var cellArt = BackpackGridVisual.CellBgSprite();
-                if (cellArt != null)
-                {
-                    ui.cellBg.sprite = cellArt;
-                    ui.cellBg.type = Image.Type.Simple;
-                    ui.cellBg.color = Color.white;
-                }
-            }
             ui.CaptureDefaultVisual();
             // 预制体格子没有锁图案时补一层（半透明遮罩 + 锁图标 + 拦截点击），
             // 显隐仍由后续的 SetRowLocked 决定。
@@ -128,12 +100,6 @@ public partial class BattleUI : MonoBehaviour
     // ===== 战斗遮罩（BackpackPanel/zhezhao）=====
     GameObject _battleMask;
     bool _battleMaskOn = true;   // 初始与预制体 m_IsActive:1 对齐，首帧 Tick 会纠正
-    /// <summary>
-    /// 【2026-12-25 主人拍板「引导滑杆时把下面面板加个遮罩然后显示滑杆」】
-    /// 引导摇杆那一步临时压暗下面板：复用预制体已有的 BackpackPanel/zhezhao，
-    /// 显隐仍由 TickBattleMask 独家管；只做视觉压暗，不关技能槽射线（12-24「这个时候不要只能操作摇杆」口径不变）。
-    /// </summary>
-    public static bool GuidePanelMaskOn;
 
     void EnsureBattleMask()
     {
@@ -207,16 +173,14 @@ public partial class BattleUI : MonoBehaviour
         //   bool on = bm != null && bm.isInBattle && !BattleLootMode.Active
         //             && !BattleEntryDraftPanel.IsLotteryOpen;
         //   遮罩恒关 → 下面 SetGraphicsRaycast(skillSlotRoot, !on) 会把技槽射线恢复成可点。
-        bool on = GuidePanelMaskOn;
+        bool on = false;
         if (on != _battleMaskOn)
         {
             _battleMaskOn = on;
             _battleMask.SetActive(on);
             // 【2026-10-05 主人拍板「不要摇杆了」→ 整条链路停用，先注释不删】
             // if (on) BattleJoystick.Instance?.RaiseOrganizeAbove();
-            // 引导压暗只做视觉（zhezhao 自带 raycastTarget=0）：不关技能槽射线，玩家可照常点技能/按钮。
-            if (!GuidePanelMaskOn)
-                SetGraphicsRaycast(skillSlotRoot, true);
+            SetGraphicsRaycast(skillSlotRoot, !on);
         }
         // 每帧幂等保证：prefab 重导入 / 别的代码动过 sibling 顺序也能立即纠正，
         // 避免技能栏再次被遮罩盖掉（只比较 index，无 GC，代价可忽略）。
@@ -447,7 +411,7 @@ public partial class BattleUI : MonoBehaviour
                 if (gained <= 0) continue;
                 TryPlaceDisplay(occupied, width, unlockedRows, placements,
                     AdventureLogFragments.DisplayName(r.FragmentId),
-                    AdventureLogFragments.FormatRecipeLine(i) + "\n通关关卡有概率掉落。",
+                    "材料类碎片，不能直接使用。\n" + AdventureLogFragments.FormatRecipeLine(i) + "\n通关关卡有概率掉落。",
                     BackpackGridVisual.LogFragmentIcon(), gained);
             }
         }
@@ -461,7 +425,7 @@ public partial class BattleUI : MonoBehaviour
                 // 本局获得的金币（掉落 / 首通奖励 / 宝箱等），回城后在商店、天赋页等消费
                 TryPlaceDisplay(occupied, width, unlockedRows, placements,
                     "金币",
-                    ItemNoticeText.Build("回城后在商店、天赋页消费。", "本局", gold),
+                    ItemNoticeText.Build("本局获得的金币。\n回城后在商店、天赋页消费。", "本局", gold),
                     CommonIconSprites.Load("icon_gold"), (int)gold);
         }
 
@@ -472,7 +436,7 @@ public partial class BattleUI : MonoBehaviour
         {
             TryPlaceDisplay(occupied, width, unlockedRows, placements,
                 "天赋石",
-                ItemNoticeText.Build(ItemNoticeText.TalentStoneDesc, "本局", stones),
+                ItemNoticeText.Build("本局击杀精英 / Boss 掉落。\n回城后在天赋页点亮、升级。", "本局", stones),
                 CommonIconSprites.Load("icon_talent_stone"), (int)stones);
         }
 
@@ -566,6 +530,9 @@ public partial class BattleUI : MonoBehaviour
             }
         }
         UpdateBackpackGrid();
+        // 整理阶段才允许拖动技槽调序（战斗中不开放，避免误触改掉释放优先级）
+        RefreshSkillSlotDragState();
+        if (BattleLootMode.Active) MaybeShowSkillReorderHint();
         TickBattleMask();
         // 【2026-10-05 主人拍板「不要摇杆了」→ 整条链路停用，先注释不删】
         // 原每帧校正摇杆开关：
@@ -578,15 +545,26 @@ public partial class BattleUI : MonoBehaviour
         // }
     }
 
+    /// <summary>首次进入整理阶段且确实有得排（≥2 个技能）时提示一次，之后不再打扰。</summary>
+    const string SKILL_REORDER_HINT_KEY = "hint_skill_reorder_shown";
+
+    void MaybeShowSkillReorderHint()
+    {
+        var ids = RunLoadout.SkillIds();
+        if (ids == null || ids.Count < 2) return;      // 1 个技能没什么好排的
+        if (PlayerPrefs.GetInt(SKILL_REORDER_HINT_KEY, 0) != 0) return;
+        PlayerPrefs.SetInt(SKILL_REORDER_HINT_KEY, 1);
+        PlayerPrefs.Save();
+        UIManager.Instance?.ShowToast("整理阶段可拖动技能，调整自动释放顺序");
+    }
+
     public void EnsureBattleControls()
     {
         FocusMarkSystem.Ensure();
         TargetIndicator.Ensure();
-        // 【2026-12-24 主人拍板】摇杆挂下面板（BackpackPanel）：面板内任意位置滑动=摇杆（按下出现、松手消失），
-        // 单次点击仍走原控件（点技能槽施放/弹详情、点装备槽弹属性框等）。
-        // 传 transform（BattleUI 根），EnsureOn 内部自己找 BackpackPanel 作父并挂拖拽入口；
-        // 弹窗/硬引导/剧情期间由 BattleJoystick 自己屏蔽。
-        BattleJoystick.EnsureOn(transform);
+        // 【2026-10-05 主人拍板「不要摇杆了」→ 整条链路停用，先注释不删】
+        // 摇杆就建在这里；注释掉 = 摇杆永远不会被创建，下面所有 BattleJoystick.Instance?. 都是空转。
+        // BattleJoystick.EnsureOn(transform);
         // 道具操作浮层挂在 BattleUI 下（保证在 Canvas 内且在最上层）
         BackpackItemActionUI.Ensure(transform);
         EnsureBattleMask();

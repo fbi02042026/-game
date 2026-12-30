@@ -61,9 +61,7 @@ Shader "Vefects/SH_Vefects_URP_Unlit_Flipbook_Pixel_Color_Advanced_01"
 		
 
 		HLSLINCLUDE
-		// 【2026-12-12】WebGL/GLES3 最高支持 SM3.0，4.5 会编译失败导致紫片。本 shader 未启用 ASE_TESSELLATION，
-		// 无 hull/domain/geometry，降 3.0 安全。
-		#pragma target 3.0
+		#pragma target 4.5
 		#pragma prefer_hlslcc gles
 		// ensure rendering platforms toggle list is visible
 

@@ -128,10 +128,7 @@ public class RunDraftDirector : MonoBehaviour
             var entryBm = BattleManager.Instance;
             if (entryBm != null && (entryBm.IsFormalMainRun || entryBm.IsSideIsland))
                 entryBm.ClearPoolGoldBeforeStageStart();
-            // ⛔【2026-12-16 主人拍板「局内取消抽奖、去掉抽奖币」】启动金下线（T6，下线≠删除）：
-            // 局内不再有抽奖币这个单位，也不再发启动金；改回 SlotMachineDefs.RUN_DRAFT_ENABLED=true 时恢复。
-            if (SlotMachineDefs.RUN_DRAFT_ENABLED)
-                SlotMachineSystem.GrantRunStarterGold(tutorial);
+            SlotMachineSystem.GrantRunStarterGold(tutorial);
         }
 
         // 【2026-10-25 主人拍板】局内等级复活：每次进战斗都从存档永久账本回填等级/经验
@@ -143,25 +140,23 @@ public class RunDraftDirector : MonoBehaviour
         // 启动金由 BattleManager 在 _endlessCheckpointRestored 分支单独补发（防杀进程刷启动金）。
         if (resumed) RestoreRunGoldPool();
 
-        // 【2026-12-13 主人拍板】「角色页上阵最多两个技能，同步到所有战斗」：
-        // 新局开打前把上阵技能灌进本局构筑（局内抽卡再补剩余槽位）；续局已有技能，不动。
-        // 引导局也带（内存模式），否则新手第一场没有技能可手动释放。
-        if (!resumed) CarriedSkills.SeedIntoRun();
-
         RebuildPlayerSkills();
-        // 【2026-12-16 主人拍板「技能是一开始就带的 不是掉落出来的」】自带技能刚灌进本局构筑，立刻刷一次底部技槽：
-        // 开局（含引导局）就在槽里显示，不能等掉落 / 下一次刷新才出现。
-        BattleUI.Instance?.UpdateRunSkillSlots();
-        if (!resumed && !tutorial && !arenaMemory) SeedDefaultRunMercs();
+        // 【2026-12-02 · 新版战斗 B1】队列 → 本局上阵名单：进本直接以队列 3 人开打，
+        // 不再靠战斗内抽佣兵入队（新设计：佣兵队列 = 上阵名单）。整体回退见 SquadDeploy.Enabled。
+        SquadDeploy.SeedRunFromQueue(resumed);
         // 【2026-12-02 · 新版战斗 B2】进本喊一次当前小队羁绊（只打日志，不做 UI；被动在伤害结算里生效）
         SquadBondRuntime.Announce();
         SquadBondActive.ResetForNewRun();
+        // 【2026-12-02 · 新版战斗 B3】本场事件：新局清零「本场已掷」（旧抽奖链路一字未删）
+        BattleEventSystem.ResetForNewRun();
         RestoreRunMercs();
         EnsureBondMercInLoadout();   // 【2026-10-27 主人拍板】羁绊副本：该佣兵强制进玩家队伍
         RunLoadout.Save();
 
         RunSkillBarUI.Ensure();
         RunSkillBarUI.Refresh();
+        // 【2026-12-05 主人拍板】羁绊技两个槽已在预制体里摆好位置（icon底2/icon底3 的 jiban 子节点），
+        // 不再运行时生成 —— BondSkillBarUI.Ensure() 停用，避免多出程序生成的框。
 
         if (tutorial) return;
 
@@ -278,8 +273,8 @@ public class RunDraftDirector : MonoBehaviour
 
     /// <summary>
     /// 一张卡落地的<b>统一出口</b>：生效 + 存档 + 刷 HUD + toast。
-    /// 【2026-11-24】由 private 改 public —— 供外部选卡链复用同一套「选完卡之后刷什么」。
-    /// 2026-12-13 波间三选一已删，当前无调用方；保留为统一出口备用。
+    /// 【2026-11-24】由 private 改 public —— 波间三选一（BattleManager.TryShowWaveClearDraft）走同一条链，
+    /// 避免另写一份「选完卡之后刷什么」的逻辑。
     /// </summary>
     public void OnCardPicked(DraftCard card)
     {
@@ -547,11 +542,9 @@ public class RunDraftDirector : MonoBehaviour
         // 【2026-11-08 主人拍板】裂隙里 GrantScrapGold 返回 0 → 不发币、不弹折币提示，
         // 装备照常丢弃，统一只弹「替换成功」。
         bag.ScrapEquip(eq);
-        // 【2026-12-16】抽奖币下线：折币提示改口径为折强化石（与 WeaponLoadoutRules.GrantScrapGold 同步）
-        string scrapLabel = SlotMachineDefs.RUN_DRAFT_ENABLED ? "抽奖币" : "强化石";
         done?.Invoke(true, riftSameSlotReplace
             ? "替换成功"
-            : $"{NameOf(card, eq)} 已折成{scrapLabel}");
+            : $"{NameOf(card, eq)} 已折成抽奖币");   // 【2026-10-31 主人拍板】统一叫抽奖币
     }
 
     static string NameOf(DraftCard card, EquipInstance eq)
@@ -726,9 +719,8 @@ public class RunDraftDirector : MonoBehaviour
     // ============================================================
 
     /// <summary>
-    /// 按「底部 4 槽」重建 SkillSystem：槽 0 = 职业技能（<see cref="RunLoadout.SkillBarIds"/> 槽 0），
-    /// 槽 1~3 = 玩家局外手动选择上阵的 3 个技能（<see cref="CarriedSkills.Ids"/> 顺序，由 SkillBarIds 统一出口）。
-    /// 【2026-12-24 主人拍板「不要可调整顺序的设定了」】不再有拖拽调序/释放优先级；技能满足自身条件就释放。
+    /// 按 RunLoadout 当前技能顺序重建 SkillSystem。
+    /// 对外：V6 拖拽排序（LevelUpDraftUI / 构筑面板）改完顺序后要立刻刷新释放优先级。
     /// </summary>
     public void RebuildPlayerSkills()
     {
@@ -736,27 +728,14 @@ public class RunDraftDirector : MonoBehaviour
         if (sys == null) return;
 
         var job = PlayerJobDefs.GetSelected();
-        var ids = RunLoadout.SkillBarIds();
+        var ids = RunLoadout.SkillIds();
         var list = new List<SkillSystem.ActiveSkill>(ids.Count);
         for (int i = 0; i < ids.Count; i++)
         {
-            var sk = BuildBarSkill(ids[i], job);
+            var sk = BuildRunSkill(ids[i], job);
             if (sk != null) list.Add(sk);
         }
         sys.SetPlayerSkills(list);
-    }
-
-    /// <summary>
-    /// 底部技能栏单个槽的运行时技能：职业技能直接取技能表原值（不吃星级/亲和/流派势能，
-    /// 与旧 CareerSkillAccumulator 的 CD 口径一致，伤害与演出由 CareerSkillExecutor 自己读表）；
-    /// 其余携带技能走 <see cref="BuildRunSkill"/>（星级 + 势能 + 亲和）。
-    /// </summary>
-    public static SkillSystem.ActiveSkill BuildBarSkill(string skillId, PlayerJobId job)
-    {
-        if (string.IsNullOrEmpty(skillId)) return null;
-        if (RunLoadout.IsCareerSkillId(skillId))
-            return SkillRegistry.Instance != null ? SkillRegistry.Instance.GetActiveSkill(skillId) : null;
-        return BuildRunSkill(skillId, job);
     }
 
     /// <summary>星级 + 流派势能 + 职业亲和 → 本局实际技能数值。</summary>
@@ -821,127 +800,6 @@ public class RunDraftDirector : MonoBehaviour
             if (IsMercAlreadyOut(e)) continue;
             SpawnRunMerc(e);
         }
-    }
-
-    /// <summary>
-    /// 按花名册 hireId 组一条局内佣兵账本项（等级/星级真源仍走存档）。
-    /// 两个调用方：开局播种玩家配置好的战队、引导塔克剧情后直接上阵。
-    /// </summary>
-    static RunMercEntry BuildRunMercEntry(string hid)
-    {
-        if (string.IsNullOrEmpty(hid)) return null;
-        if (!MercRosterDefs.TryGetByHireId(hid, out var def)) return null;
-        int level = Mathf.Max(1, MercLevelSystem.LevelOf(hid));
-        int star = MercStarSystem.InRunStarOf(hid);
-        var md = BuildMercData(def.AssetId, hid, level, star);
-        if (md == null) return null;
-        return new RunMercEntry
-        {
-            hireId = md.hireId,
-            mercId = md.mercId,
-            displayName = md.displayName,
-            nickname = md.nickname,
-            level = md.level,
-            star = md.star,
-            skillId = md.skillId,
-            passiveSkillId = md.passiveSkillId
-        };
-    }
-
-    /// <summary>
-    /// 【2026-12-15 主人拍板「默认两白去掉」】开局只带玩家在酒馆已配置的战队（SaveData.mercDrawPool）。
-    /// 🔴 不再有硬编码 fallback：新档空队列就是空队伍，第一位佣兵由第 5 关小白剧情给、
-    /// 第二位由第 8 关酒馆三选一免费抽，塔克走第 4 关每日登录 D1（且要玩家手动上阵）。
-    /// 老档已配好的队列照旧生效。
-    /// </summary>
-    void SeedDefaultRunMercs()
-    {
-        var data = SaveSystem.Instance?.Data;
-        if (data == null) return;
-        // 【2026-12-27】名单唯一出口收敛到 MercHireSession.GetDeployedMercHireIds：
-        // 与城镇战力 PowerCalc.TownTeamPower、冒险页队伍头像同源，避免进本瞬间战力佣兵段跳变。
-        IList<string> candidates = MercHireSession.GetDeployedMercHireIds(data);
-        if (candidates == null || candidates.Count == 0) return;
-        for (int i = 0; i < candidates.Count; i++)
-        {
-            string hid = candidates[i];
-            if (RunLoadout.IsMercFull) break;
-            if (RunLoadout.FindMerc(hid) != null) continue;
-            var entry = BuildRunMercEntry(hid);
-            if (entry == null) continue;
-            RunLoadout.TryAddMerc(entry);
-        }
-    }
-
-    /// <summary>
-    /// 【2026-12-12 主人拍板】引导局塔克不再靠「第二抽保底」招募：
-    /// 天降救场剧情结束后直接上阵。复用 SpawnRunMerc 里既有的「引导替身原地转正」出口，
-    /// 场上那位塔克不会消失、也不会出现两个。只动局内账本，不写永久解锁（沿用引导期佣兵口径）。
-    /// </summary>
-    public bool EnlistTutorialMerc()
-    {
-        var bm = BattleManager.Instance;
-        if (bm == null || !bm.IsTutorialRun) return false;
-        string hid = StoryProgress.TutorialMercHireId;
-        if (string.IsNullOrEmpty(hid)) return false;
-        if (RunLoadout.FindMerc(hid) != null) return true;   // 幂等：重进剧情不重复入队
-
-        var entry = BuildRunMercEntry(hid);
-        if (entry == null)
-        {
-            Debug.LogError("[RunDraft] 引导塔克直接上阵失败：花名册取不到 " + hid);
-            return false;
-        }
-        if (!RunLoadout.TryAddMerc(entry))
-        {
-            Debug.LogError("[RunDraft] 引导塔克直接上阵失败：局内队伍已满或账本异常 " + hid);
-            return false;
-        }
-        SpawnRunMerc(entry);   // 替身原地转正（非重新生成）
-        RunLoadout.Save();
-        if (MercRosterDefs.TryGetByHireId(hid, out var rd))
-        {
-            string fullName = !string.IsNullOrEmpty(entry.displayName)
-                ? entry.displayName : entry.nickname;
-            MercJoinBannerUI.Show(hid, fullName, rd.Rarity);
-        }
-        AdventureLogAchievements.OnMercBattled(hid);
-        Debug.Log("[RunDraft] 引导塔克剧情后直接上阵：" + hid);
-        return true;
-    }
-
-    /// <summary>
-    /// 【2026-12-15 小白剧情】剧情发放佣兵后当场进本局队伍（永久解锁由调用方先写存档）。
-    /// 与 EnlistTutorialMerc 同构，但不局限引导局：正式主线第 5 关战前剧情结束即上阵，
-    /// 不从左侧重新入场（此时首波未刷，按编队位直接生成）。
-    /// </summary>
-    public bool EnlistStoryMerc(string hireId, bool showJoinBanner = true)
-    {
-        var bm = BattleManager.Instance;
-        if (bm == null || string.IsNullOrEmpty(hireId)) return false;
-        if (RunLoadout.FindMerc(hireId) != null) return true;   // 幂等
-        var entry = BuildRunMercEntry(hireId);
-        if (entry == null)
-        {
-            Debug.LogError("[RunDraft] 剧情佣兵上阵失败：花名册取不到 " + hireId);
-            return false;
-        }
-        if (!RunLoadout.TryAddMerc(entry))
-        {
-            Debug.LogError("[RunDraft] 剧情佣兵上阵失败：本局队伍已满或账本异常 " + hireId);
-            return false;
-        }
-        SpawnRunMerc(entry);
-        RunLoadout.Save();
-        if (showJoinBanner && MercRosterDefs.TryGetByHireId(hireId, out var rd))
-        {
-            string fullName = !string.IsNullOrEmpty(entry.displayName)
-                ? entry.displayName : entry.nickname;
-            MercJoinBannerUI.Show(hireId, fullName, rd.Rarity);
-        }
-        AdventureLogAchievements.OnMercBattled(hireId);
-        Debug.Log("[RunDraft] 剧情佣兵入队：" + hireId);
-        return true;
     }
 
     static bool IsMercAlreadyOut(RunMercEntry e)

@@ -44,6 +44,7 @@ public partial class BattleManager
     /// 死亡 / 撤离 / 通关写回城镇的就是这个数 —— 顶部看到多少，落袋就是多少，抽奖花的是另一本账。
     /// </summary>
     public long RunEarnedGold => RunStats.GoldEarned + _runStageGoldPending;
+    int _enchantAtRunStart;
     int _matsAtRunStart;
     int _talentAtRunStart;
     public BattleRunStats RunStats { get; private set; } = new BattleRunStats();
@@ -224,6 +225,9 @@ public partial class BattleManager
     /// <summary>当前局是否羁绊副本（2026-10-27 新玩法，见 BondDungeonBattleMode）。派生写法照抄 IsGiftDungeon。</summary>
     public bool IsBondDungeon => Mode != null && Mode.Id == BattleModeId.BondDungeon;
 
+    /// <summary>当前局是否格子地图精英竞技场（2026-12-03 主人拍板，见 GridEliteArenaBattleMode）。派生写法照抄 IsBondDungeon。</summary>
+    public bool IsGridEliteArena => Mode != null && Mode.Id == BattleModeId.GridEliteArena;
+
     /// <summary>当前局是否活动副本（金币/徽记/卷轴/礼物/羁绊统称，开放日/次数/波次/倍率共用口径的地方用）。</summary>
     public bool IsActivityDungeon => IsGoldDungeon || IsBadgeDungeon || IsScrollDungeon || IsGiftDungeon || IsBondDungeon;
 
@@ -296,16 +300,6 @@ public partial class BattleManager
     /// <summary>当前局是否竞技场挑战（2026-10-30 新玩法，见 ArenaBattleMode）。派生写法照抄 IsGoldDungeon。</summary>
     public bool IsArena => Mode != null && Mode.Id == BattleModeId.Arena;
 
-    /// <summary>当前局是否执照考核（2026-12-11 主人拍板，见 LicenceExamBattleMode）。派生写法照抄 IsArena。</summary>
-    public bool IsLicenceExam => Mode != null && Mode.Id == BattleModeId.LicenceExam;
-
-    /// <summary>
-    /// 本局考核档下标（2026-12-11；0..6 = F..S，非考核局恒 -1）。
-    /// 进本时从 AdventureUI.PendingLicenceExam 拷入（照 ArenaChallengeRowIdx「进本捕获」模式），
-    /// 供结算升档（LicenceSystem.Pass）与按定稿表发奖读。
-    /// </summary>
-    public int LicenceExamIdx { get; private set; } = -1;
-
     /// <summary>
     /// 本模式掉不掉装备。由 <see cref="Mode"/> 自己声明（金币本 false，主线/引导 true）。
     /// 结算只看这个，不再判「是不是金币本」—— 以后「武器副本」这类活动也能自然掉装。
@@ -316,11 +310,9 @@ public partial class BattleManager
     /// 其余模式（主线/引导/无限裂隙）走全局曲线 ——【2026-11-14 主人拍板「困难 +20-50% / 噩梦 +80-100%」】
     /// 区间随章爬坡：第 1 章下沿（1.20 / 1.80）、第 8 章上沿（1.50 / 2.00）。无限裂隙不选难度，天然除外。
     /// </summary>
-    public float DifficultyStatScale => IsResourceDungeon
-        ? GameConfig.GetResourceDungeonDifficultyStatScale(BattleDifficulty)
-        : IsBondDungeon
-            ? GameConfig.GetActivityDifficultyStatScale(BattleDifficulty)
-            : GameConfig.GetDifficultyStatScale(BattleDifficulty, CurrentChapter);
+    public float DifficultyStatScale => IsActivityDungeon
+        ? GameConfig.GetActivityDifficultyStatScale(BattleDifficulty)
+        : GameConfig.GetDifficultyStatScale(BattleDifficulty, CurrentChapter);
     public float DifficultyGoldMul => GameConfig.GetDifficultyGoldMul(BattleDifficulty);
 
     #endregion

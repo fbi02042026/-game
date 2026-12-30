@@ -244,6 +244,7 @@ public static class PlayerSkillPassive
         // 【2026-11-24 主人拍板】技能栏「自动」取消勾选 = 手动：自动链整条停，
         // 改由技能栏点头像释放（BattleManager.TryUsePlayerSkillAt）。勾选时行为与本版逐帧一致。
         if (PlayerSkillCastMode.IsManual) return;
+        if (GridArena.Active && GridArena.ContactPending) return;   // 俯视待命期：玩家走上去前不自动放技能惊动怪群
         var bm = BattleManager.Instance;
         if (bm == null || !bm.isInBattle || !bm.UnitsCanAct) return;
         if (BattleLootMode.Active) return;

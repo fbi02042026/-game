@@ -73,6 +73,13 @@ public partial class BattleManager
             Debug.LogError($"[BattleManager] 实时抽在引导局/羁绊副本不应出现（按钮应隐藏），已拦截 picked={picked}");
             return false;
         }
+        // 【2026-12-04 主人拍板「精英和BOSS不能抽奖」】俯视竞技场无任何抽奖入口，
+        // 面板根本不建抽奖按钮；这道守卫兜住任何残留调用路径（如外部脚本直调）。
+        if (IsGridEliteArena)
+        {
+            Debug.LogError($"[BattleManager] 实时抽在精英/BOSS 俯视竞技场不应出现，已拦截 picked={picked}");
+            return false;
+        }
         if (_runClosed || _stageCleared || _rewardSequenceStarted)
         {
             Debug.Log($"[BattleManager] 实时抽拦截：局已收尾/通关链已启动" +
@@ -164,7 +171,6 @@ public partial class BattleManager
             int drawsBefore = SlotMachineSystem.DrawIndex;
             // 【2026-11-10】玩家点的是定向按钮 → 传 isTargetedPick，免费额度模式才会记「本方向已抽 1 次」；
             // 付费模式 CoInstantPick 内判据为 false，行为零变化。
-            // 【2026-12-13 主人拍板】掉落演出改为 CoInstantPick 内统一处理，这里不再传开关。
             yield return CoInstantPick(target, cost, picked.HasValue);
             bool landed = SlotMachineSystem.DrawIndex > drawsBefore;
             // bonusFree 那一抽不推进 DrawIndex，故这类白送抽不会再触发 reroll，与既有 11-02 口径一致
@@ -191,7 +197,24 @@ public partial class BattleManager
     /// </summary>
     void EnterLiveStartPhase()
     {
-        BattleEntryDraftPanel.EnterLiveStart(OnLiveStartFight);
+        // 【2026-12-06 主人「进了战斗直接开始战斗 不要开始战斗按钮了」】
+        // 只限格子地图普通战（截图那张带立绘/羁绊/技能栏的横版面板）：面板照常建，
+        // 但「开始战斗」按钮不显示。开打时机不放在本处 —— 本协程走到这里时章节卡/遮罩还没收，
+        // 提前刷首波会在黑卡底下抢跑；改由 BattleStartSequenceCoroutine 队伍进场后
+        // 走同一下面 Waves.cs 补消费分支触发 OnLiveStartFight → DoStartFight。
+        // 精英/BOSS 是俯视竞技场（IsGridEliteArena），仍走原「仅开战」按钮，一字不变。
+        if (AdventureUI.PendingGridMapBattle && !IsGridEliteArena)
+        {
+            BattleEntryDraftPanel.EnterFightOnly(null, hideFightButton: true);
+            return;
+        }
+        // 【2026-12-04 主人拍板「精英和BOSS不能抽奖 点开始战斗直接战斗」】
+        // 俯视竞技场（格子精英 / 挑战 / 最终 Boss）走「仅开战」面板：逻辑层就不建抽奖按钮，
+        // 从根上断掉实时抽入口；其余玩法一字不动走原 LiveMode。判据唯一出口 = IsGridEliteArena。
+        if (IsGridEliteArena)
+            BattleEntryDraftPanel.EnterFightOnly(OnLiveStartFight);
+        else
+            BattleEntryDraftPanel.EnterLiveStart(OnLiveStartFight);
     }
 
     /// <summary>玩家点了「开始战斗」：竞技场先播「对战」开场动画，等动画播完并藏回后才开打。
@@ -251,27 +274,6 @@ public partial class BattleManager
     }
 
     /// <summary>
-    /// 【2026-12-13 主人拍板】抽中装备后「飞进装备栏」的终点 = 对应部位快捷槽的世界坐标。
-    /// <para>装备栏是 <c>ScreenSpaceCamera</c> 的 UI，槽位 <c>RectTransform.position</c> 本身就是世界坐标
-    /// （相机前方 <c>UI_PLANE_DISTANCE</c> 处），无需手算投影；掉落 sprite 直接飞到该点、命中槽位。</para>
-    /// <para>部位匹配：按 <see cref="EquipSlotType"/> 找同类型的 <see cref="EquipQuickSlotUI"/>；
-    /// 找不到（该部位槽未开 / UI 未就绪）返回 null → 演出回落「飞向英雄胸口」旧行为，不阻断抽奖。</para>
-    /// </summary>
-    Vector3? ResolveEquipSlotWorld(EquipSlotType slot)
-    {
-        var ui = BattleUI.Instance;
-        if (ui == null || ui.equipQuickSlots == null) return null;
-        for (int i = 0; i < ui.equipQuickSlots.Count; i++)
-        {
-            var s = ui.equipQuickSlots[i];
-            if (s == null || s.root == null) continue;
-            if (s.slotType != slot) continue;
-            return s.root.transform.position;
-        }
-        return null;
-    }
-
-    /// <summary>
     /// 点了抽奖按钮：不弹三选一，直接从该类型里抽 1 张、立刻生效，并把结果提示给玩家。
     /// 玩家买的是结果，不是选择 —— 选择留给免费的老虎机三选一。
     ///
@@ -285,8 +287,6 @@ public partial class BattleManager
     /// </summary>
     // isTargetedPick（2026-11-09，2026-11-10 补竞技场）：玩家点的是不是定向按钮（免费额度模式「每类限 1 次」限额用）；
     // 只区分「玩家点的定向」与「随机摇出的类型」——随机摇出 Merc 也算随机抽那一次额度。
-    // 【2026-12-13 主人拍板】原 showGroundDrop 开关已删：只要是抽奖出装备（引导 / 正式战斗一律），
-    // 都走「掉落 → 停稳 → 飞进装备栏」（见 EquipGroundDropFx），不再分叉。
     IEnumerator CoInstantPick(DraftCategory cat, int cost, bool isTargetedPick = false)
     {
         var dir = RunDraftDirector.Instance ?? RunDraftDirector.Ensure(this);
@@ -330,7 +330,7 @@ public partial class BattleManager
             {
                 // 这一抽出不出「抽奖币」方向唯一出口 = SlotMachineSystem.GoldAllowed()：
                 // 【2026-10-19 主人拍板】金币升格为第 4 个方向（独立权重 5，不再随佣兵联动），不再混在三类池子里；
-                // 引导定序窗口内不出（主人拍板引导四拍必须是 装备→装备→技能→装备）；
+                // 引导定序窗口内不出（主人拍板引导三拍必须是 装备→佣兵→技能）；
                 // 保底佣兵窗口内不出（保底必须真的给佣兵）；本局抽中满 3 次后不再出；正式关第 1 抽也不出。
                 card = DraftPool.PickOne(cat, SlotMachineSystem.GoldAllowed());
             }
@@ -351,38 +351,10 @@ public partial class BattleManager
         string msg;
         if (card.Kind == DraftCardKind.Equip)
         {
-            // 【2026-12-13 主人拍板】抽奖装备统一「从天上掉到地图 → 停稳 → 飞进装备栏」，
-            // 引导局与正式战斗同一条路径。顺序：先起掉落演出（停稳后挂起）→ 停稳再弹替换窗
-            // → 玩家确认后放行飞进槽位（留着旧的则原地收回）。不再有 showGroundDrop 分叉。
-            // 演出入口/失败（无图标）返回 null 时不阻塞，直接走替换窗。
-            Vector3? slotTarget = ResolveEquipSlotWorld(card.Equip.slotType);
-            var fx = EquipGroundDropFx.SpawnForDraftReward(card.Equip, slotTarget, gateBeforeAbsorb: true);
-
-            // 【2026-12-13】等落地停稳再弹窗（主人口径「掉了1-2秒后再出现替换弹窗」）。
-            // 演出失败(无图标) 或 实例被提前回收 → 不等待，直接进弹窗。守卫 5 秒防卡死。
-            if (fx != null)
-            {
-                float waitGuard = 0f;
-                while (!fx.Rested && waitGuard < 5f && !_runClosed)
-                {
-                    waitGuard += Time.unscaledDeltaTime;
-                    yield return null;
-                }
-            }
-
             // 装备要走「要不要替换」的确认弹窗（2026-10-05 主人拍板），是异步的
             ok = false;
             msg = null;
             yield return dir.CoApplyEquipCard(card, (o, m) => { ok = o; msg = m; });
-
-            // 【2026-12-13】窗关后放行演出：生效 → 飞进槽位；玩家留着旧的 / 失败 → 原地收回。
-            // （局已收尾时也收回，避免残影；实例回收后设标志无副作用，字段复位见 Recycle。）
-            if (fx != null)
-            {
-                if (ok && !_runClosed) fx.ReleaseAbsorb(slotTarget);
-                else fx.Dismiss();
-            }
-
             // 【2026-11-23】局已收尾（换关/回城/死亡/撤离）：换装弹窗那笔已作废、不回调 done，
             // 这里当场退场，不报「无法生效」也不扣币（同 WaitForContinue / CoStageShop 的 _runClosed 口径）。
             if (_runClosed) yield break;
@@ -713,11 +685,7 @@ public partial class BattleManager
                 //（主人报的正是「第二次没抽，第三次抽就抽出佣兵了」）。
                 // → 引导局这一拍替他补抽一次，把定序推回正轨；**正式关一律不帮忙**
                 //（主人原话「正式关就不要帮忙抽了」——正式关等权随机，本就没有定序可错）。
-                // 【2026-12-13 主人拍板「玩家抽不抽都不要影响引导抽出来的技能」】choice==0 = 玩家
-                // 300 秒什么都没点（守卫超时出口）：原来这一拍被**静默跳过**、定序不走格，整拍会错位
-                //（下一拍出上一拍的类别，最后一件装备丢掉）。引导局一律替他补抽，保证定序不论玩家抽不抽都严丝合缝。
-                // 【2026-12-13 二次拍板】引导局抽奖只出装备（技能默认出战自带），定序三拍全装备，本条逻辑不变。
-                if ((choice == 2 || choice == 0) && OneDrawPerBeat)
+                if (choice == 2 && OneDrawPerBeat)
                 {
                     var autoTarget = SlotMachineSystem.ResolveCategory(cats);
                     int autoCost = freeLeft > 0 ? 0 : price;
@@ -778,9 +746,7 @@ public partial class BattleManager
                         // 锁抽 + 面板倒计时，等玩家点「继续」才收面板、恢复战斗。
                         choice = 0;
                         yield return WaitForContinue(true,
-                            // 2026-12-13 排版优化：奖励名与操作提示拆成两行，装备名独占上行不再和
-                            // 「点继续」挤在同一行；两行仍是同一条引导文案，不改发奖 / 锁抽链路。
-                            !string.IsNullOrEmpty(guideText) ? $"{RewardTip()}\n点「继续」继续战斗。" : null,
+                            !string.IsNullOrEmpty(guideText) ? $"{RewardTip()}　点「继续」继续战斗。" : null,
                             () => choice == 2);
                         // 【2026-11-24 主人拍板】删掉点「继续」后的「继续前进」引导框（2026-10-08 旧拍板作废）：
                         // 面板收起即恢复战斗，不再额外弹提示。
@@ -793,10 +759,7 @@ public partial class BattleManager
         }
         finally
         {
-            // 【2026-12-13 主人拍板「引导局抽奖按钮全程显示」】引导局本拍结束后按钮留在画面上
-            //（保持展开、四按钮置灰、「继续」收回），不再整组收起；其余玩法照旧一次全收。
-            if (IsTutorialRun) BattleEntryDraftPanel.KeepVisibleGrayed();
-            else BattleEntryDraftPanel.Hide();
+            BattleEntryDraftPanel.Hide();
             // 【2026-10-05 主人拍板「不要摇杆了」→ 整条链路停用，先注释不删】
             // BattleJoystick.Instance?.SetVisible(true);
             UnitsCanAct = canActBefore;

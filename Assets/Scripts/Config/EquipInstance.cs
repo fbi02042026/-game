@@ -60,10 +60,8 @@ public class EquipInstance
         inst.template = template;
         inst.templateId = template.templateId;
         inst.icon = template.icon;
-        // 【2026-12-24 主人拍板「装备都按一个格占，没有占多格的设定了」】
-        // 全项目装备实例统一 1×1，不再从模板读 gridWidth/gridHeight（模板字段保留兼容配置指纹，但不再影响占格）。
-        inst.gridWidth = 1;
-        inst.gridHeight = 1;
+        inst.gridWidth = template.gridWidth;
+        inst.gridHeight = template.gridHeight;
         inst.equipName = template.equipName;
         inst.globalBonus = template.globalBonus;
         inst.enhanceLevel = 0;
@@ -315,61 +313,6 @@ public class EquipInstance
             case AttrType.GoldBonus: return 0.05f + UnityEngine.Random.Range(0.02f, 0.1f) * rarityMultiplier;
             default: return 1;
         }
-    }
-
-    /// <summary>
-    /// 【2026-12-27 战力口径统一】深拷贝一份可用实例（属性/词条/被动/附魔/全局加成全部独立）：
-    /// 城镇战力与开战发装共用同一份标准掷点母本（见 PlayerJobDefs.GetCanonical*），
-    /// 取出时必须拷贝，避免战斗改 requireLevel/slotType/词条时污染母本导致下次城镇读数漂移。
-    /// </summary>
-    public EquipInstance CloneForUse()
-    {
-        var c = (EquipInstance)MemberwiseClone();
-        c.attrBonus = new List<AttrBonusData>();
-        if (attrBonus != null)
-        {
-            for (int i = 0; i < attrBonus.Count; i++)
-            {
-                var b = attrBonus[i];
-                c.attrBonus.Add(b == null ? null : new AttrBonusData
-                {
-                    attrType = b.attrType, value = b.value, isPercent = b.isPercent, isCore = b.isCore
-                });
-            }
-        }
-        c.skillPassives = new List<AttrBonusData>();
-        if (skillPassives != null)
-        {
-            for (int i = 0; i < skillPassives.Count; i++)
-            {
-                var b = skillPassives[i];
-                c.skillPassives.Add(b == null ? null : new AttrBonusData
-                {
-                    attrType = b.attrType, value = b.value, isPercent = b.isPercent, isCore = b.isCore
-                });
-            }
-        }
-        c.enchants = new List<EnchantData>();
-        if (enchants != null)
-        {
-            for (int i = 0; i < enchants.Count; i++)
-            {
-                var e = enchants[i];
-                c.enchants.Add(e == null ? null : new EnchantData
-                {
-                    enchantName = e.enchantName, attrType = e.attrType, value = e.value, isPercent = e.isPercent
-                });
-            }
-        }
-        if (globalBonus != null)
-        {
-            var g = globalBonus;
-            c.globalBonus = new AttrBonusData
-            {
-                attrType = g.attrType, value = g.value, isPercent = g.isPercent, isCore = g.isCore
-            };
-        }
-        return c;
     }
 
     public int GetSortWeight()

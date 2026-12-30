@@ -97,6 +97,7 @@ public partial class WavePlanner
         // 在上方已 return 走 SpawnFallbackWave，不会走到这里标记，保留重试机会。
         wave.spawned = true;
         _activeWaveIndex = waveIndex;
+        if (GridArena.Active) GridArena.ContactPending = true;   // 本波站定后进入待命，等玩家走近开打
         _spawnWaveCo = StartCoroutine(CoSpawnWaveMonsters(
             wave, waveIndex, stageIdx, stageType, waveScaleMultiplier,
             engageBaseX, heroCombatX, spawnZ));
@@ -149,6 +150,7 @@ public partial class WavePlanner
         float stagger = wave != null && wave.staggerOverride >= 0f
             ? wave.staggerOverride
             : Rules.SpawnStagger;
+        if (GridArena.Active) stagger = 0f;   // 俯视待命波整批同时出现在场上，不逐只排队冒出
         float anchorX = wave != null && wave.HasEngageAnchor ? wave.engageAnchorX : engageBaseX;
 
         for (int i = 0; i < wave.monsterCount; i++)
@@ -285,6 +287,8 @@ public partial class WavePlanner
             float lane = (wave.aroundAnchor || wave.bilateralEnter)
                 ? BattleLaneBounds.PickSpreadLane(usedLanes)
                 : pooledLane;
+            if (GridArena.Active && wave.isBossWave)
+                lane = 0f;   // 俯视 Boss 固定中路（场地中线），不随机偏到边路
             if (wave.aroundAnchor || wave.bilateralEnter)
                 usedLanes.Add(lane);
             if (wave.spawnAnchor != null)
@@ -406,6 +410,7 @@ public partial class WavePlanner
     /// <summary>兜底怪物：刷在英雄前方可见处</summary>
     void SpawnFallbackWave(WaveData wave, int waveIndex = 0)
     {
+        if (GridArena.Active) GridArena.ContactPending = true;
         float fallbackScale = 1f;
         if (wave.isBossWave)
             fallbackScale = GameConfig.BOSS_SCALE_MULTIPLIER;

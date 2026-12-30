@@ -319,16 +319,6 @@ public class CharacterEquipBar : MonoBehaviour
     // 刷新：三个职业一律取该职业起步套（严格按 job 隔离）
     // ============================================================
 
-    /// <summary>
-    /// 局外改动持久化装备池（如史莱姆农场抽奖入池）后的刷新出口：
-    /// 角色页装备栏只读 legacyEquipPool，已绑定时当场重画，未绑定则下次 Bind 自然读到新数据。
-    /// 【2026-12-16】只做「让已显示的装备栏立即跟上存档」，不读背包、不写存档。
-    /// </summary>
-    public static void RefreshIfBound()
-    {
-        if (_inst != null) _inst.RefreshCurrent();
-    }
-
     void RefreshCurrent()
     {
         var job = PlayerJobDefs.Playable[_idx];
@@ -339,7 +329,7 @@ public class CharacterEquipBar : MonoBehaviour
         // SaveData.legacyEquipPool 才是局外真源，角色页必须显示该职业带出的穿戴件。
         // 只读展示、不写背包：按槽还原持久件，同槽多件取最后一件（与进战注入 TryEquipDirect
         // 顺序一致——后进覆盖前进）；没带出的槽回退起步套，三职业仍严格按 job 隔离。
-        var persistentBySlot = TownEquipWearSystem.BuildWornSlots(job);
+        var persistentBySlot = BuildPersistentSlots(job);
 
         for (int i = 0; i < _slots.Count; i++)
         {
@@ -396,24 +386,37 @@ public class CharacterEquipBar : MonoBehaviour
         }
     }
 
-    /// <summary>【2026-12-24 显式穿戴体系】穿戴件真源已收敛到 <see cref="TownEquipWearSystem.BuildWornSlots"/>
-    /// （只认 tags:worn 标记，老档载入时已按旧语义迁移）；本方法留作兼容转发，不再按池顺序推断穿戴。</summary>
+    /// <summary>该职业带出的穿戴件，按角色页 6 槽归位（只读、不写背包）。同槽多件取最后一件，
+    /// 与进战注入顺序一致；还原失败 LogError 暴露、不静默兜底（与 PlayerJobDefs 同口径）。</summary>
     static Dictionary<EquipSlotType, EquipInstance> BuildPersistentSlots(PlayerJobId job)
     {
-        return TownEquipWearSystem.BuildWornSlots(job);
+        var map = new Dictionary<EquipSlotType, EquipInstance>();
+        var pool = SaveSystem.Instance?.Data?.legacyEquipPool;
+        if (pool == null) return map;
+        int jobInt = (int)job;
+        for (int i = 0; i < pool.Count; i++)
+        {
+            var rec = pool[i];
+            if (rec == null || rec.job != jobInt) continue;
+            var inst = PersistentEquipConverter.FromPersistent(rec);
+            if (inst == null) continue;   // 还原失败已由转换器 LogError，这里跳过该件
+            // 武器走逻辑主/副手，防具走自身 slotType —— 与 TryEquipDirect 穿槽同一判据
+            var slot = WeaponLoadoutRules.ResolveLogicalSlot(inst);
+            map[slot] = inst;             // 后者覆盖前者（池顺序 = 进战注入顺序）
+        }
+        return map;
     }
 
     /// <summary>三职业起步套缓存（主手/副手，副手仅剑盾有盾）。
-    /// 【2026-11-14】已购买/已领取的专属武器优先（与开战发装同源）；
-    /// 【2026-12-27】改走 PlayerJobDefs 标准实例缓存（与开战发装 / 城镇战力同一份掷点，角色页数值不再每次刷新重掷）。</summary>
+    /// 专属武器优先、没有才起步白装；唯一出口 = PlayerJobDefs.CreateStarterEquipForDisplay，
+    /// 地图棋子 / 角色页 / 开战三处共用，避免各写一套。</summary>
     EquipInstance[] GetKit(PlayerJobId job)
     {
         if (_kitCache.TryGetValue(job, out var cached)) return cached;
         var arr = new EquipInstance[SlotDefs.Length];
-        arr[0] = PlayerJobDefs.GetCanonicalStartupOverrideWeapon(job, offHand: false)
-                 ?? PlayerJobDefs.GetCanonicalStarterInstance(job, offHand: false);
-        arr[1] = PlayerJobDefs.GetCanonicalStartupOverrideWeapon(job, offHand: true)
-                 ?? PlayerJobDefs.GetCanonicalStarterInstance(job, offHand: true);
+        // 唯一出口：专属覆盖优先、没有才起步白装；地图棋子也用同一方法，保证"角色页/地图/开战"三处一致。
+        arr[0] = PlayerJobDefs.CreateStarterEquipForDisplay(job, offHand: false);
+        arr[1] = PlayerJobDefs.CreateStarterEquipForDisplay(job, offHand: true);
         _kitCache[job] = arr;
         return arr;
     }
@@ -471,8 +474,8 @@ public class CharacterEquipBar : MonoBehaviour
         frame.gameObject.SetActive(true);
         var img = frame.GetComponent<Image>();
         img.sprite = sp;
-        img.type = Image.Type.Simple;      // 300×300 无九宫格 border，禁 Sliced
-        img.preserveAspect = true;         // 铺满内缩后的框 rect 内等比居中，不变形
+        img.type = Image.Type.Simple;      // 150×150 无九宫格 border，禁 Sliced
+        img.preserveAspect = true;
     }
 
     static Transform FindFrame(Transform host)
@@ -492,10 +495,8 @@ public class CharacterEquipBar : MonoBehaviour
         var rt = go.GetComponent<RectTransform>();
         rt.anchorMin = Vector2.zero;
         rt.anchorMax = Vector2.one;
-        // 每边内缩 EquipRarityFrame.SlotFrameInset（唯一真源，与战斗装备栏统一）：只缩品质框外框，
-        // 让框收进主人手摆的装备栏底框之内；槽位 root 与 iconImage（装备图标）几何一律不动。
-        rt.offsetMin = new Vector2(EquipRarityFrame.SlotFrameInset, EquipRarityFrame.SlotFrameInset);
-        rt.offsetMax = new Vector2(-EquipRarityFrame.SlotFrameInset, -EquipRarityFrame.SlotFrameInset);
+        rt.offsetMin = Vector2.zero;
+        rt.offsetMax = Vector2.zero;
         var img = go.GetComponent<Image>();
         img.raycastTarget = false;
         go.transform.SetAsFirstSibling();  // 垫底一次：图标/点击层都在其上

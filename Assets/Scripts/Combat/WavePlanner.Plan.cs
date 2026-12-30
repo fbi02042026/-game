@@ -101,7 +101,6 @@ public partial class WavePlanner
         _lastWaveSprites.Clear();
         // 【2026-10-26 词缀怪】每关重置吐槽去重：每关每种词缀介绍一次、荆棘吐槽一次
         MonsterAffixBanter.ResetForStage();
-        // 【2026-12-25】小队战术 AI 的 ResetForBattle 已上移到 BattleManager 进关统一出口（覆盖 SetupBossWave），此处不再重复调
         float startX = GetStageStartX();
         var points = GetSpawnPointsSortedByX();
         var usable = new List<Transform>();
@@ -111,10 +110,10 @@ public partial class WavePlanner
                 usable.Add(points[i]);
         }
 
-        // 【2026-10-23 主人拍板；2026-12-27 收口三档差距】活动副本（金币/徽记/卷轴/礼物四本共用）定死波次骨架：
-        // 初级(0) 精英 [0,1,2] 无 Boss；中级(1) 每波精英 +1；高级(2) 每波精英 +2，均无 Boss。
-        // 属性倍率同步改走 GameConfig.GetResourceDungeonDifficultyStatScale（1.0 / 1.1 / 1.2），
-        // 使中级落在初高正中；原「高级 80~90% 精英 + 末 2 波各 1 Boss」造成战力断档，已停用。
+        // 【2026-10-23 主人拍板】活动副本（金币/徽记/卷轴三本共用）定死波次骨架：3 波 × 每波 10 只，按难度分层：
+        // 初级(0) 精英 [0,1,2] 无 Boss；中级(1) 每波数量不变、精英每波 +1~2；
+        // 高级(2) 每波数量不变、精英每波 80~90%，最后 2 波各带 1 个 Boss。
+        // 徽记/卷轴副本波次布局与金币副本完全一致（主人 2026-10-23/10-24 拍板）。中级/高级不再走下方随机路径。
         // 【2026-11-09 主人拍板「羁绊本不算活动副本，算是关卡的复制品」】判据从 IsActivityDungeon
         // 收窄成 IsResourceDungeon（金币/徽记/卷轴/礼物四本）——羁绊本回到普通关卡的波次生成。
         if (bm != null && bm.IsResourceDungeon)
@@ -129,19 +128,26 @@ public partial class WavePlanner
             BuildBondDungeonWaves(startX, usable);
             return;
         }
-
-        // 【2026-12-11 执照改为挑战考官考出来】执照考核：1 波 = 考官本体。
-        // 怪物考官（KindBoss）走该章 Boss 段（isBossWave=true，章节池取模板，同羁绊本 Boss）；
-        // 人形考官（KindMerc）波留空，由首波口 LicenceExamSpawner 生成佣兵实体。判据 IsLicenceExam，别的模式一行不碰。
-        if (bm != null && bm.IsLicenceExam)
+        // 【2026-12-03 主人拍板「可以再用一个表来单独给这类战斗 怪物先用该章的精英BOSS」】
+        // 精英竞技场（格子地图精英格俯视战斗）：单波 Boss，模板走 arena_elite_boss 表。
+        // 判据用 IsGridEliteArena；只动精英竞技场自己的波表，别的模式一行不碰。
+        if (bm != null && bm.IsGridEliteArena)
         {
-            BuildLicenceExamWaves(startX, usable);
+            BuildGridEliteArenaWaves();
             return;
         }
 
         StageType spawnType = elite ? StageType.Elite : StageType.Normal;
 
         bool formalMain = bm != null && bm.IsFormalMainRun;
+
+        // 【2026-12-02 · B5】主线遭遇战 1–2 波早退分支（方案 §2.4）：
+        // 只有「普通正式关 + 判据命中」才走新结构；精英关 / 强盗调味关 / 狗营救分镜关由
+        // EncounterWavePlan.ShouldUse 排除，其余模式（裂隙/竞技场/副本/羁绊本/引导）formalMain=false 天然不进。
+        // 判据不命中 → 下方旧铺波链路一字不改照常执行；把 EncounterWavePlan.Enabled 改 false 即整体回退。
+        if (formalMain && BuildEncounterWaves(stageIdx, elite, startX, usable))
+            return;
+
         // 【2026-10-22 主人拍板】正式关（主线 Normal 模式）波数口径：
         // v4.0「定死 9 波」已作废（v4.2）——改按「3 回合 × 每回合按章取数」累加
         // （2026-10-25 主人拍板：全章定表 ch1=1/2/3=6 波、ch2=2/3/4=9 波、ch3 起=2/3/4=9 波（与 ch2 同表）；
@@ -194,7 +200,8 @@ public partial class WavePlanner
             waveCount = formalMain
                 ? formalTotalWaves
                 : StageModeTable.RollWaveCount(mode, ComputeWaveBonus(mode), hardMax);
-            if (!formalMain) waveCount = Mathf.Min(waveCount, GameConfig.StageWaveCap(CurrentChapter));
+            int cap = bm != null && bm.IsEndlessRift ? GameConfig.ENDLESS_WAVE_CAP : GameConfig.StageWaveCap(CurrentChapter);
+            if (!formalMain) waveCount = Mathf.Min(waveCount, cap);
 
             // 逐波摇原型（受 maxRun 软约束），同一个模式也摇不出一模一样的序列
             archIds = new List<string>(waveCount);
@@ -232,7 +239,8 @@ public partial class WavePlanner
             // v4.0 原注释：不走 DistributeMonstersToWaves：它有「每波下限 2」的钳制，会把 10-15 抬到 ≥18 = 私自改总量。
             if (formalMain)
                 waveCount = formalTotalWaves;
-            if (!formalMain) waveCount = Mathf.Min(waveCount, GameConfig.StageWaveCap(CurrentChapter));
+            int cap = bm != null && bm.IsEndlessRift ? GameConfig.ENDLESS_WAVE_CAP : GameConfig.StageWaveCap(CurrentChapter);
+            if (!formalMain) waveCount = Mathf.Min(waveCount, cap);
             // 【2026-10-22 主人拍板 v4.1】DistributeMonstersKeepTotal（v4.0 均摊口径）对正式关停用、函数保留不删：
             // 正式关每波怪数改为「每波独立摇 10-15」，见下方统一覆盖段。
             if (formalMain)
@@ -262,48 +270,22 @@ public partial class WavePlanner
             // 【2026-11-30】多出来的那一波要带自己的怪：总量按「新波数/原波数」等比放大，
             // 每波密度与加波前一致（不是把原来的怪摊薄）。
             int extraWaves = ExtraFormalWaveCount();
-            // 【2026-12-20 主人「第一关第一波怪太多、打半天打不完，重新调一版」】
-            // 第一章不加波膨胀：总量仍按 FormalStageMonsterTotal 定表（1-1=14 / 1-2=21 / 1-3=34 …），
-            // 多出来的那一波从原有总量里摊（1-1 曾 14→21→再被非首波×2 → [5,10,22]=37 只）。
-            if (CurrentChapter > 1 && extraWaves > 0 && waveCount > extraWaves)
+            if (extraWaves > 0 && waveCount > extraWaves)
                 wantTotal = Mathf.RoundToInt(wantTotal * waveCount / (float)(waveCount - extraWaves));
             total = 0;
             int waveMax = GameConfig.FormalWaveMaxOf(CurrentChapter);
             if (waveCount > 0)
             {
-                if (CurrentChapter <= 1 && waveCount >= 2)
+                float weightSum = 0f;
+                for (int k = 0; k < waveCount; k++) weightSum += 1f + k * GameConfig.FORMAL_WAVE_WEIGHT_STEP;
+                int allocated = 0;
+                for (int k = 0; k < waveCount; k++)
                 {
-                    // 【2026-12-20 主人「第一关第一波怪太多、打半天打不完，重新调一版」】
-                    // 第一章尖峰节奏 + 非首波×2 合并成一套权重（唯一分配口，不再在统一出口二次翻倍）：
-                    //   首波 1 / 中间波 NON_FIRST_WAVE_COUNT_MUL(2) / 末波 2×FORMAL_WAVE_PEAK_WEIGHT(2.2)=4.4，
-                    //   末波吃余数、Σ 恒等于 wantTotal；末波超 waveMax(32) 由下方峰值封顶守卫削峰填谷。
-                    // 结果：1-1 [2,4,8]=14（原 [5,10,22]=37）、1-2 [3,6,12]=21、1-3 [5,9,20]=34。
-                    float ch1WeightSum = 0f;
-                    for (int k = 0; k < waveCount; k++)
-                        ch1WeightSum += Ch1FinalWaveWeight(k, waveCount);
-                    int ch1Allocated = 0;
-                    for (int k = 0; k < waveCount; k++)
-                    {
-                        int v = k == waveCount - 1
-                            ? Mathf.Max(1, wantTotal - ch1Allocated)
-                            : Mathf.Max(1, Mathf.RoundToInt(wantTotal * Ch1FinalWaveWeight(k, waveCount) / ch1WeightSum));
-                        ch1Allocated += v;
-                        perWave[k] = v;
-                    }
-                }
-                else
-                {
-                    float weightSum = 0f;
-                    for (int k = 0; k < waveCount; k++) weightSum += 1f + k * GameConfig.FORMAL_WAVE_WEIGHT_STEP;
-                    int allocated = 0;
-                    for (int k = 0; k < waveCount; k++)
-                    {
-                        int v = (k == waveCount - 1)
-                            ? Mathf.Max(1, wantTotal - allocated)     // 末波吃余数，Σ 恰等于 wantTotal
-                            : Mathf.Max(1, Mathf.RoundToInt(wantTotal * (1f + k * GameConfig.FORMAL_WAVE_WEIGHT_STEP) / weightSum));
-                        allocated += v;
-                        perWave[k] = v;
-                    }
+                    int v = (k == waveCount - 1)
+                        ? Mathf.Max(1, wantTotal - allocated)     // 末波吃余数，Σ 恰等于 wantTotal
+                        : Mathf.Max(1, Mathf.RoundToInt(wantTotal * (1f + k * GameConfig.FORMAL_WAVE_WEIGHT_STEP) / weightSum));
+                    allocated += v;
+                    perWave[k] = v;
                 }
                 // 峰值封顶守卫：全波均摊后峰值已 ≤ waveMax，本段自然不触发，保留不删（下线≠删除）
                 int peak = waveMax;
@@ -591,85 +573,84 @@ public partial class WavePlanner
     }
 
     /// <summary>
-    /// 【2026-12-11 执照改为挑战考官考出来】执照考核波次骨架：1 波 = 考官本体。
-    /// · 怪物考官（KindBoss）：isBossWave=true 走该章 Boss 段（章节池取模板，同羁绊本 Boss）；
-    /// · 人形考官（KindMerc）：monsterCount=0，波不刷常规怪，考官由首波口 LicenceExamSpawner 生成佣兵实体；
-    ///   该波仍占位以走清关链，人形考官死亡后 bm.monsters 清空即通关。判据 IsLicenceExam，别的模式一行不碰。
-    /// 【2026-12-20 主人拍板】D 档（秘境花王 Mechanic=3 限时回血）拆 2 波：波1 藤蔓杂兵（提前触发，
-    /// 走普通杂兵波/章节杂兵池，玩家先清场）→ 波2 Boss（后移到终点才开 Boss 战，限时回血随 Boss 出生启动），
-    /// 避免 Boss+杂兵同场挤压。波1 杂兵不再由 Boss 战内召唤（见 Monster.Boss.StartTimedHeal）。
-    /// 其余档（F/E/C/B/A/S）单波口径不变。
-    /// 注：小游戏端无精英竞技场表（arena_elite_boss）/ GridArena，怪物考官走章节 Boss 池，不去依赖那套系统。
+    /// 【2026-12-03 主人拍板「可以再用一个表来单独给这类战斗 怪物先用该章的精英BOSS」】
+    /// 精英竞技场（格子地图精英格俯视战斗）波次骨架：2 波小怪 + 1 波 Boss。
+    /// Boss 模板走 arena_elite_boss 表（每章一行 monsterId → ConfigManager.GetMonster），
+    /// 写进 wave.arenaBossTemplate 由 CoSpawnWaveMonsters 直接当模板——
+    /// 绕开常规 GetWaveMonsterPool 的「非 Boss 关排除 isBoss 行」过滤
+    ///（单场 Elite 关 stageInChapter=0 永远滤掉 isBoss 行 = 入口审计发现的「精英格没有 Boss」真问题）。
+    /// 缺表 / id 查不到 → 回落该章 Boss 段随机（TryPickWaveMonster wantBoss 同款路径，取池按本关末节）；
+    /// 再取不到 LogError，不静默吞场。判据 IsGridEliteArena，别的模式一行不碰。
+    /// 【2026-12-05 主人拍板「战斗时间太短」】从单波 Boss 改为 2 波小怪 + 1 波 Boss，打的时间长点。
     /// </summary>
-    void BuildLicenceExamWaves(float startX, List<Transform> usable)
+    void BuildGridEliteArenaWaves()
     {
-        var exam = LicenceDefs.Of(bm != null ? bm.LicenceExamIdx : -1);
-        bool human = exam.Kind == LicenceDefs.KindMerc;
-
-        Transform anchor = usable.Count > 0 ? usable[0] : null;
-        float triggerX = anchor != null ? anchor.position.x : startX + 3.5f;
-        if (endPoint != null) triggerX = endPoint.position.x - 3f;
-
-        // 【2026-12-20】D 档拆波：波1 杂兵提前刷（triggerX 不后移到终点），波2 Boss 后移。
-        if (exam.Mechanic == 3)
+        MonsterConfig template = null;
+        string source = "表 arena_elite_boss";
+        // 【2026-12-04 主人提醒「其他挑战类的boss或精英也会出现在格子地图上」】
+        // 优先用挑战格自带的怪 id（BattleAsk.eliteMonsterId 透传），读后即清；
+        // 空 / 解析失败才回落本章表。挑战类 Boss/精英各有各的怪，生成侧按格填。
+        string explicitId = AdventureUI.PendingGridEliteArenaMonsterId;
+        AdventureUI.PendingGridEliteArenaMonsterId = null;
+        if (!string.IsNullOrEmpty(explicitId) && ConfigManager.Instance != null)
         {
-            // 波1：藤蔓杂兵（普通杂兵波，章节杂兵池；triggerX 提前，玩家先清场）
-            Transform minionAnchor = usable.Count > 0 ? usable[0] : null;
-            float minionX = minionAnchor != null ? minionAnchor.position.x : startX + 3.5f;
-            var minionWave = new WaveData
-            {
-                triggerX = minionX,
-                spawnAnchor = minionAnchor,
-                monsterCount = Random.Range(3, 5),   // 3~4 只藤蔓杂兵
-                isBossWave = false,
-                isRoundEnd = false,
-                spawned = false,
-                aliveCount = 0,
-                eliteBonus = 0,
-                bossCountInWave = 0
-            };
-            minionWave.compositionStyle = RollWaveComposition();
-            _waves.Add(minionWave);
-
-            // 波2：Boss 波（triggerX 后移到终点，限时回血机制随 Boss 出生启动）
-            Transform bossAnchor = usable.Count > 1 ? usable[1] : anchor;
-            float bossX = endPoint != null ? endPoint.position.x - 3f
-                : (bossAnchor != null ? bossAnchor.position.x : startX + 3.5f + GameConfig.VIRTUAL_WAVE_SPACING);
-            var wave = new WaveData
-            {
-                triggerX = bossX,
-                spawnAnchor = bossAnchor,
-                monsterCount = human ? 0 : GameConfig.GetBossStageMonsterTotal(),
-                isBossWave = true,
-                isRoundEnd = false,
-                spawned = false,
-                aliveCount = 0,
-                eliteBonus = 0,
-                bossCountInWave = 0
-            };
-            _waves.Add(wave);
+            template = ConfigManager.Instance.GetMonster(explicitId);
+            if (template != null) source = "挑战格指定怪 " + explicitId;
         }
-        else
+        if (template == null)
         {
+            string id = ArenaEliteBossTable.GetMonsterId(CurrentChapter);
+            if (!string.IsNullOrEmpty(id) && ConfigManager.Instance != null)
+                template = ConfigManager.Instance.GetMonster(id);
+        }
+        if (template == null)
+        {
+            // 缺表 / id 查不到：回落该章 Boss 段随机（Boss 波取池按本关末节，isBoss 行必入池）
+            if (TryPickWaveMonster(0, 0, true, new System.Collections.Generic.HashSet<int>(),
+                    out template, out int spriteIndexOverride))
+                source = "该章 Boss 段随机";
+        }
+
+        // 俯视竞技场前进轴=世界 Y：Boss 线=endPoint（屏幕上方），交战点取 Boss 线略下方；
+        // 横版回落（endPoint 未摆位时）triggerX 无效 → SpawnWave 回落「英雄前方 engage 距离」。
+        float triggerX = -999f;
+        if (bm != null && bm.endPoint != null)
+            triggerX = GridArena.Active ? bm.endPoint.position.y - 3f : bm.endPoint.position.x - 3f;
+
+        // 【2026-12-04 主人拍板】种类形态按 arena_elite_boss 表 form 列定死（施法型/冲锋型是两种怪种类）；
+        // 模板优先按 monsterId 查（精英怪行同表可配），模板为空再按本章查，都查不到默认施法型。
+        bool isCaster = template != null
+            ? ArenaEliteBossTable.GetFormById(template.id)
+            : ArenaEliteBossTable.GetForm(CurrentChapter);
+
+        // 【2026-12-05 主人拍板「战斗时间太短」】2 波小怪 + 1 波 Boss，打的时间长点。
+        const int minionCount = 5;
+        for (int i = 0; i < 3; i++)
+        {
+            bool boss = i == 2;
             var wave = new WaveData
             {
-                triggerX = triggerX,
-                spawnAnchor = anchor,
-                monsterCount = human ? 0 : GameConfig.GetBossStageMonsterTotal(),
-                isBossWave = true,
+                triggerX = boss ? triggerX : triggerX - (i + 1) * 6f,
+                spawnAnchor = null,
+                monsterCount = boss ? 1 : minionCount,
+                isBossWave = boss,
                 isRoundEnd = false,
                 spawned = false,
                 aliveCount = 0,
-                eliteBonus = 0,
-                bossCountInWave = 0
+                arenaBossTemplate = boss ? template : null,
+                arenaFormIsCaster = boss ? isCaster : false
             };
+            if (!boss) wave.compositionStyle = RollWaveComposition();
             _waves.Add(wave);
         }
         PlanStageEvents();
         _totalWaves = _waves.Count;
-        GamePerf.Log("[BattleManager] 执照考核定死波次：" + (exam.Mechanic == 3 ? "D档 2 波（波1 藤蔓杂兵 + 波2 Boss）" : "1 波")
-            + (human ? "人形考官（首波口生成）" : "怪物考官（章节 Boss 池）")
-            + " · " + exam.Examiner);
+        if (template != null)
+            GamePerf.Log("[BattleManager] 精英竞技场定死波次：2 波小怪 + 1 波 Boss（" + source
+                + "）id=" + template.id + " sprite=" + template.spriteIndex
+                + (isCaster ? " 施法型" : " 冲锋型"));
+        else
+            Debug.LogError("[WavePlanner] 精英竞技场 Boss 模板取不到（arena_elite_boss 表与章 Boss 段均空），本场不出 Boss");
     }
 
     void BuildActivityDungeonWaves(float startX, List<Transform> usable)
@@ -689,11 +670,20 @@ public partial class WavePlanner
         for (int i = 0; i < elitePerWave.Length; i++)
         {
             perWave[i] = UnityEngine.Random.Range(perWaveMin, perWaveMax + 1);
-            // 【2026-12-27 主人「初中高差距有点大，中的应该在初和高之间的中间值」】
-            // 三档只按精英密度平滑递增（+0 / +1 / +2），高级不再塞 8~9 精英 + 2 Boss；
-            // 属性倍率走 GameConfig.GetResourceDungeonDifficultyStatScale（1.0 / 1.1 / 1.2）。
-            int eliteStep = Mathf.Clamp(diff, 0, 2);
-            elitePerWave[i] = baseElite[Mathf.Min(i, baseElite.Length - 1)] + eliteStep;
+            if (diff >= 2)
+            {
+                // 80~90% 精英：10 × (0.8~0.9) → 每波 8~9 只；最后 2 波各再带 1 Boss
+                elitePerWave[i] = UnityEngine.Random.Range(8, 10);
+                if (i >= waveCount - 2) bossPerWave[i] = 1;
+            }
+            else if (diff == 1)
+            {
+                elitePerWave[i] = baseElite[i] + UnityEngine.Random.Range(1, 3);   // 每波精英 +1~2
+            }
+            else
+            {
+                elitePerWave[i] = baseElite[i];
+            }
         }
         // 精英 + Boss 不得超波内总数（【2026-11-09】每波改 8~10 只后必须钳制）
         for (int i = 0; i < elitePerWave.Length; i++)
@@ -951,6 +941,7 @@ public partial class WavePlanner
     {
         if (_pendingStones > 0)
         {
+            ResourceWallet.Add(ResourceWallet.ResourceType.EnchantStone, _pendingStones, save: false, notify: true);
             _pendingStones = 0;
         }
         RestoreHazardPenalty();
@@ -988,7 +979,7 @@ public partial class WavePlanner
         int minionWaves = GameConfig.GetSuggestedWaveCount(minions, 0);
         minionWaves = Mathf.Clamp(minionWaves, 3, 7);
         // 【2026-11-12 主人拍板 / 路线B】Boss 波占 1 波，小怪波 = cap - 1；cap=2/3/4 → minionWaves=2/2/3（+末位 Boss 波）。
-        minionWaves = Mathf.Min(minionWaves, Mathf.Max(1, GameConfig.StageWaveCap(CurrentChapter) - 1));
+        minionWaves = Mathf.Min(minionWaves, (bm != null && bm.IsEndlessRift ? GameConfig.ENDLESS_WAVE_CAP - 1 : Mathf.Max(1, GameConfig.StageWaveCap(CurrentChapter) - 1)));
         int[] perWave;
         // 【路线 B】正式关 Boss 关小怪波数 = Max(2, StageWaveCap-1)：cap=2/3/4 → 2/2/3，+ 末位 1 Boss 波。
         // 历史「3 回合按章定表 ch1=6…ch3+=9 波、削减后 7 波」口径作废（定表/削减保留不删，下线≠删除）。
@@ -1011,9 +1002,7 @@ public partial class WavePlanner
             int minionTotal = Mathf.RoundToInt(
                 GameConfig.FormalStageMonsterTotal(CurrentChapter, CurrentGrand, stageIdx) * 0.6f);
             // 【2026-11-30】小怪波多一波：60% 总量等比放大，单波密度不变（仍受 FormalWaveMaxOf 封顶）
-            // 【2026-12-20】第一章例外：不加波膨胀、也不在统一出口二次 ×2，按 minionWaves 均分 ——
-            // 1-5：total 40 → 小怪 24 → [8,8,8]（原 24→36→[12,24,24]=60 只）。
-            if (CurrentChapter > 1 && bossExtraWaves > 0 && minionWaves > bossExtraWaves)
+            if (bossExtraWaves > 0 && minionWaves > bossExtraWaves)
                 minionTotal = Mathf.RoundToInt(minionTotal * minionWaves / (float)(minionWaves - bossExtraWaves));
             int perMinion = Mathf.Clamp(minionTotal / Mathf.Max(1, minionWaves), 1,
                 GameConfig.FormalWaveMaxOf(CurrentChapter));

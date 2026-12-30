@@ -121,10 +121,6 @@ public class GuildHallUI : MonoBehaviour
         SafeAreaFitter.EnsureTopOffset(transform.Find("topright") as RectTransform);
         SafeAreaFitter.EnsureTopOffset(transform.Find("RightBar") as RectTransform);
         SafeAreaFitter.EnsureTopOffset(transform.Find("topleft") as RectTransform);
-        // 【2026-12-20 主人报「主界面左右两侧图标还是没有对齐」】右列 RightBar 上面挂了顶部安全区下移，
-        // 左列 LeftBar 漏挂 → 真机（微信胶囊预留 + 刘海）右列被下移、左列不动，两列顶边就错开一截。
-        // 与右列同样挂 Offset，让两列同步下移；标准屏下位移为 0，外观零变化。
-        SafeAreaFitter.EnsureTopOffset(transform.Find("LeftBar") as RectTransform);
         UICanvasSetup.ApplyOn(gameObject, UICanvasSetup.ResolveUiCamera());
         // 城镇大厅底图（Background）运行时 envelope 铺满：覆盖更瘦屏（match width）
         // canvas 逻辑高变高后的上下空区。原 UiPrefabRectGuard 会把底图还原为 prefab
@@ -143,8 +139,6 @@ public class GuildHallUI : MonoBehaviour
         BindRedDots();
         RedDot.RefreshCommon();
         RefreshAllHud();
-        // 2026-12-11 主人需求：执照升档瞬间主界面徽章即时换图（升级特效由 LicencePromotionUI 自己播）
-        LicenceSystem.Passed += OnLicencePassed;
         EnsureIntroCover();
         if (ShouldHideTownForIntro)
         {
@@ -194,15 +188,12 @@ public class GuildHallUI : MonoBehaviour
     {
         if (GetComponent<SpeechBubbleTalker>() == null)
             gameObject.AddComponent<SpeechBubbleTalker>();
-        // 【2026-12-19 主人报「气泡框被邮件按钮挡住了」】主界面气泡只长高不长宽（右上角有邮件/设置按钮）
-        GetComponent<SpeechBubbleTalker>().growHeightOnly = true;
     }
 
     void OnDestroy()
     {
         if (Instance == this) Instance = null;
         if (_blinkCo != null) StopCoroutine(_blinkCo);
-        LicenceSystem.Passed -= OnLicencePassed;   // 2026-12-11：执照徽章即时换图订阅反订阅
     }
 
     IEnumerator StaminaHudLoop()
@@ -339,10 +330,8 @@ public class GuildHallUI : MonoBehaviour
     {
         if (playerNameText != null)
             playerNameText.text = StoryProgress.GetPlayerName();
-        // 【2026-12-19 主人要求改回】此前被改成冒险执照短名（LicenceSystem.Name），主人不满
-        // 「没让你改不要随便给我动」，恢复等级数字口径（与格子地图名牌同源 LevelSystem.CurrentLevel）。
         if (playerLevelText != null)
-            playerLevelText.text = LevelSystem.CurrentLevel.ToString();
+            playerLevelText.text = Mathf.Max(1, LevelSystem.CurrentLevel).ToString();
         // 【2026-11-03 主人拍板「换成头像1节点 + 重新绑下脚本」】绑定手摆 mask/icon/kuang 只设图，尺寸位置零操作（硬规矩：以主人预制体效果为准）
         // 图源 AvatarDefs = 1 玩家(player) / 2~25 佣兵 H001~H024；弹窗确认后走 RefreshAllHud 到这里换脸
         // 【2026-11-03 踩坑修】「头像1」根节点【没有 Image 组件】（纯布局节点，mask/icon/kuang 挂在它下面）——
@@ -354,43 +343,7 @@ public class GuildHallUI : MonoBehaviour
             playerAvatarIcon.sprite = AvatarDefs.LoadSprite(AvatarDefs.CurrentSlot());   // 旧叶子 Icon 口径
         else
             Debug.LogError("[GuildHall] 名牌头像节点取不到（玩家名牌下无 头像1/Icon），头像刷新不了（不兜底）");
-        RefreshLicenceBadge();   // 2026-12-11 主人加的「执照」徽章：按当前档换图，没有就不显示
     }
-
-    /// <summary>
-    /// 2026-12-11 主人需求：主界面玩家名牌头像下挂「执照」徽章图（玩家名牌/执照 节点，预制体手摆），
-    /// 玩家当前是哪个档就换哪张图（普通F~普通S，图源 Resources/UI/执照/，与 LicenceUI 共用 SpriteOf 唯一出口）；
-    /// 图取不到就隐藏节点（「没有就不显示」，不兜底、不复制资源）。尺寸/位置全在预制体，代码只换 Sprite。
-    /// </summary>
-    void RefreshLicenceBadge()
-    {
-        Transform plate = FindDeepChild(transform, "玩家名牌");
-        if (plate == null) return;
-        var badge = plate.Find("执照");
-        if (badge == null)
-        {
-            Debug.LogError("[GuildHall] 玩家名牌下缺「执照」节点，执照徽章不显示（不兜底）");
-            return;
-        }
-        var img = badge.GetComponent<Image>();
-        if (img == null)
-        {
-            Debug.LogError("[GuildHall] 「执照」节点缺 Image 组件，执照徽章不显示（不兜底）");
-            return;
-        }
-        Sprite sp = LicenceUI.SpriteOf("普通" + LicenceDefs.Of(LicenceSystem.Current).Id);
-        if (sp == null)
-        {
-            badge.gameObject.SetActive(false);   // 没有就不显示
-            return;
-        }
-        badge.gameObject.SetActive(true);
-        img.sprite = sp;
-        img.color = Color.white;
-    }
-
-    /// <summary>执照升档回调：主界面徽章即时换图（战力等其余 HUD 一并刷新）。</summary>
-    void OnLicencePassed(int oldIdx, int newIdx) => RefreshAllHudStatic();
 
     /// <summary>名牌头像点击入口：打开头像选择弹窗（2026-10-25 主人需求；2026-10-28 随主界面头像一并恢复）。</summary>
     void OpenAvatarSelect()
@@ -735,8 +688,7 @@ public class GuildHallUI : MonoBehaviour
         MiniGameEntryUI.EnsureInGuildHall(dailyLoginButton);
         // 竞技场入口（2026-10-29）：纳福入口隐藏后落在每日登录下方一格，运行时克隆生成（不动预制体），接线只在 ArenaEntryUI.OnClicked 一处。
         ArenaEntryUI.EnsureInGuildHall(dailyLoginButton);
-        // 右列黑底还原（2026-10-30 主人指令，图 meta 56 字符断链走路径加载）；
-        // 【2026-12-20 主人「宽122 高130 z旋转90」】写死固定规格，不再按按钮数拉长
+        // 右列黑底还原+按两按钮拉长（2026-10-30 主人指令，图 meta 56 字符断链走路径加载）
         RestoreRightBarBg();
         // 看广告送佣兵入口（2026-10-31 主人拍板 + 主人手摆）：预制体 RightBar 下主人手摆的
         // 「广告佣兵」节点（位置/图标/文案/黑底主人已手调），运行时只接线 + 挂红点，不克隆不动排版。
@@ -755,12 +707,6 @@ public class GuildHallUI : MonoBehaviour
         // 里程商店入口（2026-11-29 主人拍板：主界面左侧多加一个入口方便查看）：运行时克隆每日登录按钮
         // 落到左列 LeftBar，点击打开冒险日志并弹里程商店面板（复用侧栏 Emblem 同一路径）。
         MileageShopEntryUI.EnsureInGuildHall(dailyLoginButton);
-        // 执照考核入口（2026-12-11 主人拍板）：运行时克隆到 LeftBar，排在里程商店下方一格，点击开执照弹窗。
-        LicenceEntryUI.EnsureInGuildHall(dailyLoginButton);
-        // 史莱姆农场抽奖入口（2026-12-16 主人拍板「主界面常驻按钮」）：同样式克隆到 LeftBar 列尾，点击开农场抽奖。
-        // 【2026-12-20 16:2x 报「左侧图标叠在一起」】摆位挪到 AlignLeftColumnToRightColumn 之后：
-        // 农场必须落在里程商店【对齐后】的最终位置下方一格；放在对齐前会用商店旧位置算，
-        // 对齐把商店拽走后两者就撞在一起。真正摆位在下面 Align 之后那次调用。
         // 切换人物按钮：主界面预制体 HallScene 下的 Turn 节点（主人 2026-10-16 加的），点击随机换看板人物
         EnsureTurnButton();
         // 商店入口：2026-10-31 主人拍板「商店功能删掉」→ ShopUI / ShopSystem 已整体删除，
@@ -781,202 +727,8 @@ public class GuildHallUI : MonoBehaviour
         }
 
         // 【2026-11-03 主人报「竞技场隐藏后黑底仍拉长」】所有入口接完/藏完后统一再算一次黑底：
-        // 【2026-12-20 起停用】黑底固定 122×130 + z 旋转 90（RestoreRightBarBg 写死），
-        // 拉长逻辑由 EnableRightBarBgStretch=false 关掉；此调用保留在原位，开关改 true 即恢复。
+        // 防止 RestoreRightBarBg 的 270、或某个入口「先拉长后隐藏」把最终结果覆盖回去。
         FitRightBarBgToButtons();
-        // 【2026-12-20 主人「我把任务放到左下角了，这回你应该可以把高度对齐了」】左列入口逐颗对齐右列。
-        AlignLeftColumnToRightColumn();
-        // 【2026-12-20 报「左侧图标叠在一起」】对齐后再生成/重排农场：
-        // 此时里程商店已在配对后的最终位置，农场 PlaceAtColumnBottom 取到的就是正确基准，
-        // 落在商店下方一格，不再与商店重叠。对齐逻辑本身仍把农场排除，不参与配对。
-        SlimeFarmEntryUI.EnsureInGuildHall(dailyLoginButton);
-
-        // 【2026-12-20 主人「把主界面上的图标的字加上描边」】所有入口生成完后统一补描边（幂等）
-        EnsureEntryNameOutlines();
-        // 【2026-12-27 主人「给主界面的左右两侧的图标加个白色描边」】只给左右列入口图标挂白色外描边材质（幂等）
-        EnsureEntryIconOutlines();
-    }
-
-    /// <summary>
-    /// 【2026-12-20 主人「把主界面上的图标的字加上描边」】左右列入口图标下面的名字统一加黑描边。
-    /// 运行时补组件、不动预制体排版；已挂 Outline 的不重复加。
-    /// </summary>
-    void EnsureEntryNameOutlines()
-    {
-        AddColumnEntryOutlines(transform.Find("LeftBar") as RectTransform);
-        AddColumnEntryOutlines(transform.Find("RightBar") as RectTransform);
-    }
-
-    static void AddColumnEntryOutlines(RectTransform col)
-    {
-        if (col == null) return;
-        for (int i = 0; i < col.childCount; i++)
-        {
-            var entry = col.GetChild(i);
-            // 不跳过隐藏入口：未解锁的解锁后也会显示，描边要提前备好
-            if (entry.GetComponent<Button>() == null) continue;
-            var nameNode = entry.Find("Name");
-            if (nameNode == null) continue;
-            var txt = nameNode.GetComponent<Text>();
-            if (txt == null) continue;
-            // 【2026-12-20 主人「整体放大到24」】左右列入口名字统一 24 号；
-            // 放在各入口 ApplyLabel 之后覆盖（含「看视频领钻」的自适应缩字号）。
-            if (txt.fontSize != 24) txt.fontSize = 24;
-            // 【2026-12-27 修「右侧每日登录的字没显示全」】预制体 Name 宽 80、horizontalOverflow=Wrap，
-            // 统一 24 号后 4 字（每日登录/艾拉登场）占 96 > 80 → 自动换行被 24 高裁掉最后一字；
-            // 与里程商店/竞技场等运行时入口 ApplyLabel 口径一致改 Overflow，4 字单行完整显示（96 ≤ 按钮 100 宽）。
-            if (txt.horizontalOverflow != HorizontalWrapMode.Overflow)
-                txt.horizontalOverflow = HorizontalWrapMode.Overflow;
-            if (txt.GetComponent<Outline>() != null) continue;
-            var ol = txt.gameObject.AddComponent<Outline>();
-            ol.effectColor = new Color(0f, 0f, 0f, 0.9f);
-            ol.effectDistance = new Vector2(1.2f, -1.2f);
-            ol.useGraphicAlpha = true;
-        }
-    }
-
-    /// <summary>
-    /// 【2026-12-27 主人「给主界面的左右两侧的图标加个白色描边」】左右列入口图标统一挂白色外描边材质。
-    /// 材质球复用项目自带「Sprite Shaders Ultimate/Standard/Color/Outer Outline」着色器新建的
-    /// Resources/Materials/UI_IconWhiteOutline；只改 Icon 的 Image.material，不动 sprite / 颜色 / 排版。
-    /// </summary>
-    void EnsureEntryIconOutlines()
-    {
-        var mat = LoadEntryIconOutlineMaterial();
-        if (mat == null) return;
-        AddColumnEntryIconOutlines(transform.Find("LeftBar") as RectTransform, mat);
-        AddColumnEntryIconOutlines(transform.Find("RightBar") as RectTransform, mat);
-    }
-
-    static Material _entryIconOutlineMat;
-    /// <summary>按源纹理宽度缓存的白描边材质变体（键 = 纹理像素宽），避免每颗图标 new Material。</summary>
-    static readonly System.Collections.Generic.Dictionary<int, Material> _entryIconOutlineVariants =
-        new System.Collections.Generic.Dictionary<int, Material>();
-
-    /// <summary>基准材质 _OuterOutlineWidth=0.04 是按 100px 源纹理标定的（见 Outer Outline.shader:166-168）。</summary>
-    const float EntryIconOutlineBaseTexWidth = 100f;
-
-    static Material LoadEntryIconOutlineMaterial()
-    {
-        if (_entryIconOutlineMat != null) return _entryIconOutlineMat;
-        _entryIconOutlineMat = Resources.Load<Material>("Materials/UI_IconWhiteOutline");
-        if (_entryIconOutlineMat == null)
-            Debug.LogError("[GuildHall] 左右列图标白描边材质缺失：Resources/Materials/UI_IconWhiteOutline");
-        return _entryIconOutlineMat;
-    }
-
-    /// <summary>
-    /// 着色器 UV 偏移 = _OuterOutlineWidth × (100 / _MainTex_TexelSize.zw)，即描边占图标宽度的比例
-    /// = _OuterOutlineWidth × 100 / 纹理宽。因此不同源分辨率的图标共用同一材质时描边粗细必然不一致
-    /// （64px 图比 100px 图粗 1.56 倍）。这里按纹理宽等比缩放 _OuterOutlineWidth，
-    /// 保证所有左右列入口的描边占图标宽度的比例恒等于基准 0.04；100px 图直接复用基准材质不额外建实例。
-    /// </summary>
-    static Material OutlineMaterialForIcon(Image img, Material baseMat)
-    {
-        int texW = img != null && img.sprite != null && img.sprite.texture != null
-            ? img.sprite.texture.width : 0;
-        if (texW <= 0 || texW == (int)EntryIconOutlineBaseTexWidth) return baseMat;
-        Material variant;
-        if (_entryIconOutlineVariants.TryGetValue(texW, out variant) && variant != null) return variant;
-        float baseWidth = baseMat.GetFloat("_OuterOutlineWidth");
-        variant = new Material(baseMat);
-        variant.name = baseMat.name + "_W" + texW;
-        variant.SetFloat("_OuterOutlineWidth", baseWidth * texW / EntryIconOutlineBaseTexWidth);
-        _entryIconOutlineVariants[texW] = variant;
-        return variant;
-    }
-
-    static void AddColumnEntryIconOutlines(RectTransform col, Material mat)
-    {
-        if (col == null) return;
-        for (int i = 0; i < col.childCount; i++)
-        {
-            var entry = col.GetChild(i);
-            // 不跳过隐藏入口：未解锁的解锁后也会显示，描边要提前备好
-            if (entry.GetComponent<Button>() == null) continue;
-            var icon = entry.Find("Icon");
-            if (icon == null) continue;
-            var img = icon.GetComponent<Image>();
-            if (img == null) continue;
-            var target = OutlineMaterialForIcon(img, mat);
-            if (img.material == target) continue;
-            img.material = target;
-        }
-    }
-
-    /// <summary>
-    /// 左列入口逐颗对齐右列可见入口（2026-12-20 主人：任务栏挪到左下角后，把左右两边图标高度对齐）。
-    /// 口径：从上到下配对——左列第 i 颗入口的中心世界 y = 右列第 i 颗可见按钮的中心世界 y；
-    /// 左列比右列多时，多余的接着按右列步距（最后一段，缺省 140）往下排。
-    /// 只改入口 anchoredPosition.y（x / 尺寸 / 预制体一律不动），幂等；
-    /// 两列同挂 SafeAreaFitter 顶部下移（同一 dy），对齐关系不受影响。
-    /// </summary>
-    void AlignLeftColumnToRightColumn()
-    {
-        var leftCol = transform.Find("LeftBar") as RectTransform;
-        var rightCol = transform.Find("RightBar") as RectTransform;
-        if (leftCol == null || rightCol == null) return;
-        Canvas.ForceUpdateCanvases();   // 保证画布尺寸/缩放已生效，世界坐标才准
-
-        var leftEntries = ColumnEntries(leftCol);
-        // 【2026-12-20 主人「里程商店不排除，农场在商店下面」】农场入口不参与右列配对：
-        // 固定在左列列尾（里程商店下方一格，SlimeFarmEntryUI.PlaceAtColumnBottom 的原设计位），
-        // 不被拽到右列高度；里程商店照常参与配对。
-        leftEntries.RemoveAll(e => e.name == SlimeFarmEntryUI.NodeName);
-        var rightEntries = ColumnEntries(rightCol);
-        if (leftEntries.Count == 0 || rightEntries.Count == 0) return;
-
-        // 世界 y 高 → 低 = 视觉从上到下
-        rightEntries.Sort((a, b) => CenterWorldY(b).CompareTo(CenterWorldY(a)));
-        leftEntries.Sort((a, b) => CenterWorldY(b).CompareTo(CenterWorldY(a)));
-
-        float step = 140f;   // 与各入口 OffsetY 同档
-        if (rightEntries.Count >= 2)
-        {
-            float s = Mathf.Abs(CenterWorldY(rightEntries[0]) - CenterWorldY(rightEntries[1]));
-            if (s >= 1f) step = s;
-        }
-        float lastRightY = CenterWorldY(rightEntries[rightEntries.Count - 1]);
-        float leftScaleY = leftCol.lossyScale.y;
-        if (leftScaleY <= 0f) return;
-
-        for (int i = 0; i < leftEntries.Count; i++)
-        {
-            float wantWorldY = i < rightEntries.Count
-                ? CenterWorldY(rightEntries[i])
-                : lastRightY - step * (i - rightEntries.Count + 1);
-            float curWorldY = CenterWorldY(leftEntries[i]);
-            float dy = (wantWorldY - curWorldY) / leftScaleY;
-            if (Mathf.Abs(dy) < 0.01f) continue;
-            var rt = (RectTransform)leftEntries[i];
-            Vector2 p = rt.anchoredPosition;
-            rt.anchoredPosition = new Vector2(p.x, p.y + dy);
-        }
-    }
-
-    /// <summary>列直属子级里的可见入口：带 Button 且 activeSelf（bg / 装饰 / 任务栏容器不算）。</summary>
-    static List<Transform> ColumnEntries(RectTransform col)
-    {
-        var list = new List<Transform>();
-        for (int i = 0; i < col.childCount; i++)
-        {
-            var c = col.GetChild(i);
-            if (!c.gameObject.activeSelf) continue;
-            if (c.GetComponent<Button>() == null) continue;
-            list.Add(c);
-        }
-        return list;
-    }
-
-    static float CenterWorldY(Transform t)
-    {
-        if (t is RectTransform rt)
-        {
-            var c = new Vector3[4];
-            rt.GetWorldCorners(c);
-            return (c[0].y + c[2].y) * 0.5f;
-        }
-        return t.position.y;
     }
 
     /// <summary>每日登录按钮：使用主界面预制体右列的 DailyLoginButton 节点（不运行时生成）。点击打开每日登录面板。</summary>
@@ -995,7 +747,7 @@ public class GuildHallUI : MonoBehaviour
     /// 右列黑底还原（2026-10-30 主人指令：还原黑底并按两个按钮的长度拉长）。
     /// 图「酒馆_0004_图层-3」的 meta guid 被团结重写为 56 字符标识，prefab 引用断链，
     /// 按 2026-10-23 拍板口径走 Resources 路径加载（同 LoadChestSprite/IslandPaths 模式）。
-    /// sprite 引用有效时优先用预制体里的图；【2026-12-20 主人「宽122 高130 z旋转90」】固定写 122×130 + z 旋转 90。
+    /// sprite 引用有效时优先用预制体里的图；宽还原历史原值 120.9，高 270 罩住每日登录+对战两按钮（含标签）。
     /// </summary>
     void RestoreRightBarBg()
     {
@@ -1025,18 +777,11 @@ public class GuildHallUI : MonoBehaviour
             img.sprite = sp;
         }
         if (bgT is RectTransform rtBg)
-        {
-            // 【2026-12-20 主人「宽122 高130 z旋转90」】固定规格，不再按按钮数拉长：
-            // 宽 122、高 130、z 轴旋转 90ﾰ（预制体原值 130×400 / 旧代码 120.9×270 均作废）。
-            rtBg.sizeDelta = new Vector2(122f, 130f);
-            rtBg.localRotation = Quaternion.Euler(0f, 0f, 90f);
-        }
+            rtBg.sizeDelta = new Vector2(120.9f, 270f);
     }
 
     /// <summary>
     /// 【2026-11-02 主人拍板「主界面加个领钻按钮」】右列黑底按「列里实际有几颗可见按钮」拉长。
-    /// 【2026-12-20 主人「宽122 高130 z旋转90」起停用】黑底固定 122×130 + z 旋转 90，
-    /// 入口数变化不再影响黑底；以下为停用前的历史实现，留档。
     /// 宽度/图/pivot/顶边一律不动，只改高度（底边跟着最低一颗可见按钮走）。
     /// 【2026-11-03 主人报「竞技场隐藏后黑底仍拉长」】三个根因：
     /// ① 旧实现只看 activeSelf —— 父级关闭 / 入口被折叠的按钮仍被算进来；
@@ -1050,9 +795,6 @@ public class GuildHallUI : MonoBehaviour
     /// </summary>
     public void FitRightBarBgToButtons()
     {
-        // 【2026-12-20 主人「宽122 高130 z旋转90」】黑底改为固定规格（RestoreRightBarBg 写死），
-        // 按按钮数拉长逻辑停用——再拉长会把主人定的 122×130 覆盖掉。开关留着，想恢复拉长改 true。
-        if (!EnableRightBarBgStretch) return;
         var rightBar = dailyLoginButton != null ? dailyLoginButton.transform.parent : null;
         var rightBarRt = rightBar as RectTransform;
         var bgT = rightBar != null ? rightBar.Find("bg") as RectTransform : null;
@@ -1121,13 +863,6 @@ public class GuildHallUI : MonoBehaviour
 
     /// <summary>右列黑底上下留白（原 270 高罩住两颗按钮反推出来的 30）。</summary>
     const float RightBarBgPadding = 30f;
-
-    /// <summary>
-    /// 【2026-12-20 主人「宽122 高130 z旋转90」】右列黑底按按钮数拉长开关：false = 停用，
-    /// 黑底固定为 RestoreRightBarBg 写死的 122×130 + z 旋转 90；想恢复旧拉长行为改 true。
-    /// 用 static bool 不用 const：const false 会让方法后半段被判不可达（CS0162 警告）。
-    /// </summary>
-    static bool EnableRightBarBgStretch = false;
 
     /// <summary>
     /// 切换人物按钮：主界面预制体 HallScene 下的 Turn 节点（主人 2026-10-16 加的，只摆了 Image+Shadow）。
@@ -1507,11 +1242,7 @@ public class GuildHallUI : MonoBehaviour
     /// 于是美术里的咨询台 / 气泡和热区框就错开了。
     /// Turn（切换看板人物按钮，主人 2026-10-16 加的）同为「锚点居中 + 固定绝对偏移」，2026-10-26 补进名单。
     /// </summary>
-    // 【2026-12-20 主人报「对话框还是被邮件挡住」】SpeechBubble 从名单摘出：
-    // 气泡若随背景 k 放大，位置 anchoredPosition×k、尺寸×k，而右上邮件按钮（topright）不在名单里不放大，
-    // 瘦屏 k>1 时气泡右缘就被推到邮件按钮底下 —— 12-19 只锁宽度/挪基准位挡不住这个。
-    // 气泡不跟随背景、恒定在基准位（prefab 右缘已让开邮件按钮），只长高不长宽，各屏都不再被挡。
-    static readonly string[] HotspotFollowNames = { "Receptionist", "Turn" };
+    static readonly string[] HotspotFollowNames = { "Receptionist", "SpeechBubble", "Turn" };
 
     /// <summary>热点基准：首次执行时捕获，之后每次都「从 base 重算」，绝不基于当前值累加。</summary>
     struct HotspotFollowBase

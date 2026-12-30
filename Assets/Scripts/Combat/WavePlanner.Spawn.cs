@@ -96,6 +96,44 @@ public partial class WavePlanner
         const float offscreenMargin = 0.8f;
         float depth = offscreenMargin + Mathf.Max(0f, enterDepthOffset);
         float enterX = fromLeft ? visMin - depth : visMax + depth;
+        if (GridArena.Active)
+        {
+            // 俯视：enterX / engagePos.y 是逻辑前进值（世界 Y），laneY 是世界 X 偏移；
+            // 统一经 GridArena.Place 换算：怪从屏幕上方外沿自己车道往下走到交战点，不再混写 GROUND_Y + laneY。
+            float heroForward = hero != null ? UnitBase.GetCombatX(hero) : engagePos.y;
+            // 横向收在当前镜头可见宽度内（围绕镜头中心，不钉死场地中线，玩家走到边上怪也在屏幕内出现）
+            float arenaHalfW = float.IsNaN(TopDownArenaPresenter.ArenaOrthoSize) ? 6.75f : TopDownArenaPresenter.ArenaOrthoSize;
+            float spawnCamX = GridArena.CenterX;
+            if (Camera.main != null)
+            {
+                arenaHalfW = Camera.main.orthographicSize * Mathf.Max(0.3f, Camera.main.aspect);
+                spawnCamX = Camera.main.transform.position.x;
+            }
+            float minWX = Mathf.Max(GridArena.CenterX - GridArena.LaneHalf, spawnCamX - arenaHalfW + 1.2f);
+            float maxWX = Mathf.Min(GridArena.CenterX + GridArena.LaneHalf, spawnCamX + arenaHalfW - 1.2f);
+            if (maxWX < minWX) { minWX = GridArena.CenterX - 1f; maxWX = GridArena.CenterX + 1f; }
+            float worldX = Mathf.Clamp(GridArena.CenterX + laneY, minWX, maxWX);
+            float clampedLane = worldX - GridArena.CenterX;
+            // 【2026-12-30 主人拍板「一进地图怪就已经出现，玩家移动上去才开始战斗」】
+            // 直接刷在镜头上缘以内的场地上（玩家能直接看见怪群站在前面），不走屏外入场、不 BeginMapEnter。
+            float camHalfH = Camera.main != null && Camera.main.orthographicSize > 0.5f ? Camera.main.orthographicSize : 12f;
+            float camTop = Camera.main != null ? Camera.main.transform.position.y + camHalfH : heroForward + camHalfH;
+            float standForward = Mathf.Min(heroForward + 10.5f, camTop - 2.5f);
+            standForward = Mathf.Max(heroForward + 5.5f, standForward);
+            standForward = Mathf.Clamp(standForward, GridArena.MinForward + 1.5f, GridArena.MaxForward - 1.5f);
+            if (!cfg.isBoss)
+                standForward += Random.Range(-0.9f, 1.1f);
+            float standLane = clampedLane + (cfg.isBoss ? 0f : Random.Range(-0.25f, 0.25f));
+            Vector3 standWorld = GridArena.Place(
+                Mathf.Clamp(standForward, GridArena.MinForward + 1f, GridArena.MaxForward - 1f),
+                Mathf.Clamp(standLane, -GridArena.LaneHalf + 0.5f, GridArena.LaneHalf - 0.5f), z);
+            Monster mon = SpawnMonster(cfg, stageIdx, standWorld, scaleMultiplier, spriteIdx);
+            if (mon == null) return null;
+            mon.SetLaneY(standWorld.x - GridArena.CenterX);
+            if (forcedTarget != null)
+                mon.SetForcedTarget(forcedTarget);
+            return mon;
+        }
         // 交战点落在进场同侧，避免左侧怪跑到玩家右边再回头
         float heroX = hero != null ? UnitBase.GetCombatX(hero) : engagePos.x;
         engagePos.x = ResolveEngageXForEnterSide(heroX, fromLeft, engagePos.x, visMin, visMax);

@@ -94,9 +94,7 @@ public partial class Monster
     {
         if (!_hpSkillCharging || _skillEnergy >= 1f) return;
         if (ShouldHoldSkillCharge(BattleManager.Instance, _eliteWave, _isBossUnit)) return;
-        // 【2026-12-12 主人拍板】Boss 读条 1.5 秒（与预警红圈同一个常量，条满＝圈满＝当帧砸）；精英仍 3 秒。
-        float chargeSec = _isBossUnit ? GameConfig.TELEGRAPH_BOSS_SEC : 3f;
-        _skillEnergy = Mathf.Min(1f, _skillEnergy + dt * (1f / chargeSec));
+        _skillEnergy = Mathf.Min(1f, _skillEnergy + dt * (1f / 3f));   // 【2026-11-16 主人】3 秒攒满（原 0.28/s≈3.57s）
         float grow = Mathf.Clamp01(_skillEnergy);
         // 【2026-11-16】进度圈跟槽走（与头顶条同一个数）：圈涨满＝槽满＝当帧砸，一次预警只走一遍
         if (_hpChargeProgress != null)
@@ -158,8 +156,8 @@ public partial class Monster
             return;
         }
         Vector3 center = target != null
-            ? new Vector3(target.transform.position.x, GROUND_Y + 0.02f, target.transform.position.z)
-            : new Vector3(transform.position.x, GROUND_Y + 0.02f, transform.position.z);
+            ? new Vector3(target.transform.position.x, GridArena.Active ? target.transform.position.y + 0.02f : GROUND_Y + 0.02f, target.transform.position.z)
+            : new Vector3(transform.position.x, GridArena.Active ? transform.position.y + 0.02f : GROUND_Y + 0.02f, transform.position.z);
         _hpChargeCenter = center;
         _hpChargeRadius = ResolveSkillRadius(SkillRegistry.Instance?.GetActiveSkill(_skillId));
         Color? telegraphTint = _isBossUnit && GetBossPhase() >= 2 ? GameConfig.TELEGRAPH_ENRAGED_COLOR : (Color?)null;
@@ -185,7 +183,7 @@ public partial class Monster
         float length = Mathf.Max(1f, GameConfig.BOSS_CHARGE_LENGTH);
         _chargeLaneHalfHeight = Mathf.Max(0.2f, GameConfig.BOSS_CHARGE_HALF_HEIGHT);
         // 起点用 Boss 自己（不是玩家），走廊从脚下往玩家方向铺出去；只认 X 左右，Y 走车道。
-        Vector3 foot = new Vector3(transform.position.x, GROUND_Y + 0.02f, transform.position.z);
+        Vector3 foot = new Vector3(transform.position.x, GridArena.Active ? transform.position.y + 0.02f : GROUND_Y + 0.02f, transform.position.z);
         _chargeLaneStart = foot;
         float dx = target != null ? target.transform.position.x - foot.x : 0f;
         _chargeLaneDir = Mathf.Abs(dx) < 0.05f ? GetVfxFacingDir() : Mathf.Sign(dx);
@@ -460,18 +458,6 @@ public partial class Monster
         _chargeRt.position = new Vector3(body.position.x, topY + 0.12f, body.position.z);
 
         float e = SkillEnergy01;
-        // 【2026-12-19 主人报「开始剧情了精英不要再显示读条」】对白/遗言冻场（TalkBlock→UnitsCanAct=false）
-        // 期间，攒槽停在半途 _skillEnergy>0，头顶条会一直挂着。这里按「冻场就收条」处理：
-        // 不清零能量，解冻后能量还在则自然续显。
-        // 只查 UnitsCanAct、不复用 ShouldHoldSkillCharge——后者含 IsEnteringMap / AllowMonsterMapEnter，
-        // 而精英入场砸地那一段是临时解冻 + 仍在入场走位（UnitsCanAct=true），误用会把砸地蓄力条藏掉、
-        // 破坏 12-15「红圈读秒→跳过来」演出。
-        var bmCharge = BattleManager.Instance;
-        if ((_eliteWave || _isBossUnit) && bmCharge != null && !bmCharge.UnitsCanAct)
-        {
-            if (!_chargeHidden) SetSkillChargeVisual(false);
-            return;
-        }
         // 【2026-11-16 主人「不要先走一遍进度条再走红圈」】近战精英/Boss：槽一开始涨就把地面红圈铺出去，
         // 进度圈由 AdvanceHpSkillCharge 按同一个 _skillEnergy 驱动 —— 条涨完＝圈涨满＝当帧砸，只走一遍。
         // 挂在这里而不是血量触发处：攒槽有两个来源（血量触发 / 按时间），这里两条都能覆盖。
@@ -524,32 +510,7 @@ public partial class Monster
         return MonsterAttackStyleTable.GetVfxKit(_swingStyle);
     }
 
-    /// <summary>
-    /// 【2026-12-13 主人拍板】强制立刻施放一次主动技（引导局精英入场砸地用）。
-    /// <para>只绕过「血量档 / CD」两道<b>入口闸</b>，数值与分流完全复用 <see cref="UseActiveSkill"/>：
-    /// 远程精英照样瞬发弹道 —— 不动 2026-10-20「砸地与远程互斥」那条。</para>
-    /// <para><b>不动 <c>_nextSkillHpRatio</c></b>：入场这一发不消耗血量档，80% 那一档仍会自己触发第二发
-    ///（主人 2026-12-13 明确「放」，入场一发放完照旧保留血量触发那一发）。</para>
-    /// <para>冻场期间<b>不能</b>调用：<c>CoSkillTelegraphThenCast</c> 的预警循环在 <c>UnitsCanAct=false</c> 时不推进，
-    /// 会原地卡住（超过保险上限还会放弃本次技能）。调用方负责临时解冻。</para>
-    /// </summary>
-    public void ForceCastActiveSkillNow(UnitBase target, bool skipTelegraph = false, bool trackTargetOnLand = false)
-    {
-        if (this == null || isDead) return;
-        // 正在攒槽 / 已经有一套技能演出在跑：不叠第二发
-        if (_hpSkillCharging || _skillTelegraphing || _bossCharging) return;
-        if (!_canUseActiveSkill || string.IsNullOrEmpty(_skillId))
-        {
-            Debug.LogWarning($"[Tutorial] 精英入场砸地跳过：主动技不可用（canUse={_canUseActiveSkill}, skillId={_skillId}）");
-            return;
-        }
-        // 【2026-12-15 主人拍板】入场这一发要「红圈 → 跳过来」看得见：先收掉可能残留的攒槽圈，
-        // 否则 CoSkillTelegraphThenCast 会把旧圈当「已预警完成」直接接管、跳过读秒又变瞬移。
-        if (!skipTelegraph) ClearHpChargeTelegraph();
-        UseActiveSkill(target != null ? target : Hero.Instance, skipTelegraph, trackTargetOnLand);
-    }
-
-    void UseActiveSkill(UnitBase primaryTarget, bool skipTelegraph = false, bool trackTargetOnLand = false)
+    void UseActiveSkill(UnitBase primaryTarget)
     {
         _skillEnergy = 0f;
         _hpSkillCharging = false;   // 【2026-11-16】大招放完，本次血量触发的攒槽结束，回到「等下一次掉血」
@@ -604,7 +565,7 @@ public partial class Monster
         }
         if ((_isBossUnit || _eliteWave) && !MonsterAttackStyleTable.IsRanged(_attackStyle))
         {
-            StartCoroutine(CoSkillTelegraphThenCast(primaryTarget, damage, radius, kit, telegraph, skipTelegraph, trackTargetOnLand));
+            StartCoroutine(CoSkillTelegraphThenCast(primaryTarget, damage, radius, kit, telegraph));
             return;
         }
 
@@ -701,7 +662,7 @@ public partial class Monster
         }
     }
 
-    IEnumerator CoSkillTelegraphThenCast(UnitBase primaryTarget, float damage, float radius, AttackVfxKit kit, float telegraphSec, bool skipTelegraph = false, bool trackTargetOnLand = false)
+    IEnumerator CoSkillTelegraphThenCast(UnitBase primaryTarget, float damage, float radius, AttackVfxKit kit, float telegraphSec)
     {
         // 【保险 2026-11-14】红圈是近战砸地专属：任何调用路径都不许远程进本协程蓄力读条，
         // 直接走瞬发弹道（与 UseActiveSkill 的远程分流同一出口），保证「远程 cd 好了直接释放」。
@@ -718,8 +679,8 @@ public partial class Monster
         // 绝不出弹道）—— 修复引导精英「跳到最高下落还放远程、落点拖沓」。
         bool eliteLeap = _eliteWave && !_isBossUnit && !MonsterAttackStyleTable.IsRanged(_attackStyle);
         Vector3 center = primaryTarget != null
-            ? new Vector3(primaryTarget.transform.position.x, GROUND_Y + 0.02f, primaryTarget.transform.position.z)
-            : new Vector3(transform.position.x, GROUND_Y + 0.02f, transform.position.z);
+            ? new Vector3(primaryTarget.transform.position.x, GridArena.Active ? primaryTarget.transform.position.y + 0.02f : GROUND_Y + 0.02f, primaryTarget.transform.position.z)
+            : new Vector3(transform.position.x, GridArena.Active ? transform.position.y + 0.02f : GROUND_Y + 0.02f, transform.position.z);
 
         // 【2026-11-16 主人「近战 boss 攒槽和红圈应该是同步的，不要攒槽完了还再来一遍红圈」】
         // 近战 Boss 攒槽期间已经把双圈铺出去了（StartHpChargeTelegraph）：这里直接接管那两个圈，
@@ -738,7 +699,7 @@ public partial class Monster
             _hpChargeDisc = null;      // 交给本协程 finally 统一销毁，避免两条路径各 Destroy 一次
             _hpChargeProgress = null;
         }
-        else if (!skipTelegraph)
+        else
         {
             // 【2026-10-19 主人拍板「圆心锁定+统一红圈」】精英/Boss 预警一律画目标点红圈（取消脚下扇形）：
             // 伤害圆心 = 本红圈位置，预警期跑出圈即真躲开 —— 演出与判定同位（修复「躲了照样挨打」）。
@@ -763,7 +724,7 @@ public partial class Monster
         try
         {
             // 攒槽已同步铺圈：本次不进等待段（槽满当帧直接砸），红圈不再补第二遍
-            while (!skipTelegraph && !preCharged
+            while (!preCharged
                    && (t < warn || (BattleManager.Instance != null && !BattleManager.Instance.UnitsCanAct)))
             {
                 if (isDead || this == null) yield break;   // 收尾统一走 finally
@@ -803,7 +764,7 @@ public partial class Monster
             }
             // 【2026-11-16】精英的「蓄力压扁」原本在下面那段等待循环里逐帧做；攒槽期已接管跳过等待，
             // 这里补一小段压扁再起跳 —— 蓄力观感保留，但不再多等一遍红圈。
-            if (!skipTelegraph && preCharged && eliteLeap && MoveRoot != null)
+            if (preCharged && eliteLeap && MoveRoot != null)
             {
                 const float squashSec = 0.15f;
                 float st = 0f;
@@ -831,7 +792,7 @@ public partial class Monster
                     if (rb != null) rb.velocity = Vector2.zero;
                     if (MoveRoot != null) MoveRoot.localScale = bodyScale0;
                     _leapAborted = false;
-                    yield return CoEliteLeapArc(center, trackTargetOnLand ? primaryTarget : null);
+                    yield return CoEliteLeapArc(center);
                     // 【保险】跳跃被冻场保险中断：不砸地不结算（防冻场中越权出伤害），走 finally 清理
                     if (_leapAborted) yield break;
                 }
@@ -843,8 +804,6 @@ public partial class Monster
                     _isBossUnit ? GameConfig.BOSS_SKILL_RELEASE_SHAKE_DUR : GameConfig.ELITE_SKILL_RELEASE_SHAKE_DUR);
                 // 落地还原玩家影子（主人拍板：蓄力期降 20%，落地恢复）
                 UnitShadowAlpha.RestorePlayerShadowDim(shadowRoot);
-                if (trackTargetOnLand && primaryTarget != null)
-                    center = new Vector3(primaryTarget.transform.position.x, GROUND_Y + 0.02f, primaryTarget.transform.position.z);
                 ExecuteActiveSkillNow(primaryTarget, damage, radius, kit, center);
                 // Boss 阶段 2：连砸第二下（0.35s 间隙同样感知冻场，防演出中插刀）
                 if (_isBossUnit && GetBossPhase() >= 2 && !MonsterAttackStyleTable.IsRanged(_swingStyle))
@@ -884,7 +843,7 @@ public partial class Monster
     /// 升段 EaseOut（跳得高）、降段 EaseIn 平方（落得迅速）。只动 MoveRoot（与入场走位同一节点），
     /// 落点 Y = FootY 保持自身车道不串排；期间 AI 因 _leaping 提前返回，不与归道/追敌打架。
     /// </summary>
-    IEnumerator CoEliteLeapArc(Vector3 center, UnitBase followTarget = null)
+    IEnumerator CoEliteLeapArc(Vector3 center)
     {
         var body = MoveRoot;
         if (body == null) yield break;
@@ -905,9 +864,6 @@ public partial class Monster
         float rise = Mathf.Max(0.05f, GameConfig.ELITE_LEAP_RISE_SEC);
         float fall = Mathf.Max(0.05f, GameConfig.ELITE_LEAP_FALL_SEC);
         float frozenReal = 0f;   // 【保险】连续冻场真实时间累计
-        // 【2026-12-18】顶点前移到落点前方 40% 处（peakX），下落段继续前冲到落点，
-        // 消除「到顶点水平速度瞬间归零再垂直砸」的折角，轨迹成平滑抛物线弧。
-        float peakX = from.x + (toX - from.x) * 0.6f;
 
         // ① 上升：EaseOut（起步猛、到顶收住），顶点高 = 落点上方 ELITE_LEAP_HEIGHT。
         // 冻场感知与预警同口径：UnitsCanAct=false 期间原地悬停不前移，解冻才继续跳。
@@ -915,14 +871,13 @@ public partial class Monster
         while (t < rise)
         {
             if (isDead || this == null) yield break;
-            if (followTarget != null) toX = followTarget.transform.position.x;
             if (BattleManager.Instance == null || BattleManager.Instance.UnitsCanAct)
             {
                 t += Time.deltaTime;
                 frozenReal = 0f;
                 float k = Mathf.Clamp01(t / rise);
                 float e = 1f - (1f - k) * (1f - k);
-                float x = Mathf.Lerp(from.x, peakX, k);
+                float x = Mathf.Lerp(from.x, toX, k);
                 float y = Mathf.Lerp(from.y, toY, k) + Mathf.Sin(e * Mathf.PI * 0.5f) * GameConfig.ELITE_LEAP_HEIGHT;
                 GameConfig.SetWorldPosition(body, new Vector3(x, y, z));
             }
@@ -943,15 +898,13 @@ public partial class Monster
         while (t < fall)
         {
             if (isDead || this == null) yield break;
-            if (followTarget != null) toX = followTarget.transform.position.x;
             if (BattleManager.Instance == null || BattleManager.Instance.UnitsCanAct)
             {
                 t += Time.deltaTime;
                 frozenReal = 0f;
                 float k = Mathf.Clamp01(t / fall);
                 float y = Mathf.Lerp(topY, toY, k * k);
-                // 【2026-12-18】下落段从顶点 peakX 继续前冲 Lerp 到落点，轨迹无折角
-                GameConfig.SetWorldPosition(body, new Vector3(Mathf.Lerp(peakX, toX, k), y, z));
+                GameConfig.SetWorldPosition(body, new Vector3(toX, y, z));
             }
             else if ((frozenReal += Time.unscaledDeltaTime) >= SkillFrozenBailoutSec)
             {

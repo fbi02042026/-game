@@ -99,6 +99,8 @@ public class MercSkillCaster : MonoBehaviour
         // 解冻（开打）那一刻才开始走 —— 与普攻/施放的 UnitsCanAct 口径一致。
         // 战斗管理器不在场时同样不倒数（反正 TryCast 也放不出）。
         if (BattleManager.Instance == null || !BattleManager.Instance.UnitsCanAct) return;
+        if (GridArena.Active && GridArena.ContactPending && _merc != null && _merc.isAlly)
+            return;   // 俯视待命期：我方佣兵技能不自动施放、CD 不走，等接触开打后再走
         if (_cooldownRemain > 0f)
             _cooldownRemain -= Time.deltaTime;
         if (_merc == null || _merc.isDead || string.IsNullOrEmpty(_activeSkillId)) return;

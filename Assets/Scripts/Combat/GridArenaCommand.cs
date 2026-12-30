@@ -98,8 +98,10 @@ public sealed class GridArenaCommand : MonoBehaviour
             {
                 // 轻点地面 = 整队走位指令
                 Vector3 wp = _cam.ScreenToWorldPoint(new Vector3(screenPos.x, screenPos.y, -_cam.transform.position.z + _worldZ));
-                wp.x = Mathf.Clamp(wp.x, CamMin.x, CamMax.x);
-                wp.y = Mathf.Clamp(wp.y, CamMin.y + 0.8f, CamMax.y - 0.8f);
+                // 落点钳到可行走场地（车道半宽 + 前进上下界），不跟镜头拖拽余量混用
+                float halfX = Mathf.Max(0.5f, GridArena.LaneHalf - 0.4f);
+                wp.x = Mathf.Clamp(wp.x, GridArena.CenterX - halfX, GridArena.CenterX + halfX);
+                wp.y = Mathf.Clamp(wp.y, GridArena.MinForward + 0.4f, GridArena.MaxForward - 0.4f);
                 wp.z = _worldZ;
                 MoveTarget = wp;
                 MoveOrderGen++;

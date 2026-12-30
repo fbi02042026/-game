@@ -953,7 +953,7 @@ public class CodexInfoPopupUI : MonoBehaviour
     public static void BuildHierarchy(GameObject host)
     {
         var canvas = host.GetComponent<Canvas>() ?? host.AddComponent<Canvas>();
-        UICanvasSetup.ApplyPopup(canvas, GameConfig.UiSort.TownCodexPopup);
+        UICanvasSetup.ApplyPopup(canvas, GameConfig.UiSort.BattleLegacyChoose);
         if (host.GetComponent<GraphicRaycaster>() == null)
             host.AddComponent<GraphicRaycaster>();
         if (host.GetComponent<CodexInfoPopupUI>() == null)

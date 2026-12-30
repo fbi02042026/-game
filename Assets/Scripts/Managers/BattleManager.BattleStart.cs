@@ -6,9 +6,6 @@ using UnityEngine;
 
 public partial class BattleManager
 {
-    /// <summary>执照考核「首领来袭」播报是否已起（防 TrySpawnFirstWaveOnce 反复调用重起协程；LoadStage 复位）。</summary>
-    bool _licenceExamAnnounced;
-
     /// <summary>首波刷怪（含兜底）；成功才标记 _firstWaveSpawned</summary>
     void TrySpawnFirstWaveOnce()
     {
@@ -27,19 +24,6 @@ public partial class BattleManager
             return;
         }
 
-        // 执照考核（2026-12-11「执照改为挑战考官考出来」）：进考核先弹「首领来袭」播报，
-        // 播完才出考官（人形走首波口生成佣兵实体 / 怪物走波表 arenaBossTemplate 常规出怪）。
-        // 播报只起一次（_licenceExamAnnounced），播报期间本口反复被调用只让路不重复起。
-        if (Mode != null && Mode.Id == BattleModeId.LicenceExam)
-        {
-            if (!_licenceExamAnnounced)
-            {
-                _licenceExamAnnounced = true;
-                StartCoroutine(CoLicenceExamBossAnnounceThenSpawn());
-            }
-            return;
-        }
-
         if (CountAliveMonsters() > 0)
         {
             _firstWaveSpawned = true;
@@ -53,37 +37,6 @@ public partial class BattleManager
         {
             // 常规全失败 → 紧急造怪，保证玩家一定能看到怪
             Debug.LogError("[BattleManager] 首波常规刷怪失败 → EmergencySpawnVisibleMonsters");
-            EmergencySpawnVisibleMonsters(Mathf.Min(3, GameConfig.WAVE_MONSTER_MAX));
-            if (CountAliveMonsters() > 0)
-                _firstWaveSpawned = true;
-        }
-    }
-
-    /// <summary>
-    /// 执照考核开场（2026-12-11 主人「每次进这个考核直接弹首领来袭然后开始战斗」）：
-    /// 先播「首领来袭」大图（副标题=考核标题，如「E级考核 · 老兵 · 格罗姆」），播完再出考官。
-    /// 人形考官走 LicenceExamSpawner.TrySpawnHumanExaminer（一次性幂等）；
-    /// 怪物考官（KindBoss）返回 false → 落回常规出怪（波表 arenaBossTemplate 出考官）。
-    /// </summary>
-    IEnumerator CoLicenceExamBossAnnounceThenSpawn()
-    {
-        yield return BattleWaveAnnounceUI.CoPlay(BattleWaveAnnounceUI.Kind.Boss, LicenceDefs.ExamTitleOf(LicenceExamIdx));
-
-        if (!isInBattle || _stageCleared) yield break;
-
-        if (LicenceExamSpawner.TrySpawnHumanExaminer(this))
-        {
-            _firstWaveSpawned = true;
-            yield break;
-        }
-
-        // 怪物考官：落回常规出怪路径（波表模板出考官）
-        ForceSpawnFirstWaveNow();
-        if (CountAliveMonsters() > 0)
-            _firstWaveSpawned = true;
-        else
-        {
-            Debug.LogError("[BattleManager] 执照考核首波常规刷怪失败 → EmergencySpawnVisibleMonsters");
             EmergencySpawnVisibleMonsters(Mathf.Min(3, GameConfig.WAVE_MONSTER_MAX));
             if (CountAliveMonsters() > 0)
                 _firstWaveSpawned = true;
@@ -410,7 +363,7 @@ public partial class BattleManager
         {
             float spd = Mathf.Max(0.5f, hero.attr.GetAttr(AttrType.MoveSpeed));
             if (hero.rb != null)
-                hero.rb.velocity = new Vector2(spd, 0f);
+                hero.rb.velocity = GridArena.Vel(spd, hero.rb.velocity);
 
             var mercs = MercenaryManager.Instance != null ? MercenaryManager.Instance.GetActiveMercs() : null;
             if (mercs != null)
@@ -419,7 +372,7 @@ public partial class BattleManager
                 {
                     var m = mercs[i];
                     if (m == null || m.rb == null) continue;
-                    m.rb.velocity = new Vector2(Mathf.Max(0.5f, m.attr.GetAttr(AttrType.MoveSpeed)), 0f);
+                    m.rb.velocity = GridArena.Vel(Mathf.Max(0.5f, m.attr.GetAttr(AttrType.MoveSpeed)), m.rb.velocity);
                 }
             }
             SetPartyWalkAnim(true);
@@ -496,7 +449,10 @@ public partial class BattleManager
         if (Camera.main == null) return;
         Vector3 cp = Camera.main.transform.position;
         if (GridArena.Active)
-            cp.y = battleStartX + GameConfig.CAMERA_FOLLOW_OFFSET_X;   // 俯视：镜头对准逻辑前进位（世界 Y），横向不动
+        {
+            cp.x = GridArena.CenterX;   // 俯视：镜头钉在场地中心，不套横版偏移跑到场地边缘
+            cp.y = GridArena.CenterY;
+        }
         else
             cp.x = battleStartX + GameConfig.CAMERA_FOLLOW_OFFSET_X;
         Camera.main.transform.position = cp;
@@ -538,7 +494,9 @@ public partial class BattleManager
     /// <summary>按间距摆玩家+佣兵（佣兵在身后，不再挤压到重叠）</summary>
     void PlacePartyAt(float heroX, float z)
     {
-        Vector3 heroPos = GridArena.Place(heroX, 0f, z);
+        // 俯视：队伍整体落在法阵区，保证后排远程也在场地内不压底栏
+        float placedHeroX = GridArena.Active ? Mathf.Max(heroX, GridArena.MinForward + 1.8f) : heroX;
+        Vector3 heroPos = GridArena.Place(placedHeroX, 0f, z);
         if (hero != null)
         {
             if (hero.rb != null) hero.rb.velocity = Vector2.zero;
@@ -571,7 +529,15 @@ public partial class BattleManager
             float mx = hero != null
                 ? UnitCrowd.GetMercDesiredCombatX(hero, m, i)
                 : heroX + MERC_FRONT_SPACING * (i + 1);
-            GameConfig.SetWorldPosition(m.gameObject, GridArena.Place(mx, 0f, z));
+            if (GridArena.Active)
+            {
+                mx = Mathf.Max(mx, GridArena.MinForward);
+                float mlane = BattleLaneBounds.ClampLaneOffset(((i & 1) == 0 ? -1f : 1f) * (1.2f + (i / 2) * 1.1f));
+                GameConfig.SetWorldPosition(m.gameObject, GridArena.Place(mx, mlane, z));
+                m.SetLaneY(mlane);
+            }
+            else
+                GameConfig.SetWorldPosition(m.gameObject, GridArena.Place(mx, 0f, z));
             m.SetPartyIndex(i);
             // 入场每帧 Face/ApplyFacing 会反复写 Visual scale，加重顿挫；朝向只在未正对时设一次
             if (m.facingDir != 1)

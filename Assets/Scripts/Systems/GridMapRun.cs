@@ -206,13 +206,10 @@ public partial class GridMapRun
                 if (!_battleCleared.Contains(idx)) FireBattle(MakeAsk(idx, cell, true, false, false));
                 break;
             case GridCellKind.Boss:
+                // 【2026-12-08 修】Boss 标记格踩上即进 Boss 战，不再要求先走完整条任务链
+                // （编辑器重排后玩家可直接点 Boss 图标；旧判据会让它不触发战斗）。
                 if (!_battleCleared.Contains(idx))
-                {
-                    // Boss 是任务链最后一环：踏上来时 TryCompleteQuest 已推进，
-                    // 这里判「最后一环已完成 / 正当前」，避免推进后 CurrentQuestCellIndex 变 -1 而打不起来。
-                    if (_questIndex >= _data.questIndices.Count - 1)
-                        FireBattle(MakeAsk(idx, cell, true, false, true));
-                }
+                    FireBattle(MakeAsk(idx, cell, true, false, true));
                 break;
             case GridCellKind.Gamble:
                 if (!cell.consumed)

@@ -61,7 +61,7 @@ public partial class BattleUI : MonoBehaviour
             }
 
             var active = RunDraftDirector.BuildRunSkill(id, job);
-            // 2026-12-13：等级数字不再显示，StarOf 的取值随之删除（避免留下未使用的局部变量）。
+            int star = RunLoadout.StarOf(id);
             // 2026-09-22：ActiveSkill.icon 从来没有赋值链路（SkillRegistry 不填），技槽因此一直空白。
             // 这里按 id 兜底加载（图在 Resources/Icons/SkillIcon/{id}.png，6 张玩家技能全齐）。
             var icon = active != null ? active.icon : null;
@@ -75,15 +75,12 @@ public partial class BattleUI : MonoBehaviour
             // 查不到（-1）时 NameColorOf 回退白色。
             slot.SetSkillName(active != null ? active.skillName : id,
                 nameColor: SkillSelectUI.NameColorOf(PlayerSkillDefs.IndexOf(PlayerSkillDefs.ResolveRealSkillId(id))));
-            // 右下角等级数字：【2026-12-13 主人要求「把战斗中技能的等级数字去掉」】不再写数字，
-            // SetLevelText("") 会把 level 节点整体隐藏（SkillAvatarUI.SetLevelText 内 SetActive(false)），
-            // 美术在预制体里摆的 level 节点保留不动，只是不显示。
-            // 旧口径（2026-09-22 主人要求）：只显示数字、不拼「★」前缀。
-            slot.SetLevelText("");
-            // 【2026-12-13 主人要求「把战斗技能栏每个技能左上角的编号去掉」】不再写序号，
-            // SetOrderText("") 会把左上角角标节点整体隐藏（SkillAvatarUI.SetOrderText 内 SetActive(false)）；
-            // 美术在预制体里摆的角标节点保留不动，只是不显示。排序机制本身不变，仍按 SkillIds() 顺序。
-            slot.SetOrderText("");
+            // 右下角等级：2026-09-22 主人要求——战斗内技能只升级，右下角只显示**数字**，
+            // 不要再拼「★」前缀（数字节点用预制体里美术摆的 level，见 BindRunSkillSlots）
+            slot.SetLevelText(star > 0 ? star.ToString() : "");
+            // 左上角序号 = 释放优先级（① 最先放）。不拖拽时 = 获得技能的先后顺序，
+            // 玩家在整理阶段拖动槽位改顺序后，这里跟着 RunLoadout.SkillIds() 一起变。
+            slot.SetOrderText(SkillOrderLabel(i));
             // 【2026-10-06 主人拍板】本拍抽奖刚拿到的技能，右上角亮「新」，点「继续」后清。
             slot.SetNewBadge(NewLootMarks.Has(NewLootMarks.KindSkill, id));
         }
@@ -248,7 +245,12 @@ public partial class BattleUI : MonoBehaviour
         Debug.Log(sb2.ToString());
     }
 
-    // SkillOrderLabel（①…⑩ 圈字符）随 2026-12-13「去掉左上角编号」一起移除，避免留死代码。
+    /// <summary>技能槽序号文案：0→① … 9→⑩；再往后没有圈字符号，返回空串（底部只有 4 槽，走不到）。</summary>
+    static string SkillOrderLabel(int index)
+    {
+        if (index < 0 || index > 9) return "";
+        return ((char)(0x2460 + index)).ToString();
+    }
 
     /// <summary>玩家技能图标：Resources 优先（打包可用），编辑器再兜 Art 源目录；与 SkillSelectUI 同路径口径。
     /// <para>2026-10-09：技能卡（LevelUpDraftUI）也走这里取图 —— 同一语义只留这一个出口，别再抄一份路径。</para></summary>
@@ -399,18 +401,18 @@ public partial class BattleUI : MonoBehaviour
         btn.onClick.RemoveAllListeners();
         btn.onClick.AddListener(TogglePlayerSkillCastMode);
 
-        // 【2026-12-13 主人拍板】前期（引导局 + 1-1~1-4）不许点：恒灰，并强制**手动**；
-        // 第 5 关（1-5）起变亮可操作。锁定期若残留自动态，会一个技能都不等玩家点就自己放 ——
-        // 与「前期让玩家手动释放」相悖，直接掰回手动。
+        // 【2026-11-24 主人拍板】引导局 + 前两关（1-1 / 1-2）不许点：恒灰，并强制自动；
+        // 第 3 关（1-3）起变亮可操作。锁定期若残留手动态，前两关会一个技能都不放 —— 直接掰回自动。
         bool unlocked = IsAutoCastUnlocked();
-        if (!unlocked && !PlayerSkillCastMode.IsManual) PlayerSkillCastMode.SetManual(true);
+        if (!unlocked && PlayerSkillCastMode.IsManual) PlayerSkillCastMode.SetManual(false);
         btn.interactable = unlocked;
         ApplyAutoCastGray(autoNode, !unlocked);
 
         RefreshAutoCastCheckmark(check);
 
-        // 【2026-12-13 主人拍板】前期教「手动点技能」，第 5 关放开自动后再告知一次。两条各自全局一次。
-        TryShowCastModeGuide(autoNode, unlocked);
+        // 【2026-11-25 主人拍板】「自动」第一次变亮（第 3 关）且本局已有技能 → 弹一条软引导气泡，
+        // 教「取消勾选就能手动放技能」；4.5s 自动收 / 点击即收，全局只弹一次。
+        if (unlocked) TryShowManualCastGuide(autoNode);
     }
 
     /// <summary>切一次：自动 ⇄ 手动。立即生效，不重开关卡、不重进战斗。</summary>
@@ -436,25 +438,17 @@ public partial class BattleUI : MonoBehaviour
     }
 
     // ============================================================
-    // 「自动」开关的解锁门槛
-    // 【2026-12-13 主人拍板】「前期可以把自动释放置灰，后期再开放」→ 放到第 5 关（1-5，下标 4）。
-    // 前期（引导局 + 1-1~1-4）恒灰不可点，且**强制手动**：默认手动（PlayerSkillCastMode 默认 1），
-    // 玩家必须自己点技能槽放技能 —— 这正是本期「引导时让玩家手动释放」的教学窗口。
-    // 第 5 关起变亮可切自动（与酒馆招募同一节奏）。
-    // 判据 = 篇内小关下标 ChapterManager.CurrentSubIndex0（0 起，1-5 即 4）：
+    // 「自动」开关的解锁门槛（2026-11-24 主人拍板）
+    // 引导局与前两关（1-1 / 1-2）恒灰不可点；第 3 关（1-3）起变亮可操作。
+    // 判据 = 篇内小关下标 ChapterManager.CurrentSubIndex0（0 起，1-3 即 2）：
     // 它在篇内连续累加，不受「第 2 章第 1 关」这类章号重置影响。
     // ============================================================
 
-    const int AutoCastUnlockSub0 = 4;
+    const int AutoCastUnlockSub0 = 2;
 
-    /// <summary>「自动」开关是否已解锁（第 5 关起；引导局恒不解锁）。进度取不到时按未解锁 —— 宁灰不亮。</summary>
+    /// <summary>「自动」开关是否已解锁（第 3 关起）。进度取不到时按未解锁 —— 宁灰不亮。</summary>
     static bool IsAutoCastUnlocked()
     {
-        // 引导局（Rules.Active）恒灰 + 恒手动：这一场就是教「自己点技能放」的教学关，
-        // 哪怕老档章节进度早就过了第 5 关也不放开（否则重打引导会直接自动，教不了）。
-        var bm = BattleManager.Instance;
-        if (bm != null && bm.Rules != null && bm.Rules.Active) return false;
-
         var cm = ChapterManager.Instance;
         return cm != null && cm.CurrentSubIndex0 >= AutoCastUnlockSub0;
     }
@@ -522,70 +516,53 @@ public partial class BattleUI : MonoBehaviour
     }
 
     // ============================================================
-    // 技能释放教学气泡（2026-11-25 建立，2026-12-13 按「前期手动」重写）
-    // 两条独立气泡，各自全局只弹一次：
-    //   ① 前期（自动开关灰）→ 「点技能图标手动释放」，教玩家自己点；
-    //   ② 第 5 关解锁后   → 「可点亮自动释放」，告知自动已开放。
+    // 第 3 关抽到技能后的「自动」开关软引导（2026-11-25 主人拍板）
     // 只用一条软引导气泡（TutorialHintUI + DraftHintBubble）：不挖空、不挡点击、不显示手指箭头；
-    // 3 秒自动收，点一下立刻收。主线正式关 + 引导局弹（引导局就是要教手动放）；裂隙 / 竞技场 / 副本不弹。
+    // 尖角指着开关，教「取消勾选就能手动放技能」。3 秒自动收，点一下立刻收。
+    // 全局只弹一次；只在主线正式关弹（裂隙 / 竞技场 / 副本 / 引导局一律不弹）。
     // ============================================================
 
-    /// <summary>① 手动释放气泡的全局一次性标记。</summary>
-    // v4：v2/v3 标记在本机已写入（旧口径「取消可手动释放」），换 key 保证这次还能再弹一次。
-    const string ManualCastGuidePrefsKey = "RiftGuide_ManualCastHint_v4";
+    /// <summary>全局只弹一次的标记（与 SkillOrderGuide 同款 PlayerPrefs 口径）。</summary>
+    // v3：v2 标记在本机已写入（实测 =1），旧标记会永久挡住提示；换 key 保证这次还能再弹一次。
+    const string ManualCastGuidePrefsKey = "RiftGuide_ManualCastHint_v3";
 
-    /// <summary>② 自动已开放气泡的全局一次性标记。</summary>
-    const string AutoCastOpenGuidePrefsKey = "RiftGuide_AutoCastOpenHint_v1";
-
-    /// <summary>① 文案：前期教手动点技能。</summary>
-    const string ManualCastGuideText = "点技能图标手动释放";
-
-    /// <summary>② 文案：第 5 关起告知自动已开放。</summary>
-    const string AutoCastOpenGuideText = "已可点亮自动释放技能";
+    /// <summary>这条引导的文案：唯一来源，改文案只改这里。</summary>
+    const string ManualCastGuideText = "取消可手动释放技能";
 
     /// <summary>本条气泡专用版式：气泡本体允许出屏（尖角正对「自动」开关），文字单独补偿留屏内。</summary>
     static readonly TutorialHintUI.HintLayout ManualCastBubbleLayout = new TutorialHintUI.HintLayout
     {
-        BubbleWidth = 300f,   // 【2026-11-25 主人「框可以宽点」】240→280；2026-12-13 文案加长再放宽到 300
+        BubbleWidth = 280f,   // 【2026-11-25 主人「框可以宽点」】240→280，高度/出屏补偿/文案全不变
         BubbleHeight = 160f,
         BubbleAllowOffscreenKeepTextIn = true,
         BubbleOffsetX = -30f, // 【2026-11-25 主人「往左移一点」】气泡整体左移 30px，文字仍由补偿留屏内
     };
 
     /// <summary>
-    /// 技能释放气泡的唯一入口（幂等，每次刷技槽都会走一遍，靠 PlayerPrefs 标记只弹一次）。
-    /// unlocked=true → 第 5 关已放开自动，弹「已可点亮自动释放技能」；
-    /// unlocked=false → 前期锁定期，弹「点技能图标手动释放」。
     /// 【2026-11-25 主人拍板「就一个框：出 3 秒、点击消失、有别的弹窗就让位，别影响流程」】
     /// 条件齐了就直弹，不排队、不等台词空档、不重试：
     /// 3 秒自动收（TutorialHintUI 计时）/ 点击即收（SetTapToHideOnce）/
     /// 设置等弹窗打开时 HideSoft 收掉 / 被别的提示顶掉就自然让位。
+    /// 全局只弹一次；只在主线正式关弹（裂隙 / 竞技场 / 副本 / 引导局一律不弹）。
     /// </summary>
-    void TryShowCastModeGuide(Transform autoNode, bool unlocked)
+    void TryShowManualCastGuide(Transform autoNode)
     {
         if (!isActiveAndEnabled) return;
-        // 先抽中技能再弹：没技能时教「怎么放」没有意义（抽中技能会刷技槽走这里）。
+        if (PlayerPrefs.GetInt(ManualCastGuidePrefsKey, 0) != 0) return;
+        if (PlayerSkillCastMode.IsManual) return;       // 已经是手动：没什么可教
+        // 先抽中技能再弹：没技能时教「手动释放」没有意义（抽中技能会刷技槽走这里）。
         var skills = RunLoadout.SkillIds();
         if (skills == null || skills.Count == 0) return;
         var target = autoNode as RectTransform;
         if (target == null) return;
         var bm = BattleManager.Instance;
-        // 【2026-12-13 主人「引导的时候让玩家手动释放」】引导局（Rules.Active）也要弹，
-        // 否则新手第一场有加血技能却没人告诉他点。裂隙 / 竞技场 / 副本仍不弹。
-        bool allow = bm != null && (bm.IsFormalMainRun || (bm.Rules != null && bm.Rules.Active));
-        if (!allow) return;
-
-        string key = unlocked ? AutoCastOpenGuidePrefsKey : ManualCastGuidePrefsKey;
-        if (PlayerPrefs.GetInt(key, 0) != 0) return;
-        string text = unlocked ? AutoCastOpenGuideText : ManualCastGuideText;
+        if (bm == null || !bm.IsFormalMainRun) return;  // 裂隙 / 竞技场 / 副本 / 引导局不弹
 
         var hint = TutorialHintUI.Instance;
         if (hint == null) return;
 
-        // 【2026-12-13 修·引导被技能栏挡住】技能栏嵌套 Canvas 固定 ≥ BattlePopup+1(301)，
-        // 引导基准已改为 TutorialHint = BattlePopup+2(302) 稳定压过它 → 这里不再需要一次性抬层。
         hint.SetBannerSpriteOnce(BattleManager.DraftHintBubble);   // 气泡底框 + 尖角指「自动」
-        hint.Show(text, target, 3f, false, ManualCastBubbleLayout,
+        hint.Show(ManualCastGuideText, target, 3f, false, ManualCastBubbleLayout,
                   ignoreHeadTalkGuard: true);   // 台词在播也照弹：只有 3 秒，不让剧情把教学吞掉
         // 被台词 / 别的提示占屏挡掉时 Show 不会生效：这次不记标记，下次刷技槽再试。
         if (!hint.IsVisible)
@@ -593,12 +570,12 @@ public partial class BattleUI : MonoBehaviour
             hint.Hide();   // 清掉一次性底框，别串给下一条引导
             return;
         }
-        if (hint.CurrentHint != text) return;   // 被别的提示占用：不抢、不记标记
+        if (hint.CurrentHint != ManualCastGuideText) return;   // 被别的提示占用：不抢、不记标记
 
         hint.SetTapToHideOnce(true);
-        PlayerPrefs.SetInt(key, 1);
+        PlayerPrefs.SetInt(ManualCastGuidePrefsKey, 1);
         PlayerPrefs.Save();
-        Debug.Log($"[BattleUI] 技能释放气泡已弹出（{(unlocked ? "自动已开放" : "前期手动")}）：{text}（3s，点击即收，全局一次）");
+        Debug.Log("[BattleUI] 第 3 关手动技能软引导已弹出（气泡 3s，点击即收，全局一次）");
     }
 
     /// <summary>上次诊断输出的特征串，避免每次刷新都刷屏。</summary>

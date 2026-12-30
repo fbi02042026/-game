@@ -320,6 +320,13 @@ public partial class Mercenary : UnitBase
             return;
         }
 
+        // 【2026-12-30 俯视待命跟队】未与怪接触前：佣兵不锁怪、不出手、不被治疗定身，保持编队跟在主角身边
+        if (GridArena.Active && GridArena.ContactPending && isAlly)
+        {
+            StepContactHoldFormation();
+            return;
+        }
+
         // 【2026-11-15 定稿·硬直期间也要前压】这两个硬直早退排在索敌/移动之前，每帧清零速度就 return。
         // 远程怪站在自己射程边缘放箭时我方佣兵持续受击 → InDamagedRecovery 长期为真 → 整段交战 AI
         // （含下方 pressForward 前压分支）永远执行不到，观感就是「佣兵不上前、也不往前走」。
@@ -685,6 +692,41 @@ public partial class Mercenary : UnitBase
             // 场上有怪但不在自己索敌距：站住跟队，等怪进距再锁
             if (rb != null) rb.velocity = Vector2.zero;
             isMoving = false;
+        }
+    }
+
+    /// <summary>俯视待命期佣兵编队跟随（纯二维位移，不走 ApplyLaneY 横拉，避免横向拉扯抖动）。</summary>
+    void StepContactHoldFormation()
+    {
+        target = null;
+        _recallingToHero = false;
+        _awayFightTimer = 0f;
+        var hero = Hero.Instance;
+        if (hero == null || hero.isDead)
+        {
+            if (rb != null) rb.velocity = Vector2.zero;
+            if (unitAnim != null) unitAnim.SetMove(false, facingDir);
+            return;
+        }
+        int pi = ResolvePartyIndex();
+        float side = (pi & 1) == 0 ? -1f : 1f;
+        float tx = hero.transform.position.x + side * (1.3f + (pi / 2) * 0.9f);
+        float ty = hero.transform.position.y - 1.2f - (pi / 2) * 0.8f;
+        tx = Mathf.Clamp(tx, GridArena.CenterX - GridArena.LaneHalf + 0.3f, GridArena.CenterX + GridArena.LaneHalf - 0.3f);
+        ty = Mathf.Clamp(ty, GridArena.MinForward + 0.3f, GridArena.MaxForward - 0.3f);
+
+        Vector2 to = new Vector2(tx - transform.position.x, ty - transform.position.y);
+        float speed = GetCombatMoveSpeed();
+        if (to.magnitude > 0.35f)
+        {
+            if (to.magnitude > 3f) speed *= GameConfig.MERC_CATCHUP_SPEED_MUL;
+            if (rb != null) rb.velocity = to.normalized * speed;
+            if (unitAnim != null) unitAnim.SetMove(true, facingDir);
+        }
+        else
+        {
+            if (rb != null) rb.velocity = Vector2.zero;
+            if (unitAnim != null) unitAnim.SetMove(false, facingDir);
         }
     }
 }

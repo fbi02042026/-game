@@ -111,18 +111,20 @@ public partial class UnitBase
     /// </summary>
     public virtual bool TryInterruptCast() => false;
 
-    int _gridMoveOrderDone;
+    protected int _gridMoveOrderDone;
     /// <summary>
     /// 【2026-12-03 俯视竞技场】走位步：向点地的目标点直线移动（全向速度直写 rb.velocity，不经 Vel 前进轴）。
     /// 编队散布按实例稳定散开，避免整队叠在同一点；到位后记代次交还 AI。返回 true = 本帧已接管。
     /// </summary>
-    bool StepGridArenaMoveOrder()
+    protected bool StepGridArenaMoveOrder()
     {
         var tgtOpt = GridArenaCommand.MoveTarget;
         if (!tgtOpt.HasValue) return false;
         Vector3 dest = tgtOpt.Value;
-        float laneOff = ((GetInstanceID() % 5) - 2) * 1.0f;   // 世界 X（车道轴）环形散布
-        dest.x += laneOff;
+        // 主角落在点击点附近（微散布避免完全重叠），其余成员散开
+        float laneOff = this is Hero ? 0f : ((GetInstanceID() % 5) - 2) * 0.8f;
+        dest.x = Mathf.Clamp(dest.x + laneOff, GridArena.CenterX - GridArena.LaneHalf + 0.3f, GridArena.CenterX + GridArena.LaneHalf - 0.3f);
+        dest.y = Mathf.Clamp(dest.y, GridArena.MinForward + 0.2f, GridArena.MaxForward - 0.2f);
         Vector3 pos = transform.position;
         Vector2 toDest = new Vector2(dest.x - pos.x, dest.y - pos.y);
         float step = GetCombatMoveSpeed() * Time.deltaTime;

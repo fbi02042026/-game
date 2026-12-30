@@ -53,8 +53,12 @@ public partial class BattleManager : Singleton<BattleManager>, ICombatBoundSingl
     /// </summary>
     IBattleMode ResolveMode()
     {
-        // 执照考核（2026-12-11 主人拍板「执照改为挑战考官考出来」）：角色页「考核」进本，意图最明确，判在最前。
-        if (AdventureUI.PendingLicenceExam >= 0) return BattleModes.LicenceExam;
+        // 竞技场挑战（2026-10-30 主人拍板「竞技场真战斗」）：竞技场弹窗「对战」进本，判在最前（意图最明确）。
+        // 【2026-12-03】格子地图精英格俯视竞技场：意图最明确，判在竞技场之前。
+        if (AdventureUI.PendingGridEliteArena) return BattleModes.GridEliteArena;
+        // 【2026-12-08 修】格子地图普通遭遇战（非精英/Boss）：走普通横版规则，但不算主线意图；
+        // 不在这里短路会落到 HasNonMainlineIntent 的「未登记玩法」报错分支（模式变 Placeholder）。
+        if (AdventureUI.PendingGridMapBattle) return BattleModes.Normal;
 
         // 竞技场挑战（2026-10-30 主人拍板「竞技场真战斗」）：竞技场弹窗「对战」进本，判在最前（意图最明确）。
         if (AdventureUI.PendingArenaRowIdx >= 0) return BattleModes.Arena;
@@ -123,13 +127,12 @@ public partial class BattleManager : Singleton<BattleManager>, ICombatBoundSingl
         _runStagesCleared = 0;
         _earnedPaidGold = 0;   // 【2026-10-18 双钱包拆分】已付水位同步归零
         var data = SaveSystem.Instance?.Data;
+        _enchantAtRunStart = data != null ? data.enchantStones : 0;
         _matsAtRunStart = data != null ? data.decomposeMats : 0;
         _talentAtRunStart = data != null ? data.talentPoints : 0;
         _stageQuestGoldGranted = false;
         _defeatedMonsterKills = 0;
         RunStats.Reset();
-        // 【悬赏狂潮】新一局：清掉上局悬赏导演状态 / 残余客串怪 / 悬赏 HUD（幂等，没进过悬赏关也零副作用）
-        BountyClearOnRunEnd();
         // 「击败」计数新一局清零归位（右上角常驻计数隐藏）
         BattleSideHud.Instance?.ResetKillTotal();
         RunStats.Chapter = ChapterManager.Instance != null ? ChapterManager.Instance.currentChapter : 1;
@@ -162,15 +165,6 @@ public partial class BattleManager : Singleton<BattleManager>, ICombatBoundSingl
         EnsureRewardDirector();
         StageClearRewardDirector.Instance?.CacheSceneRefs();
         StageClearRewardDirector.Instance?.HideClearProps();
-        // 【2026-12-12】开新局 / 换关：上一局还在演的装备掉落物统一清掉，别带进新关。
-        EquipGroundDropFx.CleanupAll();
-        // 【2026-12-16】上一局残留的掉落队列 + 引导击杀/掉落拍计数一并清零（同进程连打多局不串口径）。
-        ResetEquipDropStateForNewRun();
-        // 【2026-12-12】顺手预热对象池：掉落演出的节点（40+ 个）在这里一次建好，
-        // 抽中装备那一帧就只剩「改 sprite / 颜色 / 文本」，不会在玩家盯着看的时候卡一下。
-        EquipGroundDropFx.Prewarm();
-        // 【2026-12-13 特效接入】羁绊小队脚下符阵：开新局创建宿主（它自己在战斗内自更新挂/清）。
-        BondGroundFx.Ensure();
         EnsurePortalAnimatorReady(endPoint);
 
         if (hero == null)
@@ -196,6 +190,8 @@ public partial class BattleManager : Singleton<BattleManager>, ICombatBoundSingl
         // 玩法身份只在这里定一次；规则包由模式自带，不再单独判一次 IsTutorial。
         Mode = ResolveMode();
         Rules = Mode.Rules;
+        // 【2026-12-03】格子地图精英格：俯视表现层独立接管，战斗规则一行不改。
+        if (Mode.Id == BattleModeId.GridEliteArena) TopDownArenaPresenter.Apply();
         TutorialPowerFantasy = false;
         _tutorialHpFromTable = false;
         if (Rules.Active)
@@ -281,9 +277,7 @@ public partial class BattleManager : Singleton<BattleManager>, ICombatBoundSingl
         // 只补一次：_endlessCheckpointRestored 每次进本由 RestoreToPrefs 重算。
         if (IsEndlessRift && _endlessCheckpointRestored)
         {
-            // ⛔【2026-12-16 T6】抽奖币 / 启动金下线：裂隙记录点不再补发启动金（下线≠删除，保留开关）。
-            if (SlotMachineDefs.RUN_DRAFT_ENABLED)
-                SlotMachineSystem.GrantRunStarterGold(Rules.Active);
+            SlotMachineSystem.GrantRunStarterGold(Rules.Active);
             Debug.Log("[BattleManager] 裂隙记录点续局：补发启动金（续局口径不自动发）");
         }
 
@@ -293,11 +287,6 @@ public partial class BattleManager : Singleton<BattleManager>, ICombatBoundSingl
             EnsureTestMercenaries();
             SpawnMercenaries();
         }
-
-        // 【2026-12-27 战力口径统一】开局发装 + 等级回填 + 技能/佣兵播种全部完成后，强制刷一次战力 HUD：
-        // 保证进本第一帧 PlayerPowerHud 显示的就是与冒险页「我方战力」同一口径的 RunLoadout.TotalPower()
-        // （避免 AttachToPowerNode 早于 OnRunStart 时先显示 1 级/空佣兵的旧值）。
-        PlayerPowerHud.NotifyPowerChanged();
 
         // 【2026-11-21 宠物战斗】上阵宠物出场（内部限正式主线+非引导；竞技场/裂隙/活动本不触发）。
         DeployDeployedPet();
@@ -339,9 +328,6 @@ public partial class BattleManager : Singleton<BattleManager>, ICombatBoundSingl
         // 竞技场挑战（2026-10-30）：捕获榜单行号供胜负结算读（ArenaChallengeRowIdx），Pending 读后即清（照支线岛口径）
         ArenaChallengeRowIdx = AdventureUI.PendingArenaRowIdx;
         AdventureUI.PendingArenaRowIdx = -1;
-        // 执照考核（2026-12-11）：捕获考核档下标供结算读（LicenceExamIdx），Pending 读后即清（照竞技场口径）
-        LicenceExamIdx = Mathf.Clamp(AdventureUI.PendingLicenceExam, -1, LicenceDefs.Count - 1);
-        AdventureUI.PendingLicenceExam = -1;
 
         // 无限裂隙：起始层 = 保存点 + 1（普通章号参数对它无意义）
         if (AdventureUI.PendingEndlessRift)

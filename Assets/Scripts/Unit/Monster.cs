@@ -167,6 +167,13 @@ public partial class Monster : UnitBase
 
     protected override void Update()
     {
+        // 俯视待命期：不攒技能槽、不触发血量技/狂暴/二阶段，只跑基类状态计时
+        if (GridArena.Active && GridArena.ContactPending)
+        {
+            base.Update();
+            if (rb != null) rb.velocity = Vector2.zero;
+            return;
+        }
         // 狂暴重判定：存档恢复后本帧按当前血量立即进入（不持久化，重建即重置）
         if (!isDead && _isBossUnit) TryBeginEnrage();
         // 【2026-10-20 修复「Boss 打到一半僵直」】二阶段切换每帧重查：预警中跨线不置位、解警后补起手

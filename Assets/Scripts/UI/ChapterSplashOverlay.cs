@@ -146,7 +146,6 @@ public class ChapterSplashOverlay : MonoBehaviour
         UICanvasSetup.ApplyPopup(canvas, GameConfig.UiSort.FullscreenFx);
         var scaler = gameObject.GetComponent<CanvasScaler>();
         if (scaler != null)
-            // fit-exempt: 全屏盖板恒按宽（铺满整屏，故意不走 ResolveUiMatch）
             scaler.matchWidthOrHeight = 0f;
 
         _group = gameObject.AddComponent<CanvasGroup>();

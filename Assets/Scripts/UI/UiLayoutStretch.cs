@@ -41,13 +41,6 @@ public static class UiLayoutStretch
     static readonly System.Collections.Generic.Dictionary<int, VerticalSplitBase> _verticalSplitBase =
         new System.Collections.Generic.Dictionary<int, VerticalSplitBase>();
 
-    /// <summary>
-    /// 【2026-12-14】找不到 walk 节点的警告只打一次，避免每帧抬升查询刷屏。
-    /// （原「记上一轮加了多少」的 _battleMapAppliedLift 字典已随方案改为纯计算而删除：
-    /// 真正落笔的是 BattleEntryDraftPanel.WriteMapTransform，它自己按「目标 − 当前」算差值，天然幂等。）
-    /// </summary>
-    static bool _warnedNoWalkNode;
-
     public static UiLayoutRole InferRole(string nodeName)
     {
         if (string.IsNullOrEmpty(nodeName)) return UiLayoutRole.Unknown;
@@ -262,81 +255,61 @@ public static class UiLayoutStretch
         }
     }
 
-    /// <summary>
-    /// 【2026-12-24 主人拍板】map 改为顶锚点 (0.5,1) + pivot (0.5,1) + scale 1.15（预制体手摆），
-    /// 靠 CanvasScaler 自适应缩放与屏幕保持位置，不再由运行时代码改锚点 / 位置 / 尺寸。
-    /// 保留方法签名与调用点（<c>BattleViewportFit.FitBattleMapWidth</c>），仅不再写 transform。
-    /// </summary>
+    /// <summary>在 battleUIRoot 下查找 map，横向拉满并尽量纵向撑满顶栏与背包之间。</summary>
     public static void ApplyBattleMapWidth(Transform battleUIRoot)
     {
-        // 不再重锚、不改 offset、不改 localScale：预制体里 map 的顶锚点/缩放就是唯一布局真源。
-    }
-
-    /// <summary>map 抬到背包面板上沿之上的净间隙（逻辑 px）。</summary>
-    const float BattleMapBackpackGap = 12f;
-
-    /// <summary>
-    /// 【2026-12-14 主人拍板「面板不动，按分辨率把 map 上下调整，让 walk 落在面板上方」】
-    /// 返回 map 在展开态需要额外上抬多少（逻辑 px，与 anchoredPosition.y 同一把尺子：相对父级中心）。
-    /// 纯计算、不写任何东西 —— 真正落笔的是 BattleEntryDraftPanel.WriteMapTransform（见下）。
-    ///
-    /// 【为什么不在这里直接改 map】那个类是 map 位置的唯一出口，每帧按「目标 − 当前」把 map 拉回 220/255。
-    /// 实测在 ApplyBattleMapWidth 里写 offset，下一帧就被拽回 255（offsetMin/offsetMax 一直是 205/305，纹丝不动）。
-    ///
-    /// 【为什么不用世界坐标 / parent.rect】运行时实测 map 的父级 BattleUI 的 RectTransform.rect 是 0×0
-    /// （FitBattleBottomPanel 也因此要走 ResolveUiLogicalWidth 兜底），GetWorldCorners 在早期布局中
-    /// 还会返回全 0（walkBot 被算成 0，抬升量从 152 翻成 709）。这里全程只用 localPosition / rect / localScale，
-    /// 三者都是「父级本地尺子」，与 rect 尺寸、世界相机、布局时机都无关。
-    ///
-    /// 🔴【2026-12-15 修「引导抽奖时单位瞬间窜到上面」反馈震荡】
-    /// mapBaseCenterY 必须传「目标态、尚未叠加 lift 的基准中心 Y」（展开态 = MapExpandedPosY × f），
-    /// 绝不能读 mapRt.localPosition.y —— 后者是上一帧 WriteMapTransform 已写过的当前位（基准 + 上帧 lift）。
-    /// 读当前位会让 lift 与写回互为输入形成负反馈：1080×1920 下 lift = 419 − 当前Y，
-    /// map 于是在 255 ↔ 419 之间每帧来回弹，walk 框连带全场单位跟着跳 ~1.38 世界单位。
-    /// 传基准位后 lift 只依赖背包顶边与基准 walk 下缘，是恒定值：1080×1920 恒 164、1080×2340 恒 24，
-    /// 与分辨率/帧序无关（这正是初版注释推导里用的 255，代码却误读成了当前位）。
-    ///
-    /// 实测闭环（1080×1920）：面板顶边 = −640 + 755.1×0.923 = +57；基准 walk 下缘 = 255 + (−180 − 70)×1.4 = −95；
-    /// 差值 152 + 间隙 12 = 抬 164 → walk 下缘落到 +69 = 面板顶 57 + 间隙 12。站位框与视觉地面（Front_tile1 等）同属 map 子树，
-    /// 实测位移分毫不差（各 +1.2825），不会出现「怪悬空」或「人陷地」。
-    /// </summary>
-    /// <param name="mapRt">map 节点。</param>
-    /// <param name="mapBaseCenterY">map 在目标态、<b>尚未叠加 lift</b> 时的中心 Y（相对父级中心，与 anchoredPosition.y 同尺）。</param>
-    public static float ResolveMapLiftAboveBackpack(RectTransform mapRt, float mapBaseCenterY)
-    {
-        if (mapRt == null) return 0f;
-
-        var walk = mapRt.Find("walk") as RectTransform;
-        if (walk == null)
+        if (battleUIRoot == null) return;
+        RectTransform mapRt = null;
+        for (int i = 0; i < battleUIRoot.childCount; i++)
         {
-            if (!_warnedNoWalkNode)
-            {
-                _warnedNoWalkNode = true;
-                Debug.LogWarning("[UiLayoutStretch] map 下找不到 walk 节点，跳过「map 抬到背包上方」");
-            }
-            return 0f;
+            var c = battleUIRoot.GetChild(i);
+            if (!IsStretchHorizontalName(c.name)) continue;
+            mapRt = c as RectTransform;
+            break;
+        }
+        if (mapRt == null) return;
+
+        var top = FindNamed(battleUIRoot, "TopBar", "ResourceBar", "TopResourceBar", "HUDTop");
+        var backpack = FindNamed(battleUIRoot, "BackpackPanel", "Backpack", "EquipPanel");
+
+        if (top == null && backpack == null)
+        {
+            ApplyStretchHorizontal(mapRt);
+            return;
         }
 
-        Transform mapParent = mapRt.parent;
-        if (mapParent == null) return 0f;
+        // 顶栏底 ~ 背包顶：纵向 stretch，左右拉满（仅 map 节点）
+        float topInset = 0f;
+        float botInset = 0f;
+        var parent = mapRt.parent as RectTransform;
+        if (parent != null)
+        {
+            float parentH = Mathf.Max(1f, parent.rect.height);
+            if (top != null)
+            {
+                float topBot = GetWorldRectBottomInParent(top, parent);
+                topInset = Mathf.Clamp(parentH - topBot, 0f, parentH * 0.45f);
+            }
+            if (backpack != null)
+            {
+                float packTop = GetWorldRectTopInParent(backpack, parent);
+                botInset = Mathf.Clamp(packTop, 0f, parentH * 0.55f);
+            }
+            if (topInset + botInset > parentH * 0.85f)
+            {
+                // 锚点解析失败时退回仅横向
+                ApplyStretchHorizontal(mapRt);
+                return;
+            }
+        }
 
-        var backpack = UiFind.Deep(mapRt.root, "BackpackPanel") as RectTransform;
-        if (backpack == null) backpack = UiFind.Deep(mapRt.root, "Backpack") as RectTransform;
-        if (backpack == null) return 0f;
-
-        // 面板顶边：先把面板 pivot 点换算到 map 的父级本地空间（纯矩阵变换，与相机无关），
-        // 再加「pivot 到顶边」的距离（rect.yMax 已含 pivot 语义）。
-        float panelTopY = mapParent.InverseTransformPoint(backpack.position).y
-                          + backpack.rect.yMax * Mathf.Abs(backpack.localScale.y);
-
-        // walk 下缘：walk 位置在 map 本地 → 乘 map 缩放 → 再加 map【基准中心 Y】（不含 lift）。
-        // 🔴 不能读 mapRt.localPosition.y：那是写回后的当前位，会与 lift 互为输入形成每帧震荡（见方法头注释）。
-        float mapScaleY = Mathf.Abs(mapRt.localScale.y);
-        float walkCenterY = mapBaseCenterY + walk.localPosition.y * mapScaleY;
-        float walkBottomY = walkCenterY + walk.rect.yMin * Mathf.Abs(walk.localScale.y) * mapScaleY;
-
-        float lift = panelTopY - walkBottomY + BattleMapBackpackGap;
-        return lift > 0.01f ? lift : 0f;
+        mapRt.anchorMin = new Vector2(0f, 0f);
+        mapRt.anchorMax = new Vector2(1f, 1f);
+        mapRt.pivot = new Vector2(0.5f, 0.5f);
+        mapRt.offsetMin = new Vector2(0f, botInset);
+        mapRt.offsetMax = new Vector2(0f, -topInset);
+        if (mapRt.localScale.sqrMagnitude < 0.0001f)
+            mapRt.localScale = Vector3.one;
     }
 
     /// <summary>
@@ -362,15 +335,10 @@ public static class UiLayoutStretch
         }
         if (mapRt == null) return;
 
-        // 【2026-12-24】map 改成 100×100 顶锚点后，map 自身中心贴近屏幕顶，不能再拿它当上下分界；
-        // 改取真正代表战场的 walk 中心在父级本地空间中的 Y（与 ApplyVerticalSplitCore 的 curMin/curMax 同尺：
-        // 两者都相对父级 pivot 原点）。找不到 walk 时回退 map 矩形中心。
-        float splitY;
-        var walkRt = mapRt.Find("walk") as RectTransform;
-        if (walkRt != null)
-            splitY = parent.InverseTransformPoint(walkRt.position).y;
-        else
-            splitY = GetRectCenterInParent(mapRt, parent).y;
+        // map 当前中心 y（已由其 ApplyBattleMapWidth 撑满顶栏~背包之间），作为上下分界。
+        // 注：元素中心 y = 父级高/2 + anchoredPosition.y，map 中心同理含「父级高/2」，
+        // 二者比较时父级高/2 抵消，故该分界在任意屏高下等价于设计基准里的 pos.y 比较。
+        float splitY = GetRectCenterInParent(mapRt, parent).y;
         ApplyVerticalSplitCore(battleUIRoot, parent, splitY, mapRt);
     }
 
@@ -607,18 +575,6 @@ public static class UiLayoutStretch
         // BattleHeadTalkUI（2026-11-24）：气泡 Bubble 节点居中锚 + RefreshFollowPosition 自管位置
         //（anchoredPosition=local 假设锚在中心）。BeginLine 每次 RefreshPopup 若把它重锚贴顶，锚点语义变 → 气泡被算到屏幕底部。整块豁免。
         new System.Collections.Generic.HashSet<string> { "AdventureUI", "DailyLoginUI", "RewardPopup", "GlobalToastUI", "MercGainCinematic", "ArenaPopupUI", "BattleHeadTalkUI" };
-
-    /// <summary>
-    /// 【2026-12-16】史莱姆农场自己按 720×1280 居中排好背景与点击格，通用重锚定会把它贴顶贴底，
-    /// 故在名单里补一项；只在此处登记名字，适配逻辑仍在本界面自己的脚本里（G7）。
-    /// </summary>
-    static UiLayoutStretch()
-    {
-        IndividuallyFitted.Add("SlimeFarmDrawUI");
-        // 挂机奖励弹窗（独立预制体 挂机奖励Popup，内部排版全在 IdleRewardPopup 自管）：
-        // 豁免通用重锚定与自动黑底，防止 Panel 被贴顶/贴底改写。
-        IndividuallyFitted.Add("IdleRewardPopup");
-    }
 
     /// <summary>
     /// 判断 root 是否属于「已单独适配」的界面：按 root 自身名字、或 root 上挂载的组件类型名，

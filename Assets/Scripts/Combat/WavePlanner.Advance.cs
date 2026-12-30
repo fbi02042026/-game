@@ -146,6 +146,14 @@ public partial class WavePlanner
         float minAhead = Rules.EngageMinAhead;
         float prefer = heroCombatX + Rules.ResolveEngageAhead(GameConfig.MONSTER_ENGAGE_OFFSET);
         Camera cam = Camera.main;
+        if (GridArena.Active)
+        {
+            // 俯视：前进轴=世界 Y，交战点收在镜头上缘内侧（camY + ArenaOrtho - 1.2）
+            float halfY = float.IsNaN(TopDownArenaPresenter.ArenaOrthoSize) ? 8f : TopDownArenaPresenter.ArenaOrthoSize;
+            float camTop = cam != null ? cam.transform.position.y + halfY : heroCombatX + halfY;
+            float visTop = camTop - 1.2f;
+            return Mathf.Clamp(prefer, heroCombatX + minAhead, Mathf.Max(visTop, heroCombatX + minAhead));
+        }
         if (cam == null || !cam.orthographic) return prefer;
 
         float halfW = cam.orthographicSize * cam.aspect;
@@ -177,6 +185,8 @@ public partial class WavePlanner
 
         // 场上还有上一波活怪时，不叠刷（教程关由 QueueTutorialWave 重置 _activeWaveIndex；
         // 波流式衔接 allowStackWhileAlive=true 例外，2026-11-13 主人拍板）
+        if (GridArena.Active && CountAliveMonsters() > 0 && _activeWaveIndex >= 0)
+            return;   // 俯视接触波：上一波没清完绝不叠刷下一波
         if (!Rules.AllowStackSpawnWhileAlive && !allowStackWhileAlive
             && CountAliveMonsters() > 0 && _activeWaveIndex >= 0)
         {
@@ -219,7 +229,7 @@ public partial class WavePlanner
             // 【2026-11-13 v5 两段式】第 1 波（开场波 waveIdx==0）不排流式：单独刷、能清场，让全关唯一一次 Gate 播得出来。
             // 自第 2 波出完起（waveIdx>=1）才排 1s 波流式衔接（多波连续怪潮）；引导局不走本轨（SkipWaveAnnounce）。
             // Boss 波仍走「首领来袭」：不在协程里排，等场上清空后由 Update → BeginNextWaveCountdown 处理。
-            if (waveIdx >= 1 && !wave.isBossWave && !Rules.SkipWaveAnnounce)
+            if (waveIdx >= 1 && !wave.isBossWave && !Rules.SkipWaveAnnounce && !GridArena.Active)
                 bm.ScheduleWaveStreamNext();
         }
         catch (System.Exception e)

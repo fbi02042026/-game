@@ -7,8 +7,7 @@ using System.Collections.Generic;
 /// 全局 UI 点击音效（2026-10-24 主人拍板）。
 ///
 /// 设计要点（铁律约束）：
-/// - 单一音效出口 = <see cref="GameAudio.PlayUiClick"/>（sfx 开关生效、豁免 Loading 静音，
-///   保证「点击即切场景」的按钮点击音不被同帧静音掐断），**不新建第三套播放器**。
+/// - 单一音效出口 = <see cref="GameAudio.PlaySfx"/>（sfx 开关、Loading 静音自动生效），**不新建第二套播放器**。
 /// - 不碰任何 prefab / 不逐按钮挂组件；靠 EventSystem 射线判定落点是否指向可交互控件。
 /// - 缺素材只 LogError（铁律 15/24：不兜底、不静默）。
 ///
@@ -26,13 +25,11 @@ using System.Collections.Generic;
 ///    顺带把「拖列表」和「点按钮」分开：按下到抬起的位移超过 TapSlopRatio 视为拖拽，不播。
 ///
 /// 素材（路径，走 Resources 加载，不依赖 prefab guid）：
-///   Assets/Resources/Audio/SFX/ui_click.aif  ← 按钮类点击音效（SoundPack01/Rise03.aif）
-///   Assets/Resources/Audio/SFX/点击.mp3      ← 非按钮类点击音效（对钩/Toggle 等，2026-12-10 主人拍板）
+///   Assets/Resources/Audio/SFX/ui_click.aif  ← 主人指定：SoundPack01/Rise03.aif
 /// </summary>
 public sealed class UiClickSfx : MonoBehaviour
 {
-    const string ClipPath = "Audio/SFX/ui_click";   // 按钮类点击音效
-    const string ClipPathNonButton = "Audio/SFX/点击"; // 非按钮类点击音效（Toggle / IPointerClickHandler 等）
+    const string ClipPath = "Audio/SFX/ui_click";   // 资源真源：Resources/ 下，不依赖 prefab 引用
     // 【2026-11-14 主人报「点击音效听不见」】0.4 → 1.0。
     // 素材（SoundPack01/Rise03.aif）本身偏轻：mean -26.7dB / 峰值 -4.8dB，再叠 0.4 只剩 -34.7dB，
     // 落在 bgm_town(-14.4dB) 的掩蔽区里。素材不重导，这里给满音量，靠 GameBgm.DefaultVolume 降档拉开层次。
@@ -44,13 +41,10 @@ public sealed class UiClickSfx : MonoBehaviour
 
     static UiClickSfx _inst;
     static AudioClip _clip;
-    static AudioClip _clipNonButton;
     static bool _missingLogged;
-    static bool _missingLoggedNonButton;
 
     bool _pressing;
     bool _pressOnClickable;
-    bool _pressOnButton;          // 按下时快照：落点是否为 Button（决定用哪个音效）
     int _pressFingerId = -1;      // -1 = 鼠标
     Vector2 _pressPos;
 
@@ -70,49 +64,27 @@ public sealed class UiClickSfx : MonoBehaviour
     }
 
     /// <summary>
-    /// 点击音效素材唯一取货口：Resources/Audio/SFX/ui_click（按钮类）+ Resources/Audio/SFX/点击（非按钮类）。
+    /// 点击音效素材唯一取货口：Resources/Audio/SFX/ui_click。
     /// 2026-11-07 主人「不要在查音效为什么丢了，直接补上一个 ui_click」——
     /// 不再追究旧链路为何失效，这里在 Awake 与每次点击前都确保素材在手，
     /// 资源晚导入 / 首次加载没拿到的情况，下一次点击自己就补上（缺素材只报一次错，不静默）。
     /// </summary>
     static void EnsureClip()
     {
+        if (_clip != null) return;
+        _clip = Resources.Load<AudioClip>(ClipPath);
         if (_clip == null)
         {
-            _clip = Resources.Load<AudioClip>(ClipPath);
-            if (_clip == null)
+            if (!_missingLogged)
             {
-                if (!_missingLogged)
-                {
-                    _missingLogged = true;
-                    Debug.LogError("[UiClickSfx] 缺少按钮点击音效素材：Resources/" + ClipPath +
-                                   "（请把 ui_click 放进 Assets/Resources/Audio/SFX/，由团结生成 .meta 后提交）");
-                }
+                _missingLogged = true;
+                Debug.LogError("[UiClickSfx] 缺少点击音效素材：Resources/" + ClipPath +
+                               "（请把 ui_click 放进 Assets/Resources/Audio/SFX/，由团结生成 .meta 后提交）");
             }
-            else
-            {
-                _missingLogged = false;
-                Debug.Log("[UiClickSfx] 按钮点击音效已就位：Resources/" + ClipPath);
-            }
+            return;
         }
-        if (_clipNonButton == null)
-        {
-            _clipNonButton = Resources.Load<AudioClip>(ClipPathNonButton);
-            if (_clipNonButton == null)
-            {
-                if (!_missingLoggedNonButton)
-                {
-                    _missingLoggedNonButton = true;
-                    Debug.LogError("[UiClickSfx] 缺少非按钮点击音效素材：Resources/" + ClipPathNonButton +
-                                   "（请把 点击.mp3 放进 Assets/Resources/Audio/SFX/，由团结生成 .meta 后提交）");
-                }
-            }
-            else
-            {
-                _missingLoggedNonButton = false;
-                Debug.Log("[UiClickSfx] 非按钮点击音效已就位：Resources/" + ClipPathNonButton);
-            }
-        }
+        _missingLogged = false;
+        Debug.Log("[UiClickSfx] 点击音效已就位：Resources/" + ClipPath);
     }
 
     void Awake()
@@ -161,27 +133,7 @@ public sealed class UiClickSfx : MonoBehaviour
         _pressing = true;
         _pressFingerId = fingerId;
         _pressPos = screen;
-        var target = FindClickTarget(es, screen);
-        _pressOnClickable = target != null;
-        // 按钮类用 ui_click；图标类（名字含 Icon）也用 ui_click；其余非按钮（对钩/Toggle 等）用 点击.mp3
-        _pressOnButton = target != null && (target.GetComponentInParent<Button>() != null || IsIconTarget(target));
-    }
-
-    /// <summary>点击目标是图标类元素吗？（名字含 Icon，不区分大小写）</summary>
-    static bool IsIconTarget(GameObject go)
-    {
-        if (go == null) return false;
-        string n = go.name ?? "";
-        if (n.IndexOf("Icon", System.StringComparison.OrdinalIgnoreCase) >= 0) return true;
-        // 沿父链找：图标常挂在无 Button 的行根/父节点上
-        var p = go.transform.parent;
-        while (p != null)
-        {
-            string pn = p.name ?? "";
-            if (pn.IndexOf("Icon", System.StringComparison.OrdinalIgnoreCase) >= 0) return true;
-            p = p.parent;
-        }
-        return false;
+        _pressOnClickable = FindClickTarget(es, screen) != null;
     }
 
     /// <summary>抬起：找到同一次按压的结束点，交给 FinishPress 判定是否算一次点击。</summary>
@@ -216,7 +168,6 @@ public sealed class UiClickSfx : MonoBehaviour
     void FinishPress(Vector2 upPos)
     {
         bool wasClickable = _pressOnClickable;
-        bool wasButton = _pressOnButton;
         _pressing = false;
         _pressOnClickable = false;
         if (!wasClickable) return;
@@ -225,13 +176,8 @@ public sealed class UiClickSfx : MonoBehaviour
         if (Vector2.Distance(upPos, _pressPos) > slop) return;   // 滑走 = 拖拽，不是点击
 
         EnsureClip();
-        // 按钮类用 ui_click，非按钮类用 点击.mp3
-        var clip = wasButton ? _clip : _clipNonButton;
-        if (clip == null) return;
-        // 【2026-12-13 改通用规则】所有按钮点击音统一走 PlayUiClick（豁免 Loading 静音）。
-        // 旧的 PlaySfx 出口在「点击即切场景」时会被同帧 MuteForLoading 掐断（登录页/冒险页/底栏等约 10 处），
-        // LoadingUI prefab 遮罩吃射线（m_RaycastTarget:1），不会在 loading 期间误播。
-        GameAudio.PlayUiClick(clip, Volume);
+        if (_clip == null) return;
+        GameAudio.PlaySfx(_clip, Volume);
     }
 
     /// <summary>

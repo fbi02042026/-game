@@ -31,13 +31,7 @@ public static class ResourceWallet
         MercGold,
         /// <summary>2026-11-18 主人拍板：招募卷轴收编为资源，底层映射存档 mercScrollCommon / mercScrollLegendary（存档零迁移）。</summary>
         ScrollCommon,
-        ScrollLegendary,
-        /// <summary>
-        /// 探索币（2026-12-10 主人拍板）：只用于格子地图内的骰子抽奖 / 赌坊，图标 icon_mileage。
-        /// 与抽奖币 SlotCoin（挂机产出、挂机抽装消耗）完全分开，两边不通用。
-        /// 追加在枚举末尾，保证既有枚举值（存档/表里若按 int 存）不位移。
-        /// </summary>
-        Mileage
+        ScrollLegendary
     }
 
     /// <summary>
@@ -90,7 +84,6 @@ public static class ResourceWallet
             case ResourceType.MercGold: return data.mercGold;
             case ResourceType.ScrollCommon: return data.mercScrollCommon;
             case ResourceType.ScrollLegendary: return data.mercScrollLegendary;
-            case ResourceType.Mileage: return data.mileageCoins;
             default: return 0;
         }
     }
@@ -109,7 +102,6 @@ public static class ResourceWallet
             case ResourceType.MercGold: data.mercGold = (int)Mathf.Clamp(value, 0, int.MaxValue); break;
             case ResourceType.ScrollCommon: data.mercScrollCommon = (int)Mathf.Clamp(value, 0, int.MaxValue); break;
             case ResourceType.ScrollLegendary: data.mercScrollLegendary = (int)Mathf.Clamp(value, 0, int.MaxValue); break;
-            case ResourceType.Mileage: data.mileageCoins = (int)Mathf.Clamp(value, 0, int.MaxValue); break;
         }
     }
 
@@ -130,7 +122,6 @@ public static class ResourceWallet
             case ResourceType.MercGold: return "佣兵币";
             case ResourceType.ScrollCommon: return "普通招募卷轴";
             case ResourceType.ScrollLegendary: return "高级招募卷轴";
-            case ResourceType.Mileage: return "探索币";
             default: return "资源";
         }
     }
@@ -166,11 +157,7 @@ public static class ResourceWallet
         if (type == ResourceType.Diamond)
             Analytics.DiamondChange("gain", amount, Get(data, type)); // 埋点：钻石收入（不影响返回值）
         if (type == ResourceType.Gold)
-        {
             data.CountGoldGain(add);   // 【2026-10-29】每日任务「财源广进」金币收入计数（实到账 add，溢出邮件不计）
-            // 【2026-12-09 任务链】gain_gold 主线任务：按当前章累计（唯一发放口，一处覆盖挂机/战斗/宝箱/任务奖励）
-            MainQuestSystem.NotifyGoldGain(MainQuestSystem.CurrentChapter(), add);
-        }
 
         if (overflow > 0 && overflowToMail)
             MailSystem.EnqueueResourceOverflow(type, overflow);
@@ -252,8 +239,6 @@ public static class ResourceWallet
         }
 
         Set(data, ResourceType.Diamond, cur - amount);
-        // 【2026-12-11】执照考核进度条件统计：全项目唯一钻石扣费口，成功即累计（供 LicenceSystem 报名门槛读）。
-        data.licenceDiamondSpent += (int)Mathf.Min(amount, int.MaxValue - data.licenceDiamondSpent);
         Analytics.DiamondChange("spend", amount, Get(data, ResourceType.Diamond)); // 埋点：钻石支出
         if (save && saveSys != null) saveSys.Save();
         GuildHallUI.RefreshAllHudStatic();

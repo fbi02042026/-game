@@ -24,7 +24,7 @@ public static class NewGameReset
         DailyLoginUI.ResetRuntimeStateForNewGame(); // 领过登录 / 指路过 / 等主界面待弹
         TownSceneBootstrap.ResetRuntimeStateForNewGame(); // 进镇只查一次的两把闸
         NewMailToast.ResetRuntimeStateForNewGame(); // 「稍后再弹邮件」登记
-        PlayerSkillCastMode.ResetToDefault();      // 技能「自动/手动」开关回默认手动（2026-12-10 改口径）
+        PlayerSkillCastMode.ResetToDefault();      // 技能「自动/手动」开关回默认自动（2026-11-24）
 
         // 引导提示横幅：清档前那句话不该停在新档屏幕上（Hide 幂等，实例没建过就跳过）
         if (TutorialHintUI.Instance != null) TutorialHintUI.Instance.Hide();
@@ -45,8 +45,6 @@ public static class NewGameReset
         EndlessRiftRules.NewRecordPendingShow = false;
         // 2026-11-12 升级弹窗队列是进程级 static，清档必须清
         LevelUpPopup.ResetForNewGame();
-        LicenceSystem.ResetForNewGame();  // 【2026-12-11 冒险执照】执照读存档，清档即回落 F 级
-        LicencePromotionUI.ResetForNewGame();  // 执照提升特效是进程级 static 宿主，清档要收窗
         // 2026-11-22 城镇入口大地图是 DDOL 静态 Canvas，清档必须一起销毁重建
         SlgMapUI.ResetForNewGame();
         SlgKingdomUI.ResetForNewGame();   // 天空王国城堡地图界面同款 DDOL Canvas

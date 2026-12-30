@@ -101,7 +101,12 @@ public partial class BattleManager
     {
         // 【2026-12-02 · B5】格子地图遭遇战胜利：清完 2 波即回传地图结果，不走宝箱/三选一/传送门/
         // 剧情/主线奖励。非格子战 TryFinish 恒 false，下面一字不改照旧执行；开关关掉即回退。
-        if (GridMapBattleSession.TryFinish(true)) return;
+        if (GridMapBattleSession.TryFinish(true))
+        {
+            // 【2026-12-08 修】格子战结果已回传：置位防止看门狗每 3 秒重复报错强进清场链
+            _rewardSequenceStarted = true;
+            return;
+        }
         if (_rewardSequenceStarted || _stageCleared) return;
         if (CountAliveMonsters() > 0) return;
         // 【2026-10-31 主人报「竞技场打完怎么出现宝箱和传送门，这个不是都取消了吗，直接出战斗结果」】
@@ -117,17 +122,6 @@ public partial class BattleManager
             // 原 Hide() 会把常显抽卡面板整组收走，打完这一场按钮就凭空消失。
             BattleEntryDraftPanel.LockDrawKeepVisible();
             Debug.Log("[BattleManager] 竞技场清场：跳过宝箱/传送门，直接进战斗结果");
-            FinishStageAfterPortalReached();
-            return;
-        }
-        // 执照考核（2026-12-11 主人拍板「执照改为挑战考官考出来」）：单场考官战，产出只有定稿表
-        //（钻/金币/卷/武器/佣兵，全在 SettleLicenceExam 发）——常规掉落链（stage_drop 徽记/碎片）、
-        // 宝箱/三选一/传送门/剧情一律跳过，与竞技场同口径；清场直接进战斗结果。
-        if (IsLicenceExam)
-        {
-            _rewardSequenceStarted = true;
-            BattleEntryDraftPanel.LockDrawKeepVisible();
-            Debug.Log("[BattleManager] 执照考核清场：跳过宝箱/掉落/传送门，直接进战斗结果（奖励走 SettleLicenceExam）");
             FinishStageAfterPortalReached();
             return;
         }
@@ -470,28 +464,6 @@ public partial class BattleManager
     /// </summary>
     public void SettleNormalStageClear()
     {
-        // 【T3 就地起局】就地战斗：清理但不切场景，触发 OnInPlaceBattleFinished 让上层降回挂机态。
-        if (IsInPlaceBattle)
-        {
-            IsInPlaceBattle = false;
-            // 清理局内资源（与 EndRunAndReturnToTown 同口径，但去掉 ReturnToTown 场景切换）
-            _runClosed = true;
-            currentGold = 0;
-            _goldAtRunStart = 0;
-            BattleEntryDraftPanel.NotifyPoolGoldChanged(0);
-            BattleBagSystem.Instance?.ClearRunEquipment();
-            MercenaryManager.Instance?.ClearAllMercs();
-            MercHireSession.ClearHired();
-            EndRunLoadout();
-            BattleStateSaver.Instance?.ClearBattleState();
-            EquipReplaceConfirmUI.CloseIfOpen();
-            MercReplaceConfirmUI.CloseIfOpen();
-            // 不调 GameSceneManager.ReturnToTown()——就地战斗不切场景
-            Debug.Log("[BattleManager] 就地战斗结算完成，触发 OnInPlaceBattleFinished");
-            OnInPlaceBattleFinished?.Invoke();
-            return;
-        }
-
         // 【2026-11-05 主人拍板】章节战（普通/困难/噩梦，含章末 Boss）结束一律自动回冒险页，
         // 并带上本局难度：回城后冒险页是新建实例，由 ShowPage 按该难度真源落位（失败/撤离见 Death.cs 同口径）。
         // 本方法只被 NormalBattleMode.SettleStageClear 调用（BattleModes.cs:61），即章节战专属，不影响其它模式。

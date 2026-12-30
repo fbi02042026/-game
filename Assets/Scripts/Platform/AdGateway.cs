@@ -40,9 +40,6 @@ public static class AdGateway
     /// <summary>点位名：背包格子解锁。</summary>
     public const string PlacementBagCell = "backpack_cell";
 
-    /// <summary>点位名：挂机奖励双倍领取（2026-12-25 预留；广告未接通时走钻石确认门）。</summary>
-    public const string PlacementIdleDouble = "idle_double";
-
     /// <summary>
     /// 当前运行环境是否真的能播出一条激励视频（不含业务开关与远程急停，只判「有没有实现」）。
     /// </summary>
@@ -93,21 +90,6 @@ public static class AdGateway
         }
 
         UIManager.Instance?.ShowToast("广告加载中…");
-        // 【2026-12-11】执照考核进度条件统计：广告成功看完即累计（供 LicenceSystem 报名门槛读）。
-        // 包一层回调只加计数、不改业务回调时机与次数（至多一次口径不变）。
-        Action<bool> counted = result =>
-        {
-            if (result)
-            {
-                var data = SaveSystem.Instance?.Data;
-                if (data != null)
-                {
-                    data.licenceAdsWatched++;
-                    SaveSystem.Instance?.Save();
-                }
-            }
-            onDone?.Invoke(result);
-        };
-        RewardedAdBridge.ShowRewarded(placement, counted);
+        RewardedAdBridge.ShowRewarded(placement, onDone);
     }
 }
